@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+*.zip
+# Yahoo keys and sign-in tokens live in %USERPROFILE%\.yff, never in this folder.
+# These guard against copies ending up here by accident.
+config.json
+history_cache.json
+demo_history_cache.json
+.env
