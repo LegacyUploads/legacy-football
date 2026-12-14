@@ -7,6 +7,7 @@ A personal, read-only stats tool for one private Yahoo fantasy football league t
 - **Reports:** standings, weekly scoreboards, every team's weekly points (heat map), rosters with player points, one team's matchups, players and free agents, transactions, draft results, teams and scoring settings. Each report opens with a short summary and a chart.
 - **Team vs Team:** pick two teams and compare them for this season, any past season, or all-time.
 - **League History:** follows the league back season by season and matches people by Yahoo account, so team-name changes don't matter. Head-to-head records with charts, all-time standings, a rivalry grid, and league records.
+- **Median Scoring:** replays any season, or every season, as if each team also played the league median every week, and shows how records, seeds and playoff spots would change.
 - **Stream mode** for screen-sharing, and **Demo mode** with a made-up league for trying everything without Yahoo access.
 
 Finished seasons are saved locally after the first download, so weekly updates only pull the current season.
