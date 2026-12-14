@@ -304,12 +304,18 @@ def entities(coll, name):
     return [x.get(name, x) for x in as_list(coll) if isinstance(x, dict)]
 
 
+def team_logo(t):
+    logos = pluck(t.get("team_logos"), "team_logo")
+    return (logos[0].get("url") if logos and isinstance(logos[0], dict) else "") or ""
+
+
 def team_basic(t):
     mgrs = pluck(t.get("managers"), "manager")
     return {
         "team_id": t.get("team_id"),
         "team": t.get("name"),
         "manager": ", ".join(str(m.get("nickname", "")) for m in mgrs),
+        "logo": team_logo(t),
     }
 
 
@@ -676,6 +682,7 @@ def fetch_season(y, lk, progress=None):
         m = _primary_manager(t)
         teams[t.get("team_key")] = {
             "team": t.get("name"),
+            "logo": team_logo(t),
             "guid": m.get("guid"),
             "nickname": m.get("nickname"),
         }
@@ -773,6 +780,8 @@ def assemble_history(seasons, aliases=None):
             if nick not in HIDDEN:
                 p["name"] = nick  # latest season wins
             p["teams"].append({"season": s["season"], "team": t.get("team")})
+            if t.get("logo"):
+                p["logo"] = t["logo"]  # latest season wins
             finishes.append({
                 "season": s["season"], "pid": pid, "team": t.get("team"),
                 "rank": int(t["rank"]) if str(t.get("rank") or "").isdigit() else None,
