@@ -7,6 +7,13 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.2.0 (2026-12-14)
+
+- **New sidebar layout**: every report and League History view is in a menu on the left, and opens as soon as you click it. The Get stats button is gone.
+- Filters (team, week, year and so on) reload the page as soon as you change them; Refresh sits at the top.
+- League and Season pickers moved to the bottom of the menu.
+- Stream mode hides the menu.
+
 ## 1.1.0 (2026-12-14)
 
 - **Median Scoring** in League History: replays any season, or all seasons, as if every team also played the league median each week. Shows how seeds move, who crosses the playoff line, a week-by-week above/below-median grid, and career records.
