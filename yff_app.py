@@ -76,6 +76,7 @@ def api(path, body):
     if path == "/api/status":
         return {"signed_in": DEMO["on"] or bool(cfg.get("refresh_token")),
                 "demo": DEMO["on"],
+                "version": yff.__version__,
                 "has_app": bool(cfg.get("client_id")),
                 "redirect_uri": cfg.get("redirect_uri", "oob"),
                 "default_league": yff_demo.lkey(yff_demo.CUR_SEASON) if DEMO["on"] else cfg.get("default_league"),
@@ -183,6 +184,7 @@ PAGE = r"""<!DOCTYPE html>
   header h1 { margin:0; font:700 26px/1 var(--disp); letter-spacing:.01em; display:flex; align-items:baseline; gap:10px; }
   header h1 .mark { display:inline-block; width:12px; height:22px; background:var(--gold); border-radius:2px; transform:skewX(-14deg); align-self:center; }
   header h1 small { font:500 14px var(--body); color:var(--muted); letter-spacing:0; }
+  header h1 #appVer { font-size:12px; padding:1px 7px; border:1px solid var(--line); border-radius:999px; align-self:center; }
   header .spacer { flex:1; }
   .pill { font-size:12.5px; padding:3px 10px; border-radius:999px; background:var(--line); color:var(--muted); white-space:nowrap; }
   .pill.ok { background:rgba(63,185,80,.14); color:#6fd17f; }
@@ -308,7 +310,7 @@ PAGE = r"""<!DOCTYPE html>
 </style></head>
 <body>
 <header>
-  <h1><span class="mark"></span>Legacy Football <small id="lgName"></small></h1>
+  <h1><span class="mark"></span>Legacy Football <small id="appVer" title="App version"></small><small id="lgName"></small></h1>
   <span id="authPill" class="pill">Not signed in</span>
   <nav class="tabs"><button class="tab on" data-tab="reports">Reports</button><button class="tab" data-tab="history">League History</button></nav>
   <span id="demoPill" class="pill hidden" style="background:rgba(255,166,0,.18);color:#ffb340">DEMO, FAKE DATA</span>
@@ -462,6 +464,7 @@ function opts(sel, items, keep) {
 
 async function init() {
   STATUS = await call("/api/status");
+  $("appVer").textContent = "v" + STATUS.version;
   const y = STATUS.this_year, seasons = [];
   // NFL season year = the year it kicks off (Jan/Feb games belong to last year's season)
   const cur = new Date().getMonth() < 2 ? y - 1 : y;
@@ -1444,7 +1447,7 @@ def main():
     else:
         sys.exit("couldn't find a free port")
     url = f"http://127.0.0.1:{port}/"
-    print(f"Yahoo Fantasy Stats is running at {url}")
+    print(f"Legacy Football v{yff.__version__} is running at {url}")
     print("Keep this window open while you use it. Close it to quit.")
     if "--no-browser" not in sys.argv:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()

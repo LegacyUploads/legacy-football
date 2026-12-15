@@ -31,6 +31,8 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
+__version__ = "1.1.0"  # bump this (and CHANGELOG.md) with every release
+
 API_BASE = "https://fantasysports.yahooapis.com/fantasy/v2/"
 AUTH_URL = "https://api.login.yahoo.com/oauth2/request_auth"
 TOKEN_URL = "https://api.login.yahoo.com/oauth2/get_token"
@@ -823,6 +825,7 @@ def cmd_history(y, args):
 def main(argv=None):
     p = argparse.ArgumentParser(description="Pull stats from Yahoo Fantasy Football.",
                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    p.add_argument("--version", action="version", version=f"Legacy Football {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def add(name, help_, league=True):
