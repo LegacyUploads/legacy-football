@@ -297,6 +297,26 @@ PAGE = r"""<!DOCTYPE html>
   .tag.in { border-color:rgba(51,140,237,.6); color:#9ccaf8; } .tag.out { border-color:rgba(235,98,99,.6); color:#ffaaaa; }
   .trophy { color:var(--gold); }
 
+  .shell { display:flex; flex-wrap:wrap; min-height:100vh; }
+  .side { flex:1 1 240px; max-width:264px; box-sizing:border-box; padding:22px 14px; background:#0f1a2d; border-right:1px solid var(--line);
+          display:flex; flex-direction:column; gap:2px; position:sticky; top:0; height:100vh; overflow:auto; }
+  .side .brand { display:flex; align-items:center; gap:10px; font:700 24px var(--disp); padding:2px 10px 12px; white-space:nowrap; }
+  .side .mark { display:inline-block; flex:none; width:12px; height:24px; background:var(--gold); border-radius:2px; transform:skewX(-14deg); }
+  .navgrp { font-size:13px; color:#62728f; padding:12px 12px 3px; }
+  .nav { display:flex; align-items:center; gap:10px; width:100%; text-align:left; background:transparent; color:var(--muted);
+         border:0; border-radius:10px; padding:7px 12px; font:600 15px var(--body); }
+  .nav::before { content:""; width:7px; height:7px; border-radius:50%; background:#33476b; flex:none; }
+  .nav:hover { background:rgba(255,255,255,.04); color:var(--text); }
+  .nav.on { background:rgba(242,182,64,.12); color:var(--text); }
+  .nav.on::before { background:var(--gold); }
+  .sidefoot { margin-top:auto; padding:14px 6px 0; display:flex; flex-direction:column; gap:10px; }
+  .sidefoot select { width:100%; min-width:0; }
+  .content { flex:999 1 560px; min-width:0; box-sizing:border-box; padding:22px 34px 44px; }
+  .topbar { display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px; margin-bottom:16px; }
+  .topbar h1 { margin:2px 0 0; font:700 46px/1 var(--disp); }
+  #histSub > button { display:none; }
+  @media (max-width: 820px) { .side { position:static; height:auto; max-width:none; } .content { padding:18px; } }
+  body.stream .side { display:none !important; }
   body.stream { font-size:18px; }
   body.stream .tools, body.stream #signinBtn, body.stream #demoBtn, body.stream #streamBtn, body.stream .tabs,
   body.stream #histBar, body.stream .shared, body.stream #hCopy { display:none !important; }
@@ -309,24 +329,49 @@ PAGE = r"""<!DOCTYPE html>
   #streamExit { position:fixed; right:16px; bottom:16px; z-index:40; }
 </style></head>
 <body>
-<header>
-  <h1><span class="mark"></span>Legacy Football <small id="appVer" title="App version"></small><small id="lgName"></small></h1>
-  <span id="authPill" class="pill">Not signed in</span>
-  <nav class="tabs"><button class="tab on" data-tab="reports">Reports</button><button class="tab" data-tab="history">League History</button></nav>
-  <span id="demoPill" class="pill hidden" style="background:rgba(255,166,0,.18);color:#ffb340">DEMO, FAKE DATA</span>
-  <span class="spacer"></span>
-  <button class="ghost" id="streamBtn" title="Hide the controls and enlarge everything for screen-sharing">📺 Stream mode</button>
-  <button class="ghost" id="demoBtn" title="Try the app with a made-up league">Demo mode: OFF</button>
-  <button class="ghost" id="signinBtn">Sign in to Yahoo</button>
-</header>
-<main>
-  <div class="bar shared">
+<div class="shell">
+<nav class="side" aria-label="Sections">
+  <div class="brand"><span class="mark"></span>Legacy Football</div>
+  <div class="navgrp">This season</div>
+  <button class="nav" data-go="r:standings">Standings</button>
+  <button class="nav" data-go="r:scoreboard">Scoreboard</button>
+  <button class="nav" data-go="r:weekly-points">Weekly scoring</button>
+  <button class="nav" data-go="r:versus">Team vs Team</button>
+  <button class="nav" data-go="r:roster">Rosters</button>
+  <button class="nav" data-go="r:matchups">Team schedule</button>
+  <button class="nav" data-go="r:players">Players</button>
+  <button class="nav" data-go="r:transactions">Transactions</button>
+  <button class="nav" data-go="r:draft">Draft</button>
+  <div class="navgrp">League history</div>
+  <button class="nav" data-go="h:h2h">Head-to-head</button>
+  <button class="nav" data-go="h:standings">All-time standings</button>
+  <button class="nav" data-go="h:grid">Rivalry grid</button>
+  <button class="nav" data-go="h:records">Records</button>
+  <button class="nav" data-go="h:median">Median scoring</button>
+  <div class="navgrp">League</div>
+  <button class="nav" data-go="r:teams">Teams and managers</button>
+  <button class="nav" data-go="r:settings">Scoring settings</button>
+  <div class="sidefoot">
+    <label>League <select id="league"><option value="">Sign in first</option></select></label>
     <label>Season <select id="season"></select></label>
-    <label style="min-width:260px">League <select id="league"><option value="">Sign in first</option></select></label>
+    <div class="small" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span id="authPill" class="pill">Not signed in</span><span id="appVer"></span></div>
+  </div>
+</nav>
+<div class="content">
+  <div class="topbar">
+    <div style="flex:1 1 260px;min-width:0">
+      <div class="small" id="lgName"></div>
+      <h1 id="pageTitle">Standings</h1>
+    </div>
+    <span id="demoPill" class="pill hidden" style="background:rgba(255,166,0,.18);color:#ffb340">Demo league, fake data</span>
+    <button class="ghost" id="goBtn" title="Load this report again">Refresh</button>
+    <button class="ghost" id="streamBtn" title="Hide the menu and enlarge everything for screen-sharing">Stream mode</button>
+    <button class="ghost" id="demoBtn" title="Try the app with a made-up league">Demo mode: OFF</button>
+    <button class="ghost" id="signinBtn">Sign in to Yahoo</button>
   </div>
 <section id="tab-reports">
-  <div class="bar">
-    <label style="min-width:260px">Report <select id="report"></select></label>
+  <div class="bar" id="repBar">
+    <label class="hidden">Report <select id="report"></select></label>
     <label data-f="team">Team <select id="team"></select></label>
     <label data-f="team2">vs Team <select id="team2"></select></label>
     <label data-f="vsyear">Year <select id="vsyear"></select></label>
@@ -346,7 +391,6 @@ PAGE = r"""<!DOCTYPE html>
     <label data-f="count">How many <select id="count">
       <option>25</option><option selected>50</option><option>100</option><option>200</option></select></label>
     <label data-f="search">Name search <input id="search" placeholder="optional"></label>
-    <button id="goBtn">Get stats</button>
   </div>
   <div id="err" class="err hidden"></div>
   <div id="summary" class="summary hidden"></div>
@@ -414,7 +458,8 @@ PAGE = r"""<!DOCTYPE html>
     </div>
   </div>
 </section>
-</main>
+</div>
+</div>
 <div id="tip"></div>
 <button id="streamExit" class="hidden">Exit stream mode (Esc)</button>
 
@@ -479,7 +524,7 @@ async function init() {
   $("signinBtn").classList.toggle("hidden", STATUS.demo);
   setAuth(STATUS.signed_in);
   toggleFields();
-  if (STATUS.signed_in) loadLeagues();
+  if (STATUS.signed_in) loadLeagues().then(() => { if ($("league").value) navTo("r:standings"); });
 }
 function setAuth(ok) {
   $("authPill").textContent = ok ? "Signed in" : "Not signed in";
@@ -490,6 +535,7 @@ function setAuth(ok) {
 function toggleFields() {
   const f = (STATUS.reports[$("report").value] || {}).fields || [];
   document.querySelectorAll("[data-f]").forEach(el => el.classList.toggle("hidden", !f.includes(el.dataset.f)));
+  $("repBar").classList.toggle("hidden", !f.length);
 }
 
 async function loadLeagues() {
@@ -1120,7 +1166,8 @@ function renderVersus(wp, st) {
     tape + box("Weekly score race", legendHtml([[C.s1, A], [C.s2, B]]) + lines(series, wk.map(w => "Wk " + w), {mark: markIdx})) +
     `<div class="row" style="justify-content:flex-start"><button class="ghost" id="vsAllTime">See their all-time head-to-head</button></div>`);
   $("vsAllTime").onclick = async () => {
-    document.querySelector('.tab[data-tab="history"]').click();
+    navMark("h:h2h");
+    showSection("history");
     if (!H) await loadHistory(false);
     if (!H) return;
     const pick = name => (H.people.find(p => p.latest_team === name) || {}).id;
@@ -1417,6 +1464,37 @@ function renderMedianAll() {
   </div>`;
 }
 $("mSeason").onchange = () => renderHistory();
+
+// ============================================================ sidebar navigation
+function showSection(n) {
+  $("goBtn").classList.toggle("hidden", n !== "reports");
+  $("tab-reports").classList.toggle("hidden", n !== "reports");
+  $("tab-history").classList.toggle("hidden", n !== "history");
+}
+function navMark(key) {
+  let label = "";
+  document.querySelectorAll(".nav").forEach(b => { const on = b.dataset.go === key; b.classList.toggle("on", on); if (on) label = b.textContent; });
+  if (label) $("pageTitle").textContent = label;
+}
+async function navTo(key) {
+  const [kind, v] = key.split(":");
+  navMark(key);
+  if (kind === "r") {
+    showSection("reports");
+    $("report").value = v; toggleFields(); go();
+  } else {
+    showSection("history");
+    if (!H) await loadHistory(false);
+    if (H) setView(v);
+  }
+}
+document.querySelectorAll(".nav").forEach(b => b.onclick = () => navTo(b.dataset.go));
+// filters reload the open report as soon as they change
+["team", "team2", "vsyear", "week", "position", "status", "sort", "txtype", "count", "search"].forEach(id =>
+  $(id).addEventListener("change", () => { if (!$("tab-reports").classList.contains("hidden")) go(); }));
+$("league").addEventListener("change", () => setTimeout(() => {
+  const cur = document.querySelector(".nav.on"); if (cur && cur.dataset.go.startsWith("r:")) navTo(cur.dataset.go);
+}, 400));
 
 init().catch(e => showErr($("err"), e));
 </script>
