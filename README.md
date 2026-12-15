@@ -12,6 +12,10 @@ A personal, read-only stats tool for one private Yahoo fantasy football league t
 
 Finished seasons are saved locally after the first download, so weekly updates only pull the current season.
 
+## Version
+
+The current version shows next to "Legacy Football" at the top of the app. See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
+
 ## Running it (Windows)
 
 1. Install Python from https://www.python.org/downloads/ (tick **Add python.exe to PATH**). No other installs are needed; it uses only the standard library.
@@ -28,5 +32,6 @@ Command-line version: `python yff.py --help`
 | `yff_app.py` | The app (local web page with buttons, dropdowns and charts) |
 | `yff.py` | Talks to the Yahoo Fantasy Sports API (sign-in, reports, league history) |
 | `yff_demo.py` | Fake demo league |
+| `CHANGELOG.md` | What changed in each version |
 
 Keys and sign-in tokens are stored in `%USERPROFILE%\.yff` on the computer running it, not in this repository.
