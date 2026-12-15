@@ -14,7 +14,7 @@ Finished seasons are saved locally after the first download, so weekly updates o
 
 ## Version
 
-The current version shows next to "Legacy Football" at the top of the app. See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
+The current version shows next to "Legacy Football" at the top of the app. See [CHANGELOG.md](CHANGELOG.md) for what changed in each release. GitHub publishes a release automatically whenever the version in `yff.py` changes (see `.github/workflows/release.yml`).
 
 ## Running it (Windows)
 
