@@ -1,0 +1,215 @@
+"""
+yff_lore.py - the optional league lore file: defaults, the owner's edits from the app, and checks.
+
+The file is ~/.yff/league_lore.json (demo mode: ~/.yff/demo_league_lore.json). It holds what Yahoo doesn't
+know: the Plate's name and rules, prize money, bios, manual Hall of Fame plaques. The app may only change
+sacko_name, trophy_name, plate (since, text, overrides) and money (seasons); every other key in the file
+is kept exactly as it was. Standard library only.
+"""
+
+import json
+import os
+import re
+
+import yff
+
+DEFAULT_PLATE_NAME = "The Plate"
+EDITABLE = ("sacko_name", "trophy_name", "plate", "money")
+MAX_NAME, MAX_TEXT, MAX_AMOUNT, MAX_PAYOUTS = 60, 300, 100000, 12
+_YEAR = re.compile(r"^\d{4}$")
+
+
+def read(path, strict=False):
+    """The lore dict from a file (empty when missing). A broken file reads as empty and is reported; with
+    strict=True it is an error instead (so a save never overwrites a file it couldn't read)."""
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            raise ValueError("the file must hold a JSON object")
+    except (OSError, ValueError) as e:
+        if strict:
+            yff.die(f"{path} couldn't be read ({e}); fix or remove it before saving from the app")
+        print(f"Couldn't read {path}: {e}")
+        return {}
+    return data
+
+
+def write(path, data):
+    """Atomic write: a temp file next to it, then swapped in."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
+def effective(lore, seasons, teams_by_season, plate_text):
+    """The lore with every default filled in, for the app's form."""
+    out = json.loads(json.dumps(lore or {}))
+    out["sacko_name"] = out.get("sacko_name") or DEFAULT_PLATE_NAME
+    out["trophy_name"] = out.get("trophy_name") or ""
+    pl = dict(out.get("plate") or {})
+    pl["since"] = pl.get("since") if pl.get("since") is not None else (min(seasons) if seasons else None)
+    pl["text"] = pl.get("text") or plate_text
+    pl["overrides"] = dict(pl.get("overrides") or {})
+    out["plate"] = pl
+    out["money"] = {"seasons": dict(((out.get("money") or {}).get("seasons")) or {})}
+    out["seasons"] = sorted(seasons)
+    out["teams_by_season"] = {str(k): v for k, v in sorted(teams_by_season.items())}
+    return out
+
+
+def _amount(v, where):
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        yff.die(f"{where} must be a number")
+    if not 0 <= v <= MAX_AMOUNT:
+        yff.die(f"{where} must be between 0 and {MAX_AMOUNT:,}")
+    if abs(round(v, 2) - v) > 1e-9:
+        yff.die(f"{where} can have at most 2 decimals")
+    return round(float(v), 2) if not float(v).is_integer() else int(v)
+
+
+def _text(v, where, limit):
+    if v is None:
+        return None
+    if not isinstance(v, str):
+        yff.die(f"{where} must be text")
+    v = v.strip()
+    if len(v) > limit:
+        yff.die(f"{where} can be at most {limit} characters")
+    return v
+
+
+def _year_key(k, where):
+    if not isinstance(k, str) or not _YEAR.match(k):
+        yff.die(f"{where}: season keys must be 4-digit years like \"2026\" (got {k!r})")
+    return k
+
+
+def validate(patch, seasons, pids):
+    """Check a /api/lore/save patch strictly; returns a cleaned copy or raises YffError (plain English)."""
+    if not isinstance(patch, dict) or not patch:
+        yff.die("nothing to save: send {\"patch\": {...}}")
+    bad = [k for k in patch if k not in EDITABLE]
+    if bad:
+        yff.die(f"can't change {', '.join(sorted(bad))} here; only {', '.join(EDITABLE)} can be edited")
+    out = {}
+    for k in ("sacko_name", "trophy_name"):
+        if k in patch:
+            out[k] = _text(patch[k], k, MAX_NAME)
+    if "plate" in patch:
+        pl = patch["plate"]
+        if pl is None:
+            out["plate"] = None
+        else:
+            if not isinstance(pl, dict):
+                yff.die("plate must be an object with since, text and/or overrides")
+            bad = [k for k in pl if k not in ("since", "text", "overrides")]
+            if bad:
+                yff.die(f"plate can only have since, text and overrides (not {', '.join(sorted(bad))})")
+            cp = {}
+            if "since" in pl:
+                v = pl["since"]
+                if v is not None and (isinstance(v, bool) or not isinstance(v, int) or v not in seasons):
+                    yff.die(f"plate.since must be one of the league's seasons ({min(seasons)}-{max(seasons)}) or null"
+                            if seasons else "plate.since must be a season or null")
+                cp["since"] = v
+            if "text" in pl:
+                cp["text"] = _text(pl["text"], "plate.text", MAX_TEXT)
+            if "overrides" in pl:
+                ov = pl["overrides"]
+                if ov is not None and not isinstance(ov, dict):
+                    yff.die("plate.overrides must be an object like {\"2019\": \"<manager id>\"}")
+                cov = {}
+                for k, v in (ov or {}).items():
+                    _year_key(k, "plate.overrides")
+                    if v is not None and v not in pids:
+                        yff.die(f"plate.overrides[{k}]: unknown manager {v!r}")
+                    cov[k] = v
+                cp["overrides"] = cov if ov is not None else None
+            out["plate"] = cp
+    if "money" in patch:
+        m = patch["money"]
+        if m is None:
+            out["money"] = None
+        else:
+            if not isinstance(m, dict) or [k for k in m if k != "seasons"]:
+                yff.die("money must be an object like {\"seasons\": {\"2026\": {\"buy_in\": 100, \"payouts\": [700, 400, 100]}}}")
+            ss = m.get("seasons")
+            if not isinstance(ss, dict):
+                yff.die("money.seasons must be an object keyed by season")
+            cs = {}
+            for k, v in ss.items():
+                _year_key(k, "money.seasons")
+                if v is None:
+                    cs[k] = None
+                    continue
+                if not isinstance(v, dict) or [x for x in v if x not in ("buy_in", "payouts")]:
+                    yff.die(f"money.seasons[{k}] can only have buy_in and payouts")
+                e = {}
+                if "buy_in" in v:
+                    e["buy_in"] = _amount(v["buy_in"], f"money.seasons[{k}].buy_in")
+                if "payouts" in v:
+                    p = v["payouts"]
+                    if not isinstance(p, list):
+                        yff.die(f"money.seasons[{k}].payouts must be a list of amounts, 1st place first")
+                    if len(p) > MAX_PAYOUTS:
+                        yff.die(f"money.seasons[{k}].payouts can have at most {MAX_PAYOUTS} places")
+                    e["payouts"] = [_amount(x, f"money.seasons[{k}].payouts[{i}]") for i, x in enumerate(p)]
+                cs[k] = e
+            out["money"] = {"seasons": cs}
+    return out
+
+
+def merge(lore, clean):
+    """Apply a validated patch. Only the editable keys change; null removes a value (back to the default);
+    overrides and money seasons are merged per season (null removes that season)."""
+    out = json.loads(json.dumps(lore or {}))
+    for k in ("sacko_name", "trophy_name"):
+        if k in clean:
+            if clean[k] in (None, ""):
+                out.pop(k, None)
+            else:
+                out[k] = clean[k]
+    if "plate" in clean:
+        if clean["plate"] is None:
+            out.pop("plate", None)
+        else:
+            pl = dict(out.get("plate") or {})
+            for k in ("since", "text"):
+                if k in clean["plate"]:
+                    if clean["plate"][k] in (None, ""):
+                        pl.pop(k, None)
+                    else:
+                        pl[k] = clean["plate"][k]
+            if "overrides" in clean["plate"]:
+                if clean["plate"]["overrides"] is None:
+                    pl.pop("overrides", None)
+                else:
+                    ov = dict(pl.get("overrides") or {})
+                    for k, v in clean["plate"]["overrides"].items():
+                        if v is None:
+                            ov.pop(k, None)
+                        else:
+                            ov[k] = v
+                    pl["overrides"] = ov
+            out["plate"] = pl
+    if "money" in clean:
+        if clean["money"] is None:
+            out.pop("money", None)
+        else:
+            m = dict(out.get("money") or {})
+            ss = dict(m.get("seasons") or {})
+            for k, v in clean["money"]["seasons"].items():
+                if v is None:
+                    ss.pop(k, None)
+                else:
+                    e = dict(ss.get(k) or {})
+                    e.update(v)
+                    ss[k] = e
+            m["seasons"] = ss
+            out["money"] = m
+    return out

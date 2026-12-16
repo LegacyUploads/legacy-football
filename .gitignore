@@ -7,3 +7,9 @@ config.json
 history_cache.json
 demo_history_cache.json
 .env
+rosters_cache.json
+demo_rosters_cache.json
+league_lore.json
+*.tmp
+# The Weekly's saved recaps (Export this week)
+exports/

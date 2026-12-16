@@ -1,0 +1,439 @@
+"""
+yff_rosters.py - weekly rosters (data tag R): the opt-in one-time download, its cache, and lineup math.
+
+Rosters are optional. The owner starts the download from the app; it asks Yahoo for one team-week at a
+time (team/{team_key}/roster;week={w}/players/stats;type=week;week={w}), at most one request per
+second, and saves each answer permanently in ~/.yff/rosters_cache.json. Weeks already saved are never
+requested again, so stopping and starting again simply carries on. The same run also saves each
+season's draft results and transactions once (one request each), which the weekly write-ups use for
+waiver and draft notes. There is no automatic polling: nothing here runs unless the owner asks.
+
+Standard library only.
+"""
+
+import json
+import os
+import threading
+import time
+
+import yff
+
+SCHEMA = 1
+MIN_INTERVAL = 1.0   # seconds between Yahoo requests (skipped in demo mode)
+MAX_ERRORS = 5       # stop after this many errors in a row
+SAVE_EVERY = 10      # write the cache after this many new answers (and at the end)...
+SAVE_SECONDS = 5.0   # ...but not more often than this (the file grows to a few MB)
+
+BENCH_SLOTS = {"BN", "IR", "IR+", "IL", "IL+", "NA", "DL"}
+INJURED_SLOTS = BENCH_SLOTS - {"BN"}
+FLEX_LETTERS = {"W": "WR", "R": "RB", "T": "TE", "Q": "QB"}
+
+_MODE = {"demo": False, "demo_version": None}
+
+
+def set_demo(on, demo_version=None):
+    """Demo mode keeps its own cache file, like the history cache. A demo cache made by another version of
+    the demo league is thrown away (it's fake data). The real cache is never touched by this."""
+    _MODE["demo"] = bool(on)
+    _MODE["demo_version"] = demo_version
+
+
+def cache_path():
+    return os.path.join(yff.CONFIG_DIR, "demo_rosters_cache.json" if _MODE["demo"] else "rosters_cache.json")
+
+
+# --------------------------------------------------------------------------- parsing Yahoo answers
+
+def parse_roster(fc):
+    """Normalized Yahoo roster answer -> list of players with slot, positions and the week's points."""
+    team = fc.get("team", {}) if isinstance(fc, dict) else {}
+    out = []
+    for p in yff.entities(yff.dig(team, "roster", "players"), "player"):
+        sel = p.get("selected_position")
+        slot = yff.dig(sel, "position") if isinstance(sel, dict) else None
+        elig = [str(e) for e in yff.pluck(p.get("eligible_positions"), "position") if e not in (None, "")]
+        out.append({"key": p.get("player_key"), "name": yff.dig(p, "name", "full") or p.get("player_key"),
+                    "pos": p.get("display_position") or "", "elig": elig, "slot": slot,
+                    "nfl": p.get("editorial_team_abbr") or "",
+                    "pts": round(yff._num(yff.dig(p, "player_points", "total")) or 0.0, 2),
+                    "status": p.get("status") or ""})
+    return out
+
+
+def parse_draft(fc):
+    picks = []
+    for d in yff.entities(yff.dig(fc, "league", "draft_results"), "draft_result"):
+        picks.append({"pick": yff._num(d.get("pick"), int), "round": yff._num(d.get("round"), int),
+                      "team_key": d.get("team_key"), "player_key": d.get("player_key")})
+    return picks
+
+
+def parse_transactions(fc):
+    out = []
+    for tx in yff.entities(yff.dig(fc, "league", "transactions"), "transaction"):
+        players = []
+        for p in yff.entities(tx.get("players"), "player"):
+            td = p.get("transaction_data", {})
+            td = td[0] if isinstance(td, list) and td else td
+            td = td if isinstance(td, dict) else {}
+            players.append({"key": p.get("player_key"), "name": yff.dig(p, "name", "full"),
+                            "pos": p.get("display_position"), "action": td.get("type"),
+                            "from": td.get("source_team_key") or td.get("source_type"),
+                            "to": td.get("destination_team_key") or td.get("destination_type")})
+        out.append({"type": tx.get("type"), "status": tx.get("status"), "ts": yff._num(tx.get("timestamp"), int),
+                    "faab": yff._num(tx.get("faab_bid"), int), "players": players})
+    return out
+
+
+# --------------------------------------------------------------------------- the cache
+
+class RosterCache:
+    """{"schema": 1, "leagues": {league_key: {"weeks": {"3": {team_key: {"players": [...], "fetched": ts}}},
+    "draft": [...] | null, "transactions": [...] | null, "tx_fetched": ts}}}"""
+
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.data = None
+        self.path = None
+        self.version = 0  # bumps on every change, so analytics know when to recompute
+
+    def _ensure(self):
+        path = cache_path()
+        if self.data is not None and self.path == path:
+            return
+        data = None
+        if os.path.exists(path):
+            try:
+                with open(path) as f:
+                    data = json.load(f)
+            except (OSError, ValueError):
+                data = None
+        stale_demo = _MODE["demo"] and isinstance(data, dict) and data.get("demo_version") != _MODE["demo_version"]
+        if not isinstance(data, dict) or "leagues" not in data or stale_demo:
+            data = {"schema": SCHEMA, "leagues": {}}
+            if _MODE["demo"]:
+                data["demo_version"] = _MODE["demo_version"]
+        self.data, self.path = data, path
+        self.version += 1
+
+    def league(self, lk):
+        with self.lock:
+            self._ensure()
+            return self.data["leagues"].setdefault(lk, {"weeks": {}, "draft": None, "transactions": None})
+
+    def has(self, lk, week, tk):
+        with self.lock:
+            self._ensure()
+            return tk in self.data["leagues"].get(lk, {}).get("weeks", {}).get(str(week), {})
+
+    def week(self, lk, week):
+        """{team_key: [players]} for one league-week (only the teams saved so far)."""
+        with self.lock:
+            self._ensure()
+            wk = self.data["leagues"].get(lk, {}).get("weeks", {}).get(str(week), {})
+            return {tk: v["players"] for tk, v in wk.items()}
+
+    def put(self, lk, week, tk, players):
+        with self.lock:
+            self.league(lk)["weeks"].setdefault(str(week), {})[tk] = {"players": players, "fetched": int(time.time())}
+            self.version += 1
+
+    def put_extra(self, lk, field, value):
+        with self.lock:
+            lg = self.league(lk)
+            lg[field] = value
+            if field == "transactions":
+                lg["tx_fetched"] = int(time.time())
+            self.version += 1
+
+    def extra(self, lk, field):
+        with self.lock:
+            self._ensure()
+            return self.data["leagues"].get(lk, {}).get(field)
+
+    def save(self):
+        with self.lock:
+            self._ensure()
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            tmp = self.path + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(self.data, f)
+            os.replace(tmp, self.path)
+
+    def reset_memory(self):
+        """Forget the in-memory copy (tests and demo switching); the file stays."""
+        with self.lock:
+            self.data, self.path = None, None
+            self.version += 1
+
+
+CACHE = RosterCache()
+
+
+# --------------------------------------------------------------------------- what to download
+
+def season_team_weeks(history, season_info):
+    """[(week, team_key)] for every final game of a season: the team-weeks a download covers."""
+    yr = int(season_info["season"])
+    tk = {}
+    for p in history["people"]:
+        for t in p["teams"]:
+            if int(t["season"]) == yr and t.get("team_key"):
+                tk[p["id"]] = t["team_key"]
+    out = set()
+    for g in history["games"]:
+        if g["season"] == yr:
+            for pid in (g["a"], g["b"]):
+                if pid in tk:
+                    out.add((g["week"], tk[pid]))
+    return sorted(out)
+
+
+def status_for(history, league_key=None):
+    """Per-season cached/total week counts for the status endpoint."""
+    rows = []
+    for s in sorted(history["seasons"], key=lambda s: -int(s["season"])):
+        tw = season_team_weeks(history, s)
+        weeks = sorted({w for w, _ in tw})
+        lk = s["league_key"]
+        cached = [w for w in weeks if all(CACHE.has(lk, w, t) for ww, t in tw if ww == w)]
+        missing = sum(1 for w, t in tw if not CACHE.has(lk, w, t))
+        rows.append({"season": int(s["season"]), "weeks_cached": len(cached), "weeks_total": len(weeks),
+                     "missing_requests": missing, "league_key": lk})
+    return rows
+
+
+def annotate_history(history):
+    """Fill seasons[].has_rosters (every final week saved) and roster_weeks (weeks saved)."""
+    st = {r["season"]: r for r in status_for(history)}
+    for s in history["seasons"]:
+        r = st.get(int(s["season"]))
+        if r:
+            s["has_rosters"] = r["weeks_total"] > 0 and r["weeks_cached"] == r["weeks_total"]
+            s["roster_weeks"] = r["weeks_cached"]
+    return history
+
+
+def plan(history, league_key, scope):
+    """The requests a download would make, newest season first, skipping everything already saved."""
+    seasons = sorted(history["seasons"], key=lambda s: -int(s["season"]))
+    if scope == "current":
+        pick = [s for s in seasons if s["league_key"] == league_key] or seasons[:1]
+        seasons = pick
+    tasks = []
+    for s in seasons:
+        lk = s["league_key"]
+        for w, tk in season_team_weeks(history, s):
+            if not CACHE.has(lk, w, tk):
+                tasks.append(("roster", lk, w, tk))
+        if CACHE.extra(lk, "draft") is None:
+            tasks.append(("draft", lk, None, None))
+        if CACHE.extra(lk, "transactions") is None or not s.get("finished"):
+            tasks.append(("transactions", lk, None, None))  # the unfinished season's list is refreshed per run
+    return tasks
+
+
+# --------------------------------------------------------------------------- the background job
+
+class DownloadJob:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.thread = None
+        self.state = {"running": False, "done": 0, "total": 0, "eta_seconds": 0, "last_error": None,
+                      "scope": None, "league": None, "errors_in_a_row": 0, "stopped": None}
+        self._stop = threading.Event()
+
+    def status(self):
+        with self.lock:
+            return dict(self.state)
+
+    def start(self, history, league_key, scope, demo=False, on_change=None):
+        if scope not in ("current", "all"):
+            yff.die('scope must be "current" or "all"')
+        with self.lock:
+            if self.thread and self.thread.is_alive():
+                return dict(self.state)
+            tasks = plan(history, league_key, scope)
+            self._stop.clear()
+            self.state.update(running=bool(tasks), done=0, total=len(tasks), last_error=None, scope=scope,
+                              league=league_key, errors_in_a_row=0, stopped=None,
+                              eta_seconds=0 if demo else int(len(tasks) * MIN_INTERVAL))
+            if not tasks:
+                return dict(self.state)
+            self.thread = threading.Thread(target=self._run, args=(tasks, demo, on_change), daemon=True)
+            self.thread.start()
+            return dict(self.state)
+
+    def stop(self):
+        self._stop.set()
+
+    def wait(self, timeout=None):
+        t = self.thread
+        if t:
+            t.join(timeout)
+
+    def _run(self, tasks, demo, on_change):
+        y = yff.Yahoo(yff.load_config())
+        last_request = 0.0
+        unsaved = 0
+        began = last_save = time.monotonic()
+        try:
+            for i, (kind, lk, week, tk) in enumerate(tasks):
+                if self._stop.is_set():
+                    with self.lock:
+                        self.state["stopped"] = "stopped by request"
+                    break
+                if kind == "roster" and CACHE.has(lk, week, tk):  # saved meanwhile
+                    self._tick(i, len(tasks), began, demo)
+                    continue
+                if not demo:
+                    wait = MIN_INTERVAL - (time.monotonic() - last_request)
+                    if wait > 0:
+                        time.sleep(wait)
+                last_request = time.monotonic()
+                try:
+                    if kind == "roster":
+                        fc = y.get(f"team/{tk}/roster;week={week}/players/stats;type=week;week={week}")
+                        CACHE.put(lk, week, tk, parse_roster(fc))
+                    elif kind == "draft":
+                        CACHE.put_extra(lk, "draft", parse_draft(y.get(f"league/{lk}/draftresults")))
+                    else:
+                        CACHE.put_extra(lk, "transactions", parse_transactions(y.get(f"league/{lk}/transactions")))
+                    unsaved += 1
+                    with self.lock:
+                        self.state["errors_in_a_row"] = 0
+                except Exception as e:  # keep going; the item stays missing so the next run retries it
+                    with self.lock:
+                        self.state["errors_in_a_row"] += 1
+                        self.state["last_error"] = f"{kind} {lk} week {week}: {e}"[:400]
+                        if self.state["errors_in_a_row"] >= MAX_ERRORS:
+                            self.state["stopped"] = f"stopped after {MAX_ERRORS} errors in a row"
+                            break
+                if unsaved >= SAVE_EVERY and time.monotonic() - last_save >= SAVE_SECONDS:
+                    CACHE.save()
+                    unsaved = 0
+                    last_save = time.monotonic()
+                    if on_change:
+                        on_change()
+                self._tick(i, len(tasks), began, demo)
+        finally:
+            if unsaved:
+                CACHE.save()
+            with self.lock:
+                self.state["running"] = False
+                self.state["eta_seconds"] = 0
+            if on_change:
+                on_change()
+
+    def _tick(self, i, total, began, demo):
+        with self.lock:
+            self.state["done"] = i + 1
+            left = total - i - 1
+            per = (time.monotonic() - began) / (i + 1)
+            self.state["eta_seconds"] = 0 if demo else int(left * max(MIN_INTERVAL, per))
+
+
+JOB = DownloadJob()
+
+
+# --------------------------------------------------------------------------- lineup math
+
+def starting_slots(roster_positions, week_rosters=None):
+    """[(slot, count)] of starting slots from the league settings, leaving out BN and IR-type slots.
+    Old cached seasons lack the settings: then use the most of each slot any team started that week."""
+    slots = [(p["position"], int(p.get("count") or 0)) for p in (roster_positions or [])
+             if p.get("position") and p["position"] not in BENCH_SLOTS and int(p.get("count") or 0) > 0]
+    if slots or not week_rosters:
+        return slots
+    most = {}
+    for players in week_rosters.values():
+        used = {}
+        for p in players:
+            if p.get("slot") and p["slot"] not in BENCH_SLOTS:
+                used[p["slot"]] = used.get(p["slot"], 0) + 1
+        for s, n in used.items():
+            most[s] = max(most.get(s, 0), n)
+    return sorted(most.items())
+
+
+def accepts(slot):
+    """Positions a slot accepts: W/R/T takes WR, RB and TE; a plain slot takes its own position."""
+    if "/" in slot:
+        return {FLEX_LETTERS.get(x, x) for x in slot.split("/")}
+    return {slot}
+
+
+def positions(p):
+    return set(p.get("elig") or []) | {x.strip() for x in str(p.get("pos") or "").split(",") if x.strip()}
+
+
+def can_fill(p, slot):
+    pos = positions(p)
+    return slot == p.get("slot") or slot in pos or bool(accepts(slot) & pos)
+
+
+def optimal_lineup(players, slots):
+    """Exact best lineup: the highest-scoring assignment of players to the starting slots.
+
+    Dynamic programming over players, with the state = how many of each slot type are still open
+    (for QB/RB/RB/WR/WR/TE/FLEX/K/DEF that is at most 288 states). Each player either sits or fills
+    one open slot he is eligible for, so multi-position players and FLEX slots are handled exactly
+    (greedy filling gets those wrong). Players in IR-type slots can't start; a player with zero or
+    negative points never helps, so an empty slot (0) beats him. Returns (points, [(slot, player)])."""
+    types = [s for s, n in slots]
+    caps = tuple(n for s, n in slots)
+    pool = [p for p in players if p.get("slot") not in INJURED_SLOTS and (p.get("pts") or 0) > 0]
+    pool.sort(key=lambda p: -p["pts"])
+    states = {caps: (0.0, None)}  # open slots -> (points, chain of (player index, slot index))
+    for i, p in enumerate(pool):
+        el = [k for k, s in enumerate(types) if can_fill(p, s)]
+        if not el:
+            continue
+        nxt = dict(states)
+        for st, (v, chain) in states.items():
+            nv = v + p["pts"]
+            for k in el:
+                if st[k]:
+                    ns = st[:k] + (st[k] - 1,) + st[k + 1:]
+                    cur = nxt.get(ns)
+                    if cur is None or nv > cur[0] + 1e-9:
+                        nxt[ns] = (nv, (i, k, chain))
+        states = nxt
+    best, chain = max(states.values(), key=lambda x: x[0])
+    assign = []
+    while chain:
+        i, k, chain = chain
+        assign.append((types[k], pool[i]))
+    assign.reverse()
+    return round(best, 2), assign
+
+
+def is_valid_assignment(assign, slots):
+    """Every assigned player can play his slot, no player twice, no slot over its count."""
+    left = dict(slots)
+    seen = set()
+    for slot, p in assign:
+        if left.get(slot, 0) <= 0 or not can_fill(p, slot) or p.get("key") in seen:
+            return False
+        left[slot] -= 1
+        seen.add(p.get("key"))
+    return True
+
+
+def analyze(players, slots):
+    """One team-week: actual starters, optimal lineup, bench, best and worst starter."""
+    starters = [p for p in players if p.get("slot") and p["slot"] not in BENCH_SLOTS]
+    bench = [p for p in players if p.get("slot") == "BN"]
+    actual = round(sum(p["pts"] for p in starters), 2)
+    opt, assign = optimal_lineup(players, slots) if slots else (actual, [])
+    opt = max(opt, actual)  # a lineup the settings don't describe can't be "beaten" by our own math
+    return {
+        "actual": actual, "optimal": opt, "left_on_bench": round(opt - actual, 2),
+        "bench_pts": round(sum(p["pts"] for p in bench), 2),
+        "efficiency": round(actual / opt, 4) if opt > 0 else None,
+        "top": max(starters, key=lambda p: p["pts"]) if starters else None,
+        "dud": min(starters, key=lambda p: p["pts"]) if starters else None,
+        "best_bench": max(bench, key=lambda p: p["pts"]) if bench else None,
+        "starters": starters, "bench": bench,
+        "optimal_lineup": [{"slot": s, "key": p["key"], "name": p["name"], "pts": p["pts"]} for s, p in assign],
+    }

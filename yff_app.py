@@ -25,12 +25,18 @@ from urllib.parse import unquote, urlparse
 
 import yff
 import yff_demo
+import yff_lore
+import yff_rosters
+import yff_stats
+import yff_weekly
 
 # --------------------------------------------------------------------------- settings
 
 PORT = 8771  # unusual port so it won't collide with other local apps
 TOKEN = secrets.token_urlsafe(16)  # blocks other websites from calling this local app
-WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")  # not the current folder
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+WEB_DIR = os.path.join(APP_DIR, "web")  # not the current folder
+EXPORT_DIR = os.path.join(APP_DIR, "exports")  # The Weekly's saved files (git-ignored)
 
 # Only these kinds of files are served from web/.
 CONTENT_TYPES = {
@@ -53,6 +59,148 @@ def set_demo(on):
     DEMO["on"] = bool(on)
     yff.Yahoo.get_raw = yff_demo.get_raw if on else _REAL_GET_RAW
     yff.HISTORY_CACHE = os.path.join(yff.CONFIG_DIR, "demo_history_cache.json") if on else _REAL_CACHE
+    if on and yff_demo.check_history_cache(yff.HISTORY_CACHE):
+        print("Rebuilt the demo league: the saved one came from an older version of the demo.")
+    yff_rosters.set_demo(on, yff_demo.DEMO_VERSION if on else None)
+    yff_rosters.CACHE.reset_memory()
+    _LEAGUES.clear()
+    _LORE.update(path=None, mtime=None, data={})
+
+
+# --------------------------------------------------------------------------- league data kept in memory
+#
+# The assembled history is kept per league key, so the analytics endpoints never go back to Yahoo on
+# their own. It is (re)loaded only by /api/history, or the first time a league is asked about.
+# A LeagueStats object (all the analytics, lazily computed) sits next to it and is rebuilt whenever the
+# history reloads, the rosters change or the lore file is edited.
+
+_LEAGUES = {}
+_LOCK = threading.RLock()
+_LORE = {"path": None, "mtime": None, "data": {}, "version": 0}
+
+
+def lore_path():
+    """~/.yff/league_lore.json, or demo_league_lore.json in demo mode (the two never mix)."""
+    return os.path.join(yff.CONFIG_DIR, "demo_league_lore.json" if DEMO["on"] else "league_lore.json")
+
+
+def load_lore():
+    """The optional lore file (Plate rules, purse, bios, dont_mention lists, manual plaques). Re-read when it
+    changes; demo mode seeds its own file the first time."""
+    path = lore_path()
+    if DEMO["on"]:
+        yff_demo.ensure_lore(path)
+    try:
+        mt = os.path.getmtime(path)
+    except OSError:
+        mt = None
+    if path != _LORE["path"] or mt != _LORE["mtime"]:
+        _LORE.update(path=path, mtime=mt, data=yff_lore.read(path) if mt is not None else {})
+        _LORE["version"] += 1
+    return _LORE["data"]
+
+
+def _league_key(lk):
+    cfg = yff.load_config()
+    lk = lk or (yff_demo.lkey(yff_demo.CUR_SEASON) if DEMO["on"] else cfg.get("default_league"))
+    if not lk:
+        yff.die("pick a league first")
+    return yff.Yahoo(cfg).league_key(lk)
+
+
+def _with_lore_names(h, lore):
+    names = {pid: (m or {}).get("display_name") for pid, m in (lore.get("managers") or {}).items()}
+    if any(names.values()):
+        for p in h["people"]:
+            if names.get(p["id"]):
+                p.setdefault("yahoo_name", p["name"])
+                p["name"] = names[p["id"]]
+    return h
+
+
+def get_history(lk, refresh=False, reload=False):
+    """The league's assembled history from memory; loads it (cache + current season) when needed."""
+    with _LOCK:
+        entry = _LEAGUES.get(lk)
+        if entry is None or refresh or reload:
+            y = yff.Yahoo(yff.load_config())
+            h = yff.league_history(y, lk, refresh=refresh, progress=lambda m: print(m))
+            entry = {"history": h, "stats": None, "sig": None}
+            _LEAGUES[lk] = entry
+        return entry["history"]
+
+
+def get_stats(lk):
+    """LeagueStats for the league, rebuilt when the history, the rosters or the lore change."""
+    h = get_history(lk)
+    lore = load_lore()
+    with _LOCK:
+        entry = _LEAGUES[lk]
+        sig = (id(h), yff_rosters.CACHE.version, _LORE["version"])
+        if entry["stats"] is None or entry["sig"] != sig:
+            entry["stats"] = yff_stats.LeagueStats(h, lk, lore)
+            entry["sig"] = sig
+        return entry["stats"]
+
+
+def _season_arg(lg, body):
+    yr = body.get("season")
+    if yr in (None, ""):
+        return lg.latest_year()
+    try:
+        yr = int(yr)
+    except (TypeError, ValueError):
+        yff.die("season must be a year, like 2025")
+    if yr not in lg.season_info:
+        yff.die(f"no {yr} season in this league's history")
+    return yr
+
+
+def _week_arg(lg, yr, body):
+    w = body.get("week")
+    sv = lg.season(yr)
+    if w in (None, ""):
+        return max(sv.final_weeks) if sv.final_weeks else (sv.current_week or 1)
+    try:
+        w = int(w)
+    except (TypeError, ValueError):
+        yff.die("week must be a number")
+    known = set(sv.final_weeks) | {g["week"] for g in sv.upcoming}
+    if w not in known:
+        yff.die(f"no week {w} in {yr}")
+    return w
+
+
+def export_week(lg, yr, week, tone="broadcast"):
+    """Write exports/<season>-week-<NN>.json (full weekly + facts) and .md next to the app."""
+    w = yff_weekly.build_weekly(lg, yr, week, tone)
+    os.makedirs(EXPORT_DIR, exist_ok=True)
+    stem = os.path.join(EXPORT_DIR, f"{yr}-week-{int(week):02d}")
+    data = dict(yff_weekly.public(w))
+    data["facts"] = {"league": w.get("_league_facts", []),
+                     "managers": {m["pid"]: m["facts"] for m in w["managers"]},
+                     "names": {p: lg.name(p) for p in lg.people}}
+    data["exported_by"] = f"Legacy Football {yff.__version__}"
+    for path, text in ((stem + ".json", json.dumps(data, indent=2, default=str)), (stem + ".md", yff_weekly.to_markdown(w, lg))):
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    return {"json_path": stem + ".json", "md_path": stem + ".md"}
+
+
+def roster_status(lk):
+    h = get_history(lk)
+    st = yff_rosters.JOB.status()
+    rows = yff_rosters.status_for(h)
+    cur = next((r for r in rows if r["league_key"] == lk), rows[0] if rows else None)
+    out = {"seasons": [{k: r[k] for k in ("season", "weeks_cached", "weeks_total", "missing_requests")} for r in rows],
+           "running": st["running"], "done": st["done"], "total": st["total"], "eta_seconds": st["eta_seconds"],
+           "last_error": st["last_error"], "stopped": st["stopped"], "scope": st["scope"],
+           "requests_needed": {"current": cur["missing_requests"] if cur else 0, "all": sum(r["missing_requests"] for r in rows)},
+           "seconds_per_request": 0 if DEMO["on"] else yff_rosters.MIN_INTERVAL,
+           "note": "A one-time download: every week is saved on this computer and never requested from Yahoo again."}
+    return out
 
 
 # --------------------------------------------------------------------------- API (POST /api/...)
@@ -126,12 +274,69 @@ def api(path, body):
         yff.save_config(cfg)
         return {"ok": True}
     if path == "/api/history":
-        lk = body.get("league") or (None if DEMO["on"] else cfg.get("default_league"))
-        if not lk:
-            yff.die("pick a league first")
-        y = yff.Yahoo(cfg)
-        return yff.league_history(y, y.league_key(lk), refresh=bool(body.get("refresh")),
-                                  progress=lambda m: print(m))
+        lk = _league_key(body.get("league"))
+        h = get_history(lk, refresh=bool(body.get("refresh")), reload=True)
+        yff_rosters.annotate_history(h)
+        out = _with_lore_names(json.loads(json.dumps(h)), load_lore())
+        lg = get_stats(lk)
+        losers = lg.plate_losers()
+        for s in out["seasons"]:
+            s["plate"] = losers.get(int(s["season"]))
+        out["plate"] = lg.plate_as_of()
+        return out
+    if path == "/api/lore":
+        lk = _league_key(body.get("league"))
+        lg = get_stats(lk)
+        teams = {y: len(lg.season(y).pids) for y in lg.years}
+        out = yff_lore.effective(load_lore(), lg.years, teams, yff_stats.PLATE_TEXT)
+        out["current_season"] = lg.latest_year()
+        out["path_note"] = "Saved on this computer only, never in the app's folder."
+        return out
+    if path == "/api/lore/save":
+        lk = _league_key(body.get("league"))
+        lg = get_stats(lk)
+        clean = yff_lore.validate(body.get("patch"), lg.years, set(lg.people))
+        with _LOCK:
+            path_ = lore_path()
+            current = yff_lore.read(path_, strict=True)
+            yff_lore.write(path_, yff_lore.merge(current, clean))
+            _LORE.update(path=None, mtime=None)  # force a re-read; analytics rebuild on the next request
+        load_lore()
+        return api("/api/lore", {"league": lk})
+    if path == "/api/insights":
+        lg = get_stats(_league_key(body.get("league")))
+        yr = _season_arg(lg, body)
+        return yff_stats.insights(lg, yr, _week_arg(lg, yr, body) if body.get("week") not in (None, "") else None)
+    if path == "/api/weekly":
+        lg = get_stats(_league_key(body.get("league")))
+        yr = _season_arg(lg, body)
+        tone = body.get("tone") or "broadcast"
+        if tone not in yff_weekly.TONES:
+            yff.die("tone must be broadcast, hype, analyst or roast")
+        return yff_weekly.public(yff_weekly.build_weekly(lg, yr, _week_arg(lg, yr, body), tone))
+    if path == "/api/managers":
+        return yff_stats.managers_list(get_stats(_league_key(body.get("league"))))
+    if path == "/api/manager":
+        lg = get_stats(_league_key(body.get("league")))
+        pid = body.get("pid")
+        if pid not in lg.people:
+            yff.die("unknown manager")
+        return yff_stats.manager_detail(lg, pid)
+    if path == "/api/trophies":
+        return yff_stats.trophies(get_stats(_league_key(body.get("league"))))
+    if path == "/api/elo":
+        return yff_stats.elo_report(get_stats(_league_key(body.get("league"))))
+    if path == "/api/rosters/status":
+        return roster_status(_league_key(body.get("league")))
+    if path == "/api/rosters/download":
+        lk = _league_key(body.get("league"))
+        scope = body.get("scope") or "current"
+        yff_rosters.JOB.start(get_history(lk), lk, scope, demo=DEMO["on"])
+        return roster_status(lk)
+    if path == "/api/export/week":
+        lg = get_stats(_league_key(body.get("league")))
+        yr = _season_arg(lg, body)
+        return export_week(lg, yr, _week_arg(lg, yr, body), body.get("tone") or "broadcast")
     if path == "/api/report":
         key = body.get("report")
         if key not in REPORTS:
