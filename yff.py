@@ -648,6 +648,10 @@ def cmd_raw(y, args):
 # Finished seasons are cached in ~/.yff/history_cache.json, so only the current season refetches.
 
 HISTORY_CACHE = os.path.join(CONFIG_DIR, "history_cache.json")
+# Version of what a cached season entry contains. Entries written before 1.4.0 have no "schema" key
+# (= 1): no projections, win probabilities, matchup-of-the-week flags, playoff team count or roster
+# slots. Those read as unknown; nothing is re-downloaded to fill them.
+CACHE_SCHEMA = 2
 HIDDEN = {"", "--hidden--", "-- hidden --", None}
 
 
@@ -667,6 +671,30 @@ def _primary_manager(t):
     return (main or mgrs)[0]
 
 
+def _num(v, typ=float):
+    """Yahoo sends numbers as strings, numbers or nothing; return typ(v) or None."""
+    if v is None or v == "" or isinstance(v, (dict, list)):
+        return None
+    try:
+        return typ(float(v)) if typ is int else typ(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _flag(v):
+    """Yahoo booleans arrive as "1"/"0", 1/0 or True/False; None stays None (unknown)."""
+    if v is None or v == "":
+        return None
+    return str(v).strip().lower() in ("1", "true", "yes")
+
+
+def _team_order(tk):
+    try:
+        return int(str(tk).rsplit(".t.", 1)[1])
+    except (IndexError, ValueError):
+        return 0
+
+
 def fetch_season(y, lk, progress=None):
     meta = y.get(f"league/{lk}/settings")["league"]
     st = meta.get("settings", {})
@@ -676,8 +704,12 @@ def fetch_season(y, lk, progress=None):
     finished = str(meta.get("is_finished", "0")) == "1"
     start = int(meta.get("start_week") or 1)
     end = int(meta.get("end_week") or 17)
-    last = end if finished else max(start, int(meta.get("current_week") or start))
+    cur = _num(meta.get("current_week"), int)
+    last = end if finished else max(start, cur or start)
     playoff_start = int(st.get("playoff_start_week") or 0) or None
+    positions = [{"position": str(p.get("position")), "count": _num(p.get("count"), int) or 0}
+                 for p in pluck(st.get("roster_positions"), "roster_position")
+                 if isinstance(p, dict) and p.get("position")]
 
     teams = {}
     for t in entities(dig(y.get(f"league/{lk}/teams"), "league", "teams"), "team"):
@@ -694,18 +726,34 @@ def fetch_season(y, lk, progress=None):
         teams.setdefault(t.get("team_key"), {}).update({
             "rank": sd.get("rank"), "w": ot.get("wins"), "l": ot.get("losses"), "t": ot.get("ties"),
             "pf": sd.get("points_for"), "pa": sd.get("points_against"),
+            "seed": _num(sd.get("playoff_seed"), int), "clinched": _flag(t.get("clinched_playoffs")),
         })
 
-    matchups = []
-    weeks = ",".join(str(w) for w in range(start, last + 1))
-    try:  # one call per season if Yahoo allows it
-        fc = y.get(f"league/{lk}/teams/matchups;weeks={weeks}")
+    # Unfinished seasons also ask for the rest of the regular season in the same single call, so the
+    # playoff odds know who plays whom. No extra requests unless Yahoo refuses the longer week list.
+    fetch_last = last
+    if not finished and playoff_start and last < playoff_start - 1:
+        fetch_last = min(end, playoff_start - 1)
+
+    def batch(hi):
+        out = []
+        fc = y.get(f"league/{lk}/teams/matchups;weeks=" + ",".join(str(w) for w in range(start, hi + 1)))
         for t in entities(dig(fc, "league", "teams"), "team"):
-            matchups += entities(t.get("matchups"), "matchup")
-    except YffError:  # fallback: one call per week
-        for w in range(start, last + 1):
-            fc = y.get(f"league/{lk}/scoreboard;week={w}")
-            matchups += entities(dig(fc, "league", "scoreboard", "matchups"), "matchup")
+            out += entities(t.get("matchups"), "matchup")
+        return out
+
+    try:  # one call per season if Yahoo allows it
+        matchups = batch(fetch_last)
+    except YffError:
+        try:
+            if fetch_last == last:
+                raise
+            matchups = batch(last)
+        except YffError:  # fallback: one call per week
+            matchups = []
+            for w in range(start, last + 1):
+                fc = y.get(f"league/{lk}/scoreboard;week={w}")
+                matchups += entities(dig(fc, "league", "scoreboard", "matchups"), "matchup")
 
     games, seen = [], set()
     for m in matchups:
@@ -720,26 +768,50 @@ def fetch_season(y, lk, progress=None):
         games.append({
             "week": int(m.get("week") or 0),
             "final": m.get("status") == "postevent",
+            "status": m.get("status"),
             "playoffs": str(m.get("is_playoffs", "0")) == "1",
             "consolation": str(m.get("is_consolation", "0")) == "1",
             "t1": k1, "p1": float(dig(ts[0], "team_points", "total", default=0) or 0),
             "t2": k2, "p2": float(dig(ts[1], "team_points", "total", default=0) or 0),
             "winner": m.get("winner_team_key"),
+            "gotw": _flag(m.get("is_matchup_of_the_week")),
+            "proj1": _num(dig(ts[0], "team_projected_points", "total")),
+            "proj2": _num(dig(ts[1], "team_projected_points", "total")),
+            "wp1": _num(ts[0].get("win_probability")),
+            "wp2": _num(ts[1].get("win_probability")),
         })
     games.sort(key=lambda g: g["week"])
-    return {"league_key": lk, "name": meta.get("name"), "season": season, "finished": finished,
-            "prev": _renew_to_key(meta.get("renew")), "playoff_start": playoff_start,
-            "teams": teams, "games": games}
+    return {"schema": CACHE_SCHEMA, "league_key": lk, "name": meta.get("name"), "season": season,
+            "finished": finished, "prev": _renew_to_key(meta.get("renew")), "playoff_start": playoff_start,
+            "start_week": start, "end_week": end, "current_week": cur,
+            "playoff_spots": _num(st.get("num_playoff_teams"), int), "num_teams": _num(meta.get("num_teams"), int),
+            "roster_positions": positions, "teams": teams, "games": games}
 
 
-def league_history(y, lk, refresh=False, progress=None):
-    cache = {}
+def _write_json_atomic(path, data):
+    """Write JSON to a temp file, then swap it in, so a crash never leaves half a cache behind."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f)
+    os.replace(tmp, path)
+
+
+def load_history_cache():
     if os.path.exists(HISTORY_CACHE):
         try:
             with open(HISTORY_CACHE) as f:
-                cache = json.load(f)
+                return json.load(f)
         except (OSError, ValueError):
-            cache = {}
+            pass
+    return {}
+
+
+def league_history(y, lk, refresh=False, progress=None):
+    """Every season of the league, newest first in the chain. Finished seasons come from the cache
+    (entries from older versions lack the newer fields; those simply read as unknown) and are never
+    requested again unless refresh=True; the unfinished season is fetched fresh."""
+    cache = load_history_cache()
     seasons, key, seen = [], lk, set()
     while key and key not in seen:
         seen.add(key)
@@ -754,21 +826,112 @@ def league_history(y, lk, refresh=False, progress=None):
                     progress(f"Stopped at {key}: {e}")
                 break
             cache[key] = entry
-            os.makedirs(CONFIG_DIR, exist_ok=True)
-            with open(HISTORY_CACHE, "w") as f:
-                json.dump(cache, f)
+            _write_json_atomic(HISTORY_CACHE, cache)
         seasons.append(entry)
         key = entry.get("prev")
     return assemble_history(seasons, load_config().get("person_aliases", {}))
+
+
+def assign_colors(seasons_by_person):
+    """Identity color slots. People come in order of first appearance; each gets the lowest slot not held by
+    anyone whose seasons overlap theirs, so no two people in the same season share a color and a replacement
+    inherits the departed manager's slot. Earlier people are assigned first, so adding seasons never changes
+    their colors (unless a departed manager comes back and now overlaps a later holder of the slot). If every
+    slot is taken by someone overlapping (more than 12 people in one season), the slot whose holders overlap
+    the fewest seasons is shared."""
+    slots, n = {}, len(IDENTITY_COLORS)
+    for pid, seasons in seasons_by_person:
+        mine = set(seasons)
+        clash = [0] * n
+        for other, s2 in seasons_by_person:
+            if other == pid:
+                break
+            shared = len(mine & set(s2))
+            if shared:
+                clash[slots[other]] += shared
+        free = [i for i in range(n) if clash[i] == 0]
+        slots[pid] = free[0] if free else min(range(n), key=lambda i: (clash[i], i))
+    return slots
+
+
+# Fixed manager identity colors: avatar discs with white (#FFFFFF) or near-white (#EAF0FA) initials on
+# the dark navy UI (#0A1120 page, #15233C cards). Each has >= 5.4:1 contrast with white text and
+# >= 4.7:1 with #EAF0FA, and >= 2.8:1 against #0A1120, so the disc reads as a shape. None is gold
+# (#F5B82E is reserved for champions). Order interleaves hues so early managers differ most.
+IDENTITY_COLORS = [
+    "#2B63D9",  # royal blue
+    "#C22D45",  # crimson
+    "#17784C",  # emerald
+    "#6E47D6",  # violet
+    "#B04C14",  # burnt orange
+    "#0B7270",  # teal
+    "#B8336A",  # raspberry
+    "#55731A",  # olive
+    "#1A6FA3",  # cerulean
+    "#A2348C",  # orchid
+    "#8A4E2C",  # copper
+    "#5C6784",  # slate
+]
+
+
+def _initials(name):
+    words = [w for w in "".join(c if c.isalnum() else " " for c in str(name or "")).split() if w]
+    if not words:
+        return "?"
+    if len(words) == 1:
+        return words[0][:2].upper()
+    return (words[0][0] + words[1][0]).upper()
+
+
+def _unique_initials(people):
+    """Two-letter monograms; when two managers would share one, use another letter of the name."""
+    taken = {}
+    for p in people:
+        base = _initials(p["name"])
+        cand = [base]
+        letters = [c for c in str(p["name"] or "").upper() if c.isalnum()]
+        if letters:
+            cand += [letters[0] + c for c in letters[2:]] + [letters[0] + c for c in "XYZQJKV"]
+        pick = next((c for c in cand if c not in taken), base)
+        taken[pick] = p["id"]
+        p["initials"] = pick
+
+
+def _game_type(g):
+    return "consolation" if g.get("consolation") else "playoffs" if g.get("playoffs") else "regular"
+
+
+def _season_summary(s):
+    """Season fields for /api/history. Cached entries from older versions lack some settings: those
+    stay null, except what the games themselves show (the playoff field of a finished season)."""
+    ps = s.get("playoff_start")
+    spots = s.get("playoff_spots")
+    if spots is None and s.get("finished"):
+        teams = set()
+        for g in s.get("games", []):
+            if g.get("playoffs") and not g.get("consolation"):
+                teams.update([g["t1"], g["t2"]])
+        spots = len(teams) or None
+    reg = ps - 1 if ps else None
+    if reg is None and s.get("finished"):
+        weeks = [g["week"] for g in s.get("games", []) if _game_type(g) == "regular"]
+        reg = max(weeks) if weeks else None
+    return {"season": s["season"], "name": s["name"], "finished": s["finished"], "league_key": s["league_key"],
+            "playoff_spots": spots, "playoff_start": ps, "reg_weeks": reg,
+            "current_week": s.get("current_week"), "has_rosters": False,
+            "start_week": s.get("start_week"), "end_week": s.get("end_week"),
+            "num_teams": s.get("num_teams") or len(s.get("teams", {})) or None,
+            "roster_positions": s.get("roster_positions"), "schema": s.get("schema", 1)}
 
 
 def assemble_history(seasons, aliases=None):
     """Turn raw seasons into people (by account), games (per person) and season finishes."""
     aliases = aliases or {}
     seasons = sorted(seasons, key=lambda s: int(s["season"]))
-    people, team_pid, games, finishes = {}, {}, [], []
+    people, team_pid, games, finishes, upcoming = {}, {}, [], [], []
     for s in seasons:
-        for tk, t in s["teams"].items():
+        for tk in sorted(s["teams"], key=_team_order):
+            t = s["teams"][tk]
             guid, nick = t.get("guid"), t.get("nickname")
             if guid not in HIDDEN:
                 pid = guid
@@ -778,36 +941,47 @@ def assemble_history(seasons, aliases=None):
                 pid = "team:" + tk  # can't link across seasons; merge with person_aliases
             pid = aliases.get(pid, pid)
             team_pid[(s["season"], tk)] = pid
-            p = people.setdefault(pid, {"id": pid, "name": None, "teams": []})
+            p = people.setdefault(pid, {"id": pid, "name": None, "teams": [], "logo": ""})
             if nick not in HIDDEN:
                 p["name"] = nick  # latest season wins
-            p["teams"].append({"season": s["season"], "team": t.get("team")})
+            p["teams"].append({"season": s["season"], "team": t.get("team"), "team_key": tk})
             if t.get("logo"):
                 p["logo"] = t["logo"]  # latest season wins
             finishes.append({
                 "season": s["season"], "pid": pid, "team": t.get("team"),
                 "rank": int(t["rank"]) if str(t.get("rank") or "").isdigit() else None,
-                "finished": s["finished"],
+                "finished": s["finished"], "team_key": tk, "seed": t.get("seed"),
             })
         for g in s["games"]:
-            if not g["final"]:
-                continue
             a, b = team_pid.get((s["season"], g["t1"])), team_pid.get((s["season"], g["t2"]))
             if not a or not b:
                 continue
-            games.append({
-                "season": int(s["season"]), "week": g["week"],
-                "type": "consolation" if g["consolation"] else "playoffs" if g["playoffs"] else "regular",
+            row = {
+                "season": int(s["season"]), "week": g["week"], "type": _game_type(g),
                 "a": a, "b": b, "ap": g["p1"], "bp": g["p2"],
                 "at": s["teams"].get(g["t1"], {}).get("team"), "bt": s["teams"].get(g["t2"], {}).get("team"),
-            })
-    for p in people.values():
+                "gotw": g.get("gotw"), "ap_proj": g.get("proj1"), "bp_proj": g.get("proj2"),
+                "a_wp": g.get("wp1"), "b_wp": g.get("wp2"),
+            }
+            if g["final"]:
+                games.append(row)
+            elif not s["finished"]:
+                row["status"] = g.get("status")
+                upcoming.append(row)
+    order = list(people)  # insertion order = order of first appearance (oldest season, then team id)
+    slots = assign_colors([(pid, sorted({int(t["season"]) for t in people[pid]["teams"]})) for pid in order])
+    for pid in order:
+        p = people[pid]
         if not p["name"]:
             p["name"] = p["teams"][-1]["team"] if p["teams"] else p["id"]
         p["latest_team"] = p["teams"][-1]["team"] if p["teams"] else ""
-    return {"seasons": [{"season": s["season"], "name": s["name"], "finished": s["finished"],
-                         "league_key": s["league_key"]} for s in seasons],
-            "people": list(people.values()), "games": games, "finishes": finishes}
+        yrs = sorted({int(t["season"]) for t in p["teams"]})
+        p["since"] = yrs[0] if yrs else None
+        p["seasons"] = len(yrs)
+        p["color"] = IDENTITY_COLORS[slots[pid]]
+    _unique_initials([people[pid] for pid in order])
+    return {"seasons": [_season_summary(s) for s in seasons],
+            "people": list(people.values()), "games": games, "finishes": finishes, "upcoming": upcoming}
 
 
 def cmd_history(y, args):
