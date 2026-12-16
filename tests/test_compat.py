@@ -25,8 +25,12 @@ class Compat(unittest.TestCase):
             with open(path, encoding="utf-8") as f:
                 ast.parse(f.read(), filename=path, feature_version=(3, 8))
 
-    def test_version_unchanged(self):
-        self.assertEqual(yff.__version__, "1.3.0")
+    def test_version_matches_changelog(self):
+        """__version__ is the newest version in CHANGELOG.md, so a release always updates both."""
+        import re
+        with open(os.path.join(support.ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
+            newest = re.search(r"^## (\d+\.\d+\.\d+)", f.read(), re.M).group(1)
+        self.assertEqual(yff.__version__, newest)
 
     def test_old_cache_is_not_redownloaded(self):
         """A cache written by 1.3.0 (no schema, no projections/probabilities/settings) keeps working: finished
@@ -82,7 +86,7 @@ class Compat(unittest.TestCase):
         support.demo_on()
         st = yff_app.api("/api/status", {})
         self.assertTrue(st["demo"])
-        self.assertEqual(st["version"], "1.3.0")
+        self.assertEqual(st["version"], yff.__version__)
         for rep, extra in (("standings", {}), ("scoreboard", {"week": "3"}), ("roster", {"team": "1", "week": "3"}),
                            ("matchups", {"team": "2"}), ("players", {"status": "FA"}), ("transactions", {}),
                            ("draft", {}), ("teams", {}), ("settings", {}), ("weekly-points", {})):
