@@ -42,7 +42,7 @@ function renderVersus(wp, st) {
   </div>`;
   const outscored = wk.filter((w, i) => series[0].values[i] != null && series[1].values[i] != null && series[0].values[i] > series[1].values[i]).length;
   const both = wk.filter((w, i) => series[0].values[i] != null && series[1].values[i] != null).length;
-  const meetTxt = meets.length ? meets.map(r => `Wk ${r.week}: ${r.result === "W" ? esc2(A) : r.result === "L" ? esc2(B) : "Tie"} ${f1(Math.max(N(r.points), N(r.opp_points)))}–${f1(Math.min(N(r.points), N(r.opp_points)))}`).join(", ") : "Haven't played each other yet this season";
+  const meetTxt = meets.length ? meets.map(r => `Wk ${r.week}: ${r.result === "W" ? esc2(A) : r.result === "L" ? esc2(B) : "Tie"} ${ps(Math.max(N(r.points), N(r.opp_points)), N(r.points), N(r.opp_points))}–${ps(Math.min(N(r.points), N(r.opp_points)), N(r.points), N(r.opp_points))}`).join(", ") : "Haven't played each other yet this season";
   showSummary(`${A} vs ${B}, ${season}`, "Side by side for this season. Bold marks who's better on each line. The chart shows their scores every week, and shaded weeks are when they played each other.",
     [card("Head-to-head this season", meets.length ? `${meets.filter(r => r.result === "W").length}-${meets.filter(r => r.result === "L").length}` : "—", meetTxt, "hero"),
      card("Outscored the other", `${outscored} of ${both}`, `weeks ${esc2(A)} scored more than ${esc2(B)}`),
@@ -103,7 +103,7 @@ function renderVersusHist(mode) {
               "head-to-head": x && x.opp === B ? "⚔️ played each other" : ""}; })};
     sortCol = null; render();
     const outs = weeks.filter(w => at(w) && bt(w) && at(w).me > bt(w).me).length, both = weeks.filter(w => at(w) && bt(w)).length;
-    const meetTxt = meets.length ? meets.map(m => `Wk ${m.week}${m.type !== "regular" ? " (" + m.type + ")" : ""}: ${m.r === "W" ? esc2(a) : m.r === "L" ? esc2(b) : "Tie"} ${f1(Math.max(m.me, m.op))}–${f1(Math.min(m.me, m.op))}`).join(", ") : `Didn't play each other in ${yr}`;
+    const meetTxt = meets.length ? meets.map(m => `Wk ${m.week}${m.type !== "regular" ? " (" + m.type + ")" : ""}: ${m.r === "W" ? esc2(a) : m.r === "L" ? esc2(b) : "Tie"} ${ps(Math.max(m.me, m.op), m.me, m.op)}–${ps(Math.min(m.me, m.op), m.me, m.op)}`).join(", ") : `Didn't play each other in ${yr}`;
     showSummary(`${a} vs ${b}, ${yr}`, `${a} was "${tA}" and ${b} was "${tB}" that year. Bold marks who did better on each line. Shaded weeks in the chart are when they played each other.`,
       [card(`Head-to-head in ${yr}`, meets.length ? recStr(meets) : "—", meetTxt, "hero"),
        card("Outscored the other", `${outs} of ${both}`, `weeks ${esc2(a)} scored more than ${esc2(b)}`),
@@ -150,5 +150,5 @@ function renderVersusHist(mode) {
     box("Average score by season", legendHtml([[C.s1, a], [C.s2, b]]) +
       lines([{name: a, color: C.s1, values: yrs.map(y => seasonAvg(ga, y))}, {name: b, color: C.s2, values: yrs.map(y => seasonAvg(gb, y))}], yrs.map(String))) +
     (h2h.length ? box(`Every meeting (up = ${a} won, down = ${b} won)`, vbars(h2h.map(g => ({x: `'${String(g.season).slice(2)} W${g.week}`, value: g.me - g.op,
-      color: g.me >= g.op ? C.s1 : C.s2, tip: `${g.season} Wk ${g.week}${g.type !== "regular" ? " (" + g.type + ")" : ""}: ${a} ${f1(g.me)} – ${b} ${f1(g.op)}`})))) : ""));
+      color: g.me >= g.op ? C.s1 : C.s2, tip: `${g.season} Wk ${g.week}${g.type !== "regular" ? " (" + g.type + ")" : ""}: ${a} ${ps(g.me, g.me, g.op)} – ${b} ${ps(g.op, g.me, g.op)}`})))) : ""));
 }

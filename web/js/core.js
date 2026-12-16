@@ -53,16 +53,44 @@ function money(v) {
 }
 const recTxt = r => r ? `${r.w}-${r.l}${r.t ? "-" + r.t : ""}` : "—";
 const pctTxt = p => p == null ? "—" : p >= 0.995 && p < 1 ? ">99%" : p > 0 && p < 0.005 ? "<1%" : Math.round(100 * p) + "%";
-// American odds from a probability: p < 0.5 -> +100(1-p)/p, p >= 0.5 -> -100p/(1-p)
+// American odds from a probability: p < 0.5 -> +100(1-p)/p, p >= 0.5 -> -100p/(1-p).
+// Shown only for 1% <= p <= 99% (no -9900-style numbers, no division by zero); "—" otherwise.
 function american(p) {
-  if (p == null || isNaN(p)) return "—";
-  if (p >= 0.999) return "Lock";
-  if (p <= 0.001) return "Out";
-  const v = p < 0.5 ? 100 * (1 - p) / p : -100 * p / (1 - p);
-  const r = Math.round(v);
+  if (p == null || isNaN(p) || p < 0.01 || p > 0.99) return "—";
+  const r = Math.round(p < 0.5 ? 100 * (1 - p) / p : -100 * p / (1 - p));
   return r > 0 ? "+" + r : MINUS + Math.abs(r);
 }
-const oddsTxt = (p, fmtName = STATE.oddsFmt) => fmtName === "american" ? american(p) : pctTxt(p);
+// The odds display rule (shared with the engine). f = {clinched, out, finished}:
+// 100% only when clinched (or the season is over), 0% only when eliminated (or over); otherwise ">99%" at p >= 0.995
+// and "<1%" below 0.005. Meters are full or empty only in those exact cases.
+function oddsView(p, f = {}) {
+  if (p == null || isNaN(p)) return {pct: "—", am: "—", w: 0, sure: null};
+  if (f.clinched) return {pct: "100%", am: "Clinched", w: 1, sure: 1};
+  if (f.out) return {pct: "0%", am: "Out", w: 0, sure: 0};
+  if (f.finished) {
+    const r = Math.round(100 * p);
+    return {pct: r + "%", am: r >= 100 ? "Clinched" : r <= 0 ? "Out" : american(p), w: p, sure: r >= 100 ? 1 : r <= 0 ? 0 : null};
+  }
+  const pct = p >= 0.995 ? ">99%" : p < 0.005 ? "<1%" : Math.round(100 * p) + "%";
+  return {pct, am: american(p), w: Math.min(0.97, Math.max(0.03, p)), sure: null};
+}
+const oddsTxt = (p, f = {}, fmtName = STATE.oddsFmt) => { const v = oddsView(p, f); return fmtName === "american" ? v.am : v.pct; };
+// odds flags for a team: kind = playoff | bye | title | last (the Plate)
+function oddsFlags(od, kind, finished) {
+  od = od || {};
+  if (kind === "playoff") return {clinched: !!od.clinched, out: !!od.eliminated, finished};
+  if (kind === "bye") return {clinched: !!od.bye_clinched, out: !!od.eliminated || !!od.bye_out, finished};
+  if (kind === "title") return {clinched: !!od.title_clinched, out: !!od.eliminated, finished};
+  if (kind === "last") return {clinched: !!od.plate_clinched, out: !!od.plate_safe, finished};
+  return {finished};
+}
+// Score pairs: 1 decimal; when the two would read the same at 1 decimal, or the margin is under 0.1, both scores and
+// the margin get 2 decimals (112.08-112.07, by 0.01).
+const pairDec = (a, b) => { a = +a; b = +b; return a !== b && (fmt(a, 1) === fmt(b, 1) || Math.abs(a - b) < 0.1) ? 2 : 1; };
+const ps = (v, a, b) => fmt(v, pairDec(a, b));                  // one score of the pair (a, b)
+const pmargin = (a, b) => fmt(Math.abs(a - b), pairDec(a, b));  // the margin between them
+// "The Plate" mid-sentence reads "the Plate"; titles and sentence starts keep the capital
+const inSentence = name => /^The\s/.test(name || "") ? "the" + String(name).slice(3) : name;
 const plural = (n, w, ws) => `${n} ${n === 1 ? w : (ws || w + "s")}`;
 const by = (arr, f) => arr.length ? arr.reduce((a, b) => f(b) > f(a) ? b : a) : null;
 const sum = a => a.reduce((t, x) => t + x, 0);

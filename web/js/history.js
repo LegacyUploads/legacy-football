@@ -87,24 +87,24 @@ function renderH2HCards() {
     card(`${a} vs ${b}: all-time record`, rec, `${lead}, ${s.n} game${s.n > 1 ? "s" : ""}, ${fmt(100 * (s.w + s.t / 2) / s.n)}% for ${esc2(a)}`, "hero"),
     card("Total points", `${fmt(s.pa, 0)} – ${fmt(s.pb, 0)}`, `${esc2(a)} – ${esc2(b)}, difference ${s.pa - s.pb >= 0 ? "+" : ""}${fmt(s.pa - s.pb)}`),
     card("Average score", `${fmt(s.pa / s.n)} – ${fmt(s.pb / s.n)}`, `avg margin ${s.pa >= s.pb ? esc2(a) : esc2(b)} by ${fmt(Math.abs(s.pa - s.pb) / s.n)}`),
-    card(`${a}'s biggest win`, s.bigA ? `+${fmt(s.bigA.m)}` : "—", s.bigA ? `${fmt(s.bigA.me)}–${fmt(s.bigA.op)}, ${g(s.bigA)}` : "never beat them"),
-    card(`${b}'s biggest win`, s.bigB ? `+${fmt(-s.bigB.m)}` : "—", s.bigB ? `${fmt(s.bigB.op)}–${fmt(s.bigB.me)}, ${g(s.bigB)}` : "never beat them"),
-    card("Closest game", s.close.m === 0 ? "TIE" : fmt(Math.abs(s.close.m)), `${fmt(s.close.me)}–${fmt(s.close.op)}, ${g(s.close)}`),
-    card("Highest-scoring game", fmt(s.shootout.me + s.shootout.op), `combined, ${fmt(s.shootout.me)}–${fmt(s.shootout.op)}, ${g(s.shootout)}`),
+    card(`${a}'s biggest win`, s.bigA ? `+${pmargin(s.bigA.me, s.bigA.op)}` : "—", s.bigA ? `${ps(s.bigA.me, s.bigA.me, s.bigA.op)}–${ps(s.bigA.op, s.bigA.me, s.bigA.op)}, ${g(s.bigA)}` : "never beat them"),
+    card(`${b}'s biggest win`, s.bigB ? `+${pmargin(s.bigB.me, s.bigB.op)}` : "—", s.bigB ? `${ps(s.bigB.op, s.bigB.me, s.bigB.op)}–${ps(s.bigB.me, s.bigB.me, s.bigB.op)}, ${g(s.bigB)}` : "never beat them"),
+    card("Closest game", s.close.m === 0 ? "TIE" : pmargin(s.close.me, s.close.op), `${ps(s.close.me, s.close.me, s.close.op)}–${ps(s.close.op, s.close.me, s.close.op)}, ${g(s.close)}`),
+    card("Highest-scoring game", fmt(s.shootout.me + s.shootout.op), `combined, ${ps(s.shootout.me, s.shootout.me, s.shootout.op)}–${ps(s.shootout.op, s.shootout.me, s.shootout.op)}, ${g(s.shootout)}`),
     card(`${a}'s best score vs ${b}`, fmt(s.hiA.me), g(s.hiA)),
     card(`${b}'s best score vs ${a}`, fmt(s.hiB.op), g(s.hiB)),
     card("Current streak", st === "—" ? "—" : `${esc2(stWho)} ${st.slice(1)}`, st[0] === "T" ? "last game was a tie" : `${st.slice(1)} straight`),
     card("Longest win streak", `${s.streak.bestW} – ${s.streak.bestL}`, `${esc2(a)} – ${esc2(b)}`),
     card("Playoff meetings", s.po.n ? `${s.po.w}-${s.po.l}` : "0", s.po.n ? `${esc2(a)}'s playoff record vs ${esc2(b)}` : "never met in the playoffs"),
-    card("First / last meeting", `${s.rows[0].season} / ${s.rows[s.n - 1].season}`, `last: ${s.rows[s.n-1].r === "W" ? esc2(a) : s.rows[s.n-1].r === "L" ? esc2(b) : "tie"} ${fmt(Math.max(s.rows[s.n-1].me, s.rows[s.n-1].op))}–${fmt(Math.min(s.rows[s.n-1].me, s.rows[s.n-1].op))}`),
+    card("First / last meeting", `${s.rows[0].season} / ${s.rows[s.n - 1].season}`, (L => `last: ${L.r === "W" ? esc2(a) : L.r === "L" ? esc2(b) : "tie"} ${ps(Math.max(L.me, L.op), L.me, L.op)}–${ps(Math.min(L.me, L.op), L.me, L.op)}`)(s.rows[s.n - 1])),
   ].join("");
   fillLog(s.rows);
   $("hCopy").onclick = () => {
     const txt = `${a} vs ${b}, all-time (${s.n} games): ${s.w > s.l ? a + " leads" : s.l > s.w ? b + " leads" : "tied"} ` +
       `${Math.max(s.w, s.l)}-${Math.min(s.w, s.l)}${s.t ? "-" + s.t : ""}. ` +
       `Points ${fmt(s.pa)} to ${fmt(s.pb)} (avg ${fmt(s.pa / s.n)} to ${fmt(s.pb / s.n)}). ` +
-      (s.bigA ? `${a}'s biggest win: by ${fmt(s.bigA.m)} (${g(s.bigA)}). ` : "") +
-      (s.bigB ? `${b}'s biggest win: by ${fmt(-s.bigB.m)} (${g(s.bigB)}). ` : "") +
+      (s.bigA ? `${a}'s biggest win: by ${pmargin(s.bigA.me, s.bigA.op)} (${g(s.bigA)}). ` : "") +
+      (s.bigB ? `${b}'s biggest win: by ${pmargin(s.bigB.me, s.bigB.op)} (${g(s.bigB)}). ` : "") +
       (st !== "—" && st[0] !== "T" ? `${stWho} has won ${st.slice(1)} straight.` : "");
     navigator.clipboard.writeText(txt).then(() => { $("hCopy").textContent = "Copied ✓"; setTimeout(() => $("hCopy").textContent = "Copy summary for the group chat", 1500); });
   };
@@ -122,7 +122,7 @@ function renderH2HCharts() {
     ${s.t ? `<div style="flex:${s.t};background:${C.mute}" ${tipAttr(`${s.t} ties`)}>${s.t}</div>` : ""}
     ${s.l ? `<div style="flex:${s.l};background:${C.s2}" ${tipAttr(`${b}: ${s.l} wins`)}>${s.l} W</div>` : ""}</div>`;
   const bars = vbars(s.rows.map(r => ({x: `'${String(r.season).slice(2)} W${r.week}`, value: r.m, color: r.m >= 0 ? C.s1 : C.s2,
-    tip: `${gameLbl(r)}: ${a} ${f1(r.me)} – ${b} ${f1(r.op)} (${r.m > 0 ? a : r.m < 0 ? b : "tie"}${r.m ? " by " + f1(Math.abs(r.m)) : ""})`})), {H: 180});
+    tip: `${gameLbl(r)}: ${a} ${ps(r.me, r.me, r.op)} – ${b} ${ps(r.op, r.me, r.op)} (${r.m > 0 ? a : r.m < 0 ? b : "tie"}${r.m ? " by " + pmargin(r.me, r.op) : ""})`})), {H: 180});
   // running series lead
   let run = 0; const lead = s.rows.map(r => run += r.r === "W" ? 1 : r.r === "L" ? -1 : 0);
   const leadBars = vbars(s.rows.map((r, i) => ({x: `'${String(r.season).slice(2)}`, value: lead[i], color: lead[i] >= 0 ? C.s1 : C.s2,
@@ -158,9 +158,9 @@ function fillLog(rows) {
     {k:"season", label:"season"}, {k:"week", label:"week"}, {k:"type", label:"type"},
     {k:"myTeam", label:`${esc2(A)}'s team`}, {k:"me", label:esc2(A)}, {k:"op", label:esc2(B)},
     {k:"oppTeam", label:`${esc2(B)}'s team`}, {k:"r", label:"result"}, {k:"m", label:"margin"}],
-    data, r => "<tr>" + td(r.season, 1) + td(r.week, 1) + td(r.type) + td(esc2(r.myTeam)) + td(fmt(r.me), 1) + td(fmt(r.op), 1) +
+    data, r => "<tr>" + td(r.season, 1) + td(r.week, 1) + td(r.type) + td(esc2(r.myTeam)) + td(ps(r.me, r.me, r.op), 1) + td(ps(r.op, r.me, r.op), 1) +
       td(esc2(r.oppTeam)) + `<td class="${r.r === "W" ? "win" : r.r === "L" ? "loss" : ""}">${r.r === "W" ? A + " won" : r.r === "L" ? B + " won" : "Tie"}</td>` +
-      td((r.m > 0 ? "+" : "") + fmt(r.m), 1) + "</tr>");
+      td((r.m > 0 ? "+" : r.m < 0 ? MINUS : "") + pmargin(r.me, r.op), 1) + "</tr>");
 }
 
 function renderStandings() {
@@ -218,7 +218,7 @@ function renderRecords() {
   const blow = max(gs, g => Math.abs(g.ap - g.bp)), close = max(gs.filter(g => g.ap !== g.bp), g => -Math.abs(g.ap - g.bp));
   const big = max(gs, g => g.ap + g.bp), small = max(gs, g => -(g.ap + g.bp));
   const winner = g => g.ap >= g.bp ? [g.a, g.ap, g.b, g.bp] : [g.b, g.bp, g.a, g.ap];
-  const desc = g => { const [w, wp, l, lp] = winner(g); return `${esc2(NAME(w))} ${fmt(wp)} – ${esc2(NAME(l))} ${fmt(lp)}, ${gameLbl(g)}`; };
+  const desc = g => { const [w, wp, l, lp] = winner(g); return `${esc2(NAME(w))} ${ps(wp, wp, lp)} – ${esc2(NAME(l))} ${ps(lp, wp, lp)}, ${gameLbl(g)}`; };
   // season totals (regular season) and streaks
   const seas = {}, seqs = {}, done = new Set(H.seasons.filter(x => x.finished).map(x => +x.season));
   for (const g of [...gs].sort((x, y) => x.season - y.season || x.week - y.week)) for (const me of [g.a, g.b]) {
@@ -236,7 +236,7 @@ function renderRecords() {
     card("Highest score ever", fmt(hi.pts), `${esc2(NAME(hi.who))} vs ${esc2(NAME(hi.opp))}, ${gameLbl(hi)}`),
     card("Lowest score ever", fmt(lo.pts), `${esc2(NAME(lo.who))} vs ${esc2(NAME(lo.opp))}, ${gameLbl(lo)}`),
     card("Biggest blowout", fmt(Math.abs(blow.ap - blow.bp)), desc(blow)),
-    card("Closest game (not a tie)", close ? fmt(Math.abs(close.ap - close.bp)) : "—", close ? desc(close) : ""),
+    card("Closest game (not a tie)", close ? pmargin(close.ap, close.bp) : "—", close ? desc(close) : ""),
     card("Highest combined score", fmt(big.ap + big.bp), desc(big)),
     card("Lowest combined score", fmt(small.ap + small.bp), desc(small)),
     card("Most regular-season points (season)", bestSeason[1] ? fmt(bestSeason[1]) : "—", bestSeason[1] ? `${esc2(NAME(bestSeason[0].split("|")[0]))}, ${bestSeason[0].split("|")[1]}` : ""),

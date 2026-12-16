@@ -122,8 +122,21 @@ function tableFromGames(season, upto) {
 }
 const median = v => { const s = [...v].sort((a, b) => a - b), n = s.length; return !n ? null : n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2; };
 // The engine's people[]/insights teams carry identity; merge whatever arrives so avatars pick it up.
+// teams[].rank = regular-season standing (record, then points for); final_rank = playoff finish.
+// Older engines sent the playoff finish as rank for finished seasons; rebuild the regular-season order then.
+const recPct = r => r ? (r.w + r.t / 2) / Math.max(1, r.w + r.l + r.t) : 0;
+function normalizeRanks(ins) {
+  if (ins._ranksOk) return;
+  ins._ranksOk = true;
+  const T = ins.teams;
+  const looksFinal = ins.finished && T.some(t => t.final_rank != null) && T.every(t => t.final_rank == null || t.rank === t.final_rank);
+  const order = [...T].sort((a, b) => recPct(b.record) - recPct(a.record) || b.pf - a.pf);
+  const outOfOrder = ins.finished && order.some((t, i) => t.rank !== i + 1 && recPct(t.record) !== recPct((T.find(x => x.rank === i + 1) || {}).record));
+  if (looksFinal || outOfOrder) order.forEach((t, i) => { if (t.final_rank == null && ins.finished) t.final_rank = t.rank; t.rank = i + 1; });
+}
 function absorbInsights(ins) {
   if (!ins || !ins.teams) return ins;
+  normalizeRanks(ins);
   registerPeople(ins.teams.map(t => ({id: t.pid, logo: t.logo || undefined})));
   if (+ins.season === seasonNums().slice(-1)[0]) {   // badges show who holds things now, not in a past season
     const holder = ins.teams.find(t => t.belt);
@@ -235,6 +248,15 @@ async function weekScoreboard(season, week, weekly) {
       type: r.consolation === "1" ? "consolation" : r.playoffs === "1" ? "playoffs" : "regular", final: r.status === "postevent"}));
   } catch (e) { return []; }
 }
+
+// Plate watch distance in plain words: "last", "tied for last", "1 game clear", "2.5 games clear"
+function clearOfLast(gb, rows) {
+  if (gb == null) return "";
+  if (gb <= 0) return (rows || []).filter(r => (r.games_back ?? 1) <= 0).length > 1 ? "tied for last" : "last";
+  return `${fmt(gb, gb % 1 ? 1 : 0)} game${gb === 1 ? "" : "s"} clear`;
+}
+// a team's Plate flags from insights (plate_clinched / plate_safe), when insights are at hand
+const plateFlagsFor = (I, pid) => { const t = I && I.teams.find(x => x.pid === pid); return t ? oddsFlags(t.odds, "last", I.finished) : {}; };
 
 // ============================================================ this season's money (purse only: what's at stake)
 // purse = {season, buy_in, teams, pot, payouts: [700, 400, 100], results: [{place, pid, amount}] | null}; null unless

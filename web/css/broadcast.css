@@ -120,7 +120,7 @@ body.bcast .shell, body.bcast #presentExit { visibility:hidden; }
 @media (prefers-reduced-motion: reduce) { .slide { transition:none; } }
 
 /* the Plate */
-.bs-odds.plate .bo { grid-template-columns:56px 260px 130px minmax(0, 1fr) 150px 110px; }
+.bs-odds.plate .bo { grid-template-columns:56px 240px 120px minmax(0, 1fr) 140px 220px; }
 .bs-odds.plate .bo-bar i { background:var(--loss); }
 .bs-cer { display:grid; grid-template-columns:780px minmax(0, 1fr); gap:56px; align-items:center; }
 .bs-cer-plate .plate-svg { transform:rotate(-2.5deg); filter:drop-shadow(0 30px 40px rgba(0,0,0,.55)); }

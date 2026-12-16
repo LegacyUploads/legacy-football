@@ -18,10 +18,15 @@ async function pgStandings(ctx) {
   const I = absorbInsights(r.v), t = [...I.teams].sort((a, b) => a.rank - b.rank), spots = I.playoff_spots;
   const lead = t[0], second = t[1], gb = second ? ((lead.record.w - second.record.w) + (second.record.l - lead.record.l)) / 2 : 0;
   const pf = by(t, x => x.pf), lucky = by(t, x => x.luck), unl = by(t, x => -x.luck), ap = by(t, x => apPct(x.allplay));
-  const headline = `<b>${esc2(lead.team)}</b> (${esc2(pname(lead.pid))}) ${I.finished ? "finished first" : "leads"} at <b>${recTxt(lead.record)}</b>${gb > 0 ? `, ${fmt(gb, gb % 1 ? 1 : 0)} game${gb === 1 ? "" : "s"} clear` : ""}. ` +
-    (pf.pid !== lead.pid ? `<b>${esc2(pname(pf.pid))}</b> has scored the most points (${fmt(pf.pf, 1)}). ` : "") +
-    (unl.luck < -1 ? `<b>${esc2(pname(unl.pid))}</b> is the unluckiest, ${f1(-unl.luck)} wins below expected.` : "");
-  const hero = heroFig(recTxt(lead.record), `<b>${esc2(pname(lead.pid))}</b>, ${esc2(lead.team)}: best record ${I.finished ? "in " + season : "through week " + I.weeks_played}`);
+  const tied = t.filter(x => x !== lead && recPct(x.record) === recPct(lead.record)), champ = t.find(x => x.final_rank === 1);
+  const tieTxt = tied.length ? `, ${tied.length > 1 ? "on points over " : "ahead of "}${tied.map(x => `<b>${esc2(pname(x.pid))}</b>`).join(" and ")}${tied.length > 1 ? "" : ` on points (${f1(lead.pf)} to ${f1(tied[0].pf)})`}` : gb > 0 ? `, ${fmt(gb, gb % 1 ? 1 : 0)} game${gb === 1 ? "" : "s"} clear` : "";
+  const headline = I.finished
+    ? `<b>${esc2(pname(lead.pid))}</b> (${esc2(lead.team)}) had the best record at <b>${recTxt(lead.record)}</b>${tieTxt}. ` +
+      (champ ? (champ.pid === lead.pid ? `and won the title too.` : `<b>${esc2(pname(champ.pid))}</b> won the title from the ${ordinal(champ.rank)} spot.`) : "")
+    : `<b>${esc2(lead.team)}</b> (${esc2(pname(lead.pid))}) leads at <b>${recTxt(lead.record)}</b>${tieTxt}. ` +
+      (pf.pid !== lead.pid ? `<b>${esc2(pname(pf.pid))}</b> has scored the most points (${fmt(pf.pf, 1)}). ` : "") +
+      (unl.luck < -1 ? `<b>${esc2(pname(unl.pid))}</b> is the unluckiest, ${f1(-unl.luck)} wins below expected.` : "");
+  const hero = heroFig(recTxt(lead.record), `<b>${esc2(pname(lead.pid))}</b>, ${esc2(lead.team)}: best regular-season record ${I.finished ? "in " + season : "through week " + I.weeks_played}`) ;
   const tiles = `<div class="tiles">
     ${tile({label: "Most points", value: fmt(pf.pf, 1), count: pf.pf, dec: 1, sub: mname(pf.pid, 20), sparkHtml: spark(pf.pf_by_week, {label: "Points by week", tip: "Points by week"})})}
     ${tile({label: "Best all-play record", value: recTxt(ap.allplay), sub: `${mname(ap.pid, 20)}<span>${pctTxt(apPct(ap.allplay))} vs everyone</span>`, info: infoBtn("All-play", (I.how || {}).xw)})}
@@ -29,7 +34,7 @@ async function pgStandings(ctx) {
     ${tile({label: "Unluckiest", value: signed(unl.luck), sub: `${mname(unl.pid, 20)}<span>wins vs expected</span>`})}</div>`;
   return {html: pageHead({eyebrow: `Season · ${season}`, title: "Standings", headline}) + tabs + hero + tiles +
       `<div class="tbl-tools"><span class="small">${I.finished ? "Final regular-season standings" : `Through week ${I.weeks_played}`} · click a row to open the manager</span><span class="grow"></span><button class="btn ghost sm" type="button" id="stCsv">${icon("download")}Download CSV</button></div>` +
-      standingsTable(t, {spots, byes: I.byes, season, finished: (I.plate && I.plate.decided && +I.plate.holder_season === +season) || I.finished || undefined}) + howBox([["Expected wins (xW)", (I.how || {}).xw], ["Luck", (I.how || {}).luck], ["Playoff odds", (I.how || {}).odds]]),
+      standingsTable(t, {spots, byes: I.byes, season, seasonOver: I.finished, finished: (I.plate && I.plate.decided && +I.plate.holder_season === +season) || I.finished || undefined}) + howBox([["Expected wins (xW)", (I.how || {}).xw], ["Luck", (I.how || {}).luck], ["Playoff odds", (I.how || {}).odds]]),
     after: el => bindStandings(el, t)};
 }
 const apPct = r => r ? (r.w + r.t / 2) / Math.max(1, r.w + r.l + r.t) : null;
@@ -37,27 +42,28 @@ function showYahooReport(key) {
   $("tab-reports").classList.remove("hidden"); $("report").value = key; toggleFields(); go();
 }
 function standingsTable(rows, o) {
-  const {spots, byes = 0, season, lite} = o, n = rows.length, sorted = STAND_SORT.k === "rank";
+  const {spots, byes = 0, season, lite} = o, n = rows.length, sorted = STAND_SORT.k === "rank", over = !!o.seasonOver;
   const regDone = o.finished ?? regularSeasonFinal(season), loser = plateLosers()[season];
   const val = {rank: t => t.rank, team: t => pname(t.pid), wl: t => apPct(t.record), pf: t => t.pf, pa: t => t.pa, xw: t => t.xw, luck: t => t.luck,
-               streak: t => (t.streak || "")[0] === "W" ? +t.streak.slice(1) : -(+String(t.streak || "").slice(1) || 0), po: t => (t.odds || {}).playoff};
+               streak: t => (t.streak || "")[0] === "W" ? +t.streak.slice(1) : -(+String(t.streak || "").slice(1) || 0), po: t => (t.odds || {}).playoff,
+               fin: t => -(t.final_rank ?? 99)};
   const rs = [...rows].sort((a, b) => { const x = val[STAND_SORT.k](a), y = val[STAND_SORT.k](b); return (typeof x === "string" ? x.localeCompare(y) : (x ?? -1e9) - (y ?? -1e9)) * STAND_SORT.d; });
   const cols = [["rank", "#", "num"], ["team", "Team", ""], ["wl", "W-L", "num"], ["pf", "PF", "num"], ["pa", "PA", "num"], ...(lite ? [] : [["xw", "xW", "num"], ["luck", "Luck", "num"]]),
-                ["streak", "Streak", ""], ["l5", "Last 5", ""], ["trend", "PF trend", ""], ...(lite ? [] : [["po", "Playoffs", ""]])];
+                ["streak", "Streak", ""], ["l5", "Last 5", ""], ["trend", "PF trend", ""], ...(lite ? [] : over ? [["fin", "Playoff finish", ""]] : [["po", "Playoffs", ""]])];
   const th = cols.map(([k, l, c]) => val[k] ? `<th class="${c}${STAND_SORT.k === k ? " sorted" : ""}" data-sk="${k}" aria-sort="${STAND_SORT.k === k ? (STAND_SORT.d > 0 ? "ascending" : "descending") : "none"}" tabindex="0">${l}${STAND_SORT.k === k ? (STAND_SORT.d > 0 ? " ▲" : " ▼") : ""}</th>` : `<th class="${c}" style="cursor:default">${l}</th>`).join("");
   const body = rs.map(t => {
     const od = t.odds || {}, zone = sorted && t.rank <= byes ? "z-bye" : sorted && t.rank === n ? "z-plate" : "";
     const line = sorted && t.rank === spots && spots < n ? " pl-after" : sorted && !regDone && t.rank === n - 1 ? " pl-after plate-after" : "";
-    const chips = od.clinched ? `<span class="status-chip clinched">Clinched</span>` : od.eliminated ? `<span class="status-chip elim">Elim</span>` : "";
+    const chips = t.final_rank === 1 ? `<span class="status-chip champ" ${tipAttr(`${season} champion`)}>Champion</span>` : over ? "" : od.clinched ? `<span class="status-chip clinched">Clinched</span>` : od.eliminated ? `<span class="status-chip elim">Elim</span>` : "";
     const bye = od.bye >= 0.999 ? `<span class="status-chip bye">Bye</span>` : "";
-    const plateChip = regDone && loser === t.pid ? plateMark(plateName()) : !regDone && od.plate_clinched ? `<span class="status-chip elim" ${tipAttr(`Clinched ${plateName()}`)}>${icon("plate", "inl")} Clinched</span>` : "";
+    const plateChip = regDone && loser === t.pid ? plateMark(plateName()) : !regDone && od.plate_clinched ? `<span class="status-chip elim" ${tipAttr(`Clinched ${inSentence(plateName())}`)}>${icon("plate", "inl")} Clinched</span>` : "";
     return `<tr class="${zone}${line}" data-pid="${esc2(t.pid)}">
       <td class="num rkcell">${sorted && t.rank === 1 ? `<span class="rank-one" aria-label="1st">1</span>` : `<span class="rankno">${t.rank}</span>`}</td>
       <td class="teamcell">${mchip(t.pid, {season, team: t.team, size: 28})}<span class="chips">${chips}${bye}${plateChip}</span></td>
       <td class="num">${recTxt(t.record)}</td><td class="num">${f1(t.pf)}</td><td class="num">${f1(t.pa)}</td>
       ${lite ? "" : `<td class="num">${f1(t.xw)}</td><td class="num">${delta(t.luck, {fmt: v => f1(v), zero: "0.0", eps: .05})}</td>`}
       <td>${streakPill(t.streak)}</td><td>${last5(t.last5)}</td><td>${spark((t.pf_by_week || []).slice(-12), {label: "Points by week", tip: `${pname(t.pid)} by week: ${(t.pf_by_week || []).filter(x => x != null).map(x => f1(x)).join(", ")}`})}</td>
-      ${lite ? "" : `<td>${meter(od.playoff, {label: "Playoff odds"})}</td>`}</tr>` +
+      ${lite ? "" : over ? `<td class="fincell">${t.final_rank ? `<b class="tnum">${ordinal(t.final_rank)}</b> ` : ""}<span class="small">${esc2(t.playoff_result || "")}</span></td>` : `<td>${meter(od.playoff, {label: "Playoff odds", flags: oddsFlags(od, "playoff", false)})}</td>`}</tr>` +
       (line ? `<tr class="pl-row" aria-hidden="true"><td colspan="${cols.length}"><span>${line.includes("plate-after") ? (plateActiveFor(season) ? `${esc2(plateName())} line` : "Last place") : "Playoff line"}</span></td></tr>` : "") +
       (sorted && t.rank === n - 1 ? "" : "");
   }).join("");
@@ -73,8 +79,8 @@ function bindStandings(el, rows) {
   tbl.tHead.addEventListener("keydown", e => { const th = e.target.closest("th[data-sk]"); if (th && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); sortBy(th.dataset.sk); } });
   const csv = el.querySelector("#stCsv");
   if (csv && rows) csv.onclick = () => downloadRows(`standings-${STATE.season}.csv`,
-    ["rank", "manager", "team", "W", "L", "T", "PF", "PA", "xW", "luck", "streak", "last5", "playoff_odds", "bye_odds", "title_odds"],
-    rows.map(t => [t.rank, pname(t.pid), t.team, t.record.w, t.record.l, t.record.t, t.pf, t.pa, t.xw, t.luck, t.streak, (t.last5 || []).join(""), (t.odds || {}).playoff, (t.odds || {}).bye, (t.odds || {}).title]));
+    ["rank", "manager", "team", "W", "L", "T", "PF", "PA", "xW", "luck", "streak", "last5", "playoff_odds", "bye_odds", "title_odds", "playoff_finish", "playoff_result"],
+    rows.map(t => [t.rank, pname(t.pid), t.team, t.record.w, t.record.l, t.record.t, t.pf, t.pa, t.xw, t.luck, t.streak, (t.last5 || []).join(""), (t.odds || {}).playoff, (t.odds || {}).bye, (t.odds || {}).title, t.final_rank ?? "", t.playoff_result || ""]));
 }
 function downloadRows(name, cols, rows) {
   const q = v => { const s = String(v ?? ""); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
@@ -125,25 +131,31 @@ async function pgOdds() {
   const t = [...I.teams].sort((a, b) => (od(b).playoff ?? 0) - (od(a).playoff ?? 0) || a.rank - b.rank);
   const cl = t.filter(x => od(x).clinched), el = t.filter(x => od(x).eliminated), open = t.filter(x => !od(x).clinched && !od(x).eliminated);
   const fav = by(t, x => od(x).title ?? 0), swing = by(t.filter(x => od(x).prev_playoff != null), x => Math.abs(od(x).playoff - od(x).prev_playoff));
-  const headline = I.finished ? `Final: the playoff field was ${t.filter(x => od(x).playoff >= .999).map(x => `<b>${esc2(pname(x.pid))}</b>`).join(", ")}.`
+  const champ = I.finished ? I.teams.find(x => x.final_rank === 1) || I.teams.find(x => od(x).title >= .999) : null;
+  const headline = I.finished ? `${champ ? `<b>${esc2(pname(champ.pid))}</b> won the ${season} title. ` : ""}The playoff field was ${t.filter(x => od(x).playoff >= .999).map(x => `<b>${esc2(pname(x.pid))}</b>`).join(", ")}.`
     : `${cl.length ? `${cl.map(x => `<b>${esc2(pname(x.pid))}</b>`).join(", ")} ${cl.length > 1 ? "have" : "has"} clinched. ` : ""}${open.length ? `${plural(open.length, "team")} still alive for ${Math.max(0, spots - cl.length)} spot${spots - cl.length === 1 ? "" : "s"}` : ""}${el.length ? `; ${plural(el.length, "team")} out` : ""}.` +
-      (fav ? ` Title favorite: <b>${esc2(pname(fav.pid))}</b> (${oddsTxt(od(fav).title)}).` : "");
+      (fav ? ` Title favorite: <b>${esc2(pname(fav.pid))}</b> (${oddsTxt(od(fav).title, oddsFlags(od(fav), "title", false))}).` : "");
   const fmtSeg = segTabs("oddsfmt", [["pct", "Percent"], ["american", "American odds"]], STATE.oddsFmt, "Odds format");
-  const hero = fav ? heroFig(oddsTxt(od(fav).title), `<b>${esc2(pname(fav.pid))}</b> to win the title`) : "";
-  const tiles = `<div class="tiles">
+  const hero = champ ? `<div class="outcome">${avatar(champ.pid, 56, {champ: true})}<div><div class="oc-k">${season} champion</div><div class="oc-n">${esc2(pname(champ.pid))} won the ${season} title</div>${mchip(champ.pid, {season, team: champ.team, size: 24})}</div></div>`
+    : fav ? heroFig(oddsTxt(od(fav).title, oddsFlags(od(fav), "title", false)), `<b>${esc2(pname(fav.pid))}</b> to win the title`) : "";
+  const made = t.filter(x => od(x).playoff >= .999), missed = t.filter(x => od(x).playoff < .999), ru = I.teams.find(x => x.final_rank === 2);
+  const tiles = I.finished ? `<div class="tiles">
+    ${tile({label: "Made the playoffs", value: String(made.length), sub: `<span class="avrow">${made.map(x => avatar(x.pid, 24, {label: true})).join("")}</span>`})}
+    ${tile({label: "Missed the playoffs", value: String(missed.length), sub: `<span class="avrow">${missed.map(x => avatar(x.pid, 24, {label: true})).join("")}</span>`})}
+    ${ru ? tile({label: "Runner-up", value: esc2(pname(ru.pid)), sub: `${esc2(ru.team)}<span>${esc2(ru.playoff_result || "Lost final")}</span>`}) : ""}</div>` : `<div class="tiles">
     ${tile({label: "Clinched", value: String(cl.length), sub: cl.length ? `<span class="avrow">${cl.map(x => avatar(x.pid, 24, {label: true})).join("")}</span>` : "Nobody yet"})}
     ${tile({label: "Still alive", value: String(open.length), sub: `<span class="avrow">${open.map(x => avatar(x.pid, 24, {label: true})).join("")}</span><span>for ${Math.max(0, spots - cl.length)} spot${spots - cl.length === 1 ? "" : "s"}</span>`})}
     ${tile({label: "Eliminated", value: String(el.length), sub: el.length ? `<span class="avrow">${el.map(x => avatar(x.pid, 24, {label: true})).join("")}</span>` : "Everyone's alive"})}
-    ${swing ? tile({label: "Biggest swing this week", value: `${od(swing).playoff >= od(swing).prev_playoff ? "+" : MINUS}${Math.round(100 * Math.abs(od(swing).playoff - od(swing).prev_playoff))} pts`, sub: `${mname(swing.pid, 20)}<span>${pctTxt(od(swing).prev_playoff)} to ${pctTxt(od(swing).playoff)}</span>`}) : ""}</div>`;
+    ${swing ? tile({label: "Biggest swing this week", value: `${od(swing).playoff >= od(swing).prev_playoff ? "+" : MINUS}${Math.round(100 * Math.abs(od(swing).playoff - od(swing).prev_playoff))} pts`, sub: `${mname(swing.pid, 20)}<span>${oddsView(od(swing).prev_playoff).pct} to ${oddsView(od(swing).playoff, oddsFlags(od(swing), "playoff", I.finished)).pct}</span>`}) : ""}</div>`;
   const rows = t.map(x => { const o = od(x), ch = o.prev_playoff != null ? Math.round(100 * (o.playoff - o.prev_playoff)) : null;
     return `<tr><td>${mchip(x.pid, {season, team: x.team, size: 28})}</td><td class="num">${recTxt(x.record)}</td><td>${statusChips(o)}</td>
-      <td>${meter(o.playoff, {label: "Make the playoffs"})}</td><td class="num">${delta(ch, {fmt: v => v, zero: "0"})}</td>
-      ${I.byes ? `<td>${meter(o.bye, {label: "Earn a bye"})}</td>` : ""}<td>${meter(o.title, {label: "Win the title"})}</td>
-      <td class="platecell">${o.plate_clinched ? `<span class="status-chip elim" ${tipAttr(plateOn ? `Clinched ${pn}: will finish last` : "Will finish last")}>${plateOn ? icon("plate", "inl") + " " : ""}Clinched</span>` : o.plate_safe ? `<span class="status-chip clinched" ${tipAttr(plateOn ? `Can't finish last: safe from ${pn}` : "Can't finish last")}>Safe</span>` : meter(o.last, {label: lastCol, tone: "bad"})}</td>
+      <td>${meter(o.playoff, {label: "Make the playoffs", flags: oddsFlags(o, "playoff", I.finished)})}</td>${I.finished ? "" : `<td class="num">${delta(ch, {fmt: v => v, zero: "0"})}</td>`}
+      ${I.byes ? `<td>${meter(o.bye, {label: "Earn a bye", flags: oddsFlags(o, "bye", I.finished)})}</td>` : ""}<td>${meter(o.title, {label: "Win the title", flags: oddsFlags(o, "title", I.finished)})}</td>
+      <td class="platecell">${o.plate_clinched ? `<span class="status-chip elim" ${tipAttr(plateOn ? `Clinched ${inSentence(pn)}: will finish last` : "Will finish last")}>${plateOn ? icon("plate", "inl") + " " : ""}Clinched</span>` : o.plate_safe ? `<span class="status-chip clinched" ${tipAttr(plateOn ? `Can't finish last: safe from ${inSentence(pn)}` : "Can't finish last")}>Safe</span>` : meter(o.last, {label: lastCol, tone: "bad", flags: oddsFlags(o, "last", I.finished)})}</td>
       <td>${o.seed_dist ? seedBars(o.seed_dist, spots, {name: pname(x.pid)}) : ""}</td></tr>`; }).join("");
-  const table = `<div class="tablewrap odds-wrap"><table class="odds"><thead><tr><th>Team</th><th class="num">W-L</th><th></th><th>Playoffs</th><th class="num">Change</th>${I.byes ? "<th>Bye</th>" : ""}<th>Title</th><th>${esc2(lastCol)} ${plateOn ? infoBtn(pn, (I.plate && I.plate.text) || PLATE_TEXT) : ""}</th><th>Seed chances (1–${spots}, out)</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  const table = `<div class="tablewrap odds-wrap"><table class="odds"><thead><tr><th>Team</th><th class="num">W-L</th><th></th><th>Playoffs</th>${I.finished ? "" : `<th class="num">Change</th>`}${I.byes ? "<th>Bye</th>" : ""}<th>Title</th><th>${esc2(lastCol)} ${plateOn ? infoBtn(pn, (I.plate && I.plate.text) || PLATE_TEXT) : ""}</th><th>Seed chances (1–${spots}, out)</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   const hist = I.odds_history || [];
-  const mult = hist.length > 1 ? `<section class="panel chart-panel"><div class="panel-h"><h2>Playoff odds by week</h2><span class="sub-t">Gold line = clinched</span></div>${oddsMultiples(hist, t.map(x => x.pid))}</section>` : "";
+  const mult = hist.length > 1 ? `<section class="panel chart-panel"><div class="panel-h"><h2>Playoff odds by week</h2><span class="sub-t">Gold line = clinched</span></div>${oddsMultiples(hist, t.map(x => x.pid), {flags: Object.fromEntries(t.map(x => [x.pid, oddsFlags(od(x), "playoff", I.finished)]))})}</section>` : "";
   return {html: pageHead({eyebrow: `Season · ${season} · ${I.finished ? "Final" : "After week " + I.weeks_played}`, title: "Playoff Odds", headline, actions: fmtSeg}) + hero + tiles + table + mult + howBox([["Playoff odds", (I.how || {}).odds]]),
     after: el => { const s = el.querySelector('[data-seg="oddsfmt"]'); if (s) s.onclick = e => { const b = e.target.closest("button[data-v]"); if (b) { STATE.oddsFmt = b.dataset.v; store.set("oddsFmt", STATE.oddsFmt); rerender(); } }; }};
 }

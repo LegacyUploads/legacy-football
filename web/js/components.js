@@ -65,7 +65,7 @@ function avatar(pid, size = 28, o = {}) {
   // small crests carry one badge (champion, then the Plate, then the Belt); 40px and up show them all
   if (size < 40) { if (champ) { belt = false; plate = false; } else if (plate) belt = false; }
   const logo = o.logo ?? p.logo;
-  const label = o.label ? ` role="img" aria-label="${esc2(p.name || pid)}${champ ? ", reigning champion" : ""}${belt ? ", Belt holder" : ""}${plate ? ", has " + plateName() : ""}"` : ' aria-hidden="true"';
+  const label = o.label ? ` role="img" aria-label="${esc2(p.name || pid)}${champ ? ", reigning champion" : ""}${belt ? ", Belt holder" : ""}${plate ? ", has " + inSentence(plateName()) : ""}"` : ' aria-hidden="true"';
   const sz = [20, 24, 28, 32, 40, 56, 96].includes(size) ? "" : `;--s:${size}px`;   // other sizes (broadcast) set the size inline
   return `<span class="av s${size}${champ ? " champ" : ""}" style="--c:${c}${sz}"${label}>${esc2(idInitials(pid))}` +
     (logo ? `<img src="${esc2(logo)}" alt="" loading="lazy" onerror="this.remove()">` : "") +
@@ -84,7 +84,7 @@ function mchip(pid, o = {}) {
 // one-line: avatar + manager name (used in tight spots and old tables)
 // pass link=false inside a card that is itself a link (links can't nest)
 // ============================================================ the Plate (the league's last-place punishment)
-const plateTip = () => `Has ${plateName()} on their car${ROLES.plateSeason ? ` (${ROLES.plateSeason} season)` : ""}`;
+const plateTip = () => `Has ${inSentence(plateName())} on their car${ROLES.plateSeason ? ` (${ROLES.plateSeason} season)` : ""}`;
 // small inline mark used in chips and labels
 const plateMark = (txt = "") => `<span class="plate-mark" ${tipAttr(plateTip())}>${icon("plate")}${txt ? `<span>${esc2(txt)}</span>` : ""}</span>`;
 // An original license plate in a black frame (no real state's design): off-white plate, navy embossed lettering,
@@ -136,12 +136,14 @@ function spark(vals, o = {}) {
     <circle cx="${X(last[0])}" cy="${Y(last[1])}" r="3.2" fill="var(--gold)" stroke="var(--surface-2)" stroke-width="1.5"/></svg>`;
 }
 // odds meter: 64px bar + number (percent or American odds)
+// odds meter; o.flags = oddsFlags(...) decides when it may read 100% / 0% and be full / empty
 function meter(p, o = {}) {
   if (p == null) return `<span class="small">—</span>`;
-  const f = o.fmt || STATE.oddsFmt, txt = oddsTxt(p, f), lock = p >= 0.999 || p <= 0.001;
-  return `<span class="meter${p >= 0.999 && o.tone !== "bad" ? " hi" : ""}${o.tone === "bad" ? " bad" : ""}" ${tipAttr(`${o.label ? o.label + ": " : ""}${pctTxt(p)} (American odds ${american(p)})`)}>` +
-    `<span class="track"><span class="fill" style="width:${Math.max(p > 0 ? 3 : 0, Math.round(100 * p))}%"></span></span>` +
-    `<span class="val${lock ? " lock" : ""}">${txt}</span></span>`;
+  const v = oddsView(p, o.flags || {}), f = o.fmt || STATE.oddsFmt, txt = f === "american" ? v.am : v.pct;
+  const amTip = v.am === "—" ? "" : v.am === "Clinched" || v.am === "Out" ? ` (${v.am.toLowerCase()})` : ` (American odds ${v.am})`;
+  return `<span class="meter${v.sure === 1 && o.tone !== "bad" ? " hi" : ""}${o.tone === "bad" ? " bad" : ""}" ${tipAttr(`${o.label ? o.label + ": " : ""}${v.pct}${amTip}`)}>` +
+    `<span class="track"><span class="fill" style="width:${(100 * v.w).toFixed(1)}%"></span></span>` +
+    `<span class="val${v.sure != null ? " lock" : ""}">${txt}</span></span>`;
 }
 function delta(v, o = {}) {
   if (v == null || isNaN(v)) return `<span class="delta flat">—</span>`;
@@ -214,35 +216,43 @@ const TAGTIP = {"GOTW": "Game of the Week", "UPSET": "The winner was the underdo
 const mtag = t => `<span class="mtag ${TAGCLS[t] || ""}" ${tipAttr(TAGTIP[t] || t)}>${esc2(t === "GOTW" ? "Game of the week" : t.toLowerCase().replace(/^./, c => c.toUpperCase()))}</span>`;
 
 function matchupCard(g, o = {}) {
-  const season = g.season ?? o.season, final = g.final !== false, aw = g.ap > g.bp, bw = g.bp > g.ap;
+  const season = g.season ?? o.season, final = g.final !== false, aw = g.ap > g.bp, bw = g.bp > g.ap, d = pairDec(g.ap, g.bp);
   const row = (pid, pts, proj, win, team) => `<div class="mu-row ${final && !win && g.ap !== g.bp ? "lose" : ""}">${avatar(pid, 32)}
       <div class="mu-t"><div class="mu-team">${esc2(team || teamOf(pid, season) || pname(pid))}</div><div class="mu-mgr">${esc2(pname(pid))}</div></div>
       <div class="mu-proj">${proj != null ? "proj " + f1(proj) : ""}</div>
-      <div class="mu-sc">${final && win ? '<span class="tri" aria-label="winner"></span>' : ""}<span>${f1(pts)}</span></div></div>`;
+      <div class="mu-sc">${final && win ? '<span class="tri" aria-label="winner"></span>' : ""}<span>${fmt(pts, d)}</span></div></div>`;
   const tags = gameTags(g), margin = Math.abs(g.ap - g.bp);
   const wp = g.a_wp != null && g.b_wp != null ? `<div class="wpbar" ${tipAttr(`Pre-game win chance: ${pname(g.a)} ${pctTxt(g.a_wp)}, ${pname(g.b)} ${pctTxt(g.b_wp)}`)}>
       <i style="flex:${g.a_wp};background:var(--s1)"></i><i style="flex:${g.b_wp};background:var(--s2)"></i></div>
       <div class="wpbar-l"><span>${pctTxt(g.a_wp)} pre-game</span><span>${pctTxt(g.b_wp)}</span></div>` : "";
   const tag = o.href ? "a" : "div";
   return `<${tag} class="mu"${o.href ? ` href="${o.href}"` : ""}>${row(g.a, g.ap, g.ap_proj, aw, g.at)}${row(g.b, g.bp, g.bp_proj, bw, g.bt)}
-    <div class="mu-foot"><span class="margin">${final ? (margin ? `Won by ${f1(margin)}` : "Tie") : "In progress"}</span>${g.type && g.type !== "regular" ? `<span class="mtag">${esc2(g.type)}</span>` : ""}<span class="grow"></span>${tags.map(mtag).join("")}</div>${wp}</${tag}>`;
+    <div class="mu-foot"><span class="margin">${final ? (margin ? `Won by ${fmt(margin, d)}` : "Tie") : "In progress"}</span>${g.type && g.type !== "regular" ? `<span class="mtag">${esc2(g.type)}</span>` : ""}<span class="grow"></span>${tags.map(mtag).join("")}</div>${wp}</${tag}>`;
 }
 // score strip: one mini card per matchup
 function scoreStrip(games, o = {}) {
   if (!games || !games.length) return stateBox("No games this week", "Pick another week in the top bar.");
   return `<div class="strip" role="list" aria-label="Scores">${games.map(g => {
-    const final = g.final !== false, aw = g.ap > g.bp, bw = g.bp > g.ap, tags = gameTags(g);
-    const r = (pid, pts, win) => `<div class="sc-r ${final ? (win ? "is-win" : g.ap !== g.bp ? "is-lose" : "") : ""}">${avatar(pid, 20)}<span class="nm">${esc2(pname(pid))}</span><span class="pt">${f1(pts)}</span></div>`;
-    return `<a class="scard${final ? "" : " live"}" role="listitem" href="${o.href || "#/scoreboard"}" ${tipAttr(`${pname(g.a)} (${g.at || teamOf(g.a, g.season)}) ${f1(g.ap)}, ${pname(g.b)} (${g.bt || teamOf(g.b, g.season)}) ${f1(g.bp)}`)}>
+    const final = g.final !== false, aw = g.ap > g.bp, bw = g.bp > g.ap, tags = gameTags(g), d = pairDec(g.ap, g.bp);
+    const r = (pid, pts, win) => `<div class="sc-r ${final ? (win ? "is-win" : g.ap !== g.bp ? "is-lose" : "") : ""}">${avatar(pid, 20)}<span class="nm">${esc2(pname(pid))}</span><span class="pt">${fmt(pts, d)}</span></div>`;
+    return `<a class="scard${final ? "" : " live"}" role="listitem" href="${o.href || "#/scoreboard"}" ${tipAttr(`${pname(g.a)} (${g.at || teamOf(g.a, g.season)}) ${fmt(g.ap, d)}, ${pname(g.b)} (${g.bt || teamOf(g.b, g.season)}) ${fmt(g.bp, d)}`)}>
       ${r(g.a, g.ap, aw)}${r(g.b, g.bp, bw)}<div class="sc-meta">${final ? (g.type === "playoffs" ? "Playoffs" : g.type === "consolation" ? "Consolation" : "Final") : "Live"}<span class="grow"></span>${tags.slice(0, 1).map(mtag).join("")}</div></a>`;
   }).join("")}</div>`;
+}
+
+// award values arrive as text; plain numbers follow the points rule (1 decimal; margins under 0.1 keep 2)
+function awardVal(v) {
+  const s = String(v ?? "").trim(), m = s.match(/^([+\u2212-]?)(\d+(?:\.\d+)?)$/);
+  if (!m) return s;
+  const n = +m[2];
+  return (m[1] === "-" ? MINUS : m[1]) + fmt(n, n !== 0 && n < 0.1 ? 2 : 1);
 }
 
 // ============================================================ award card
 function awardCard(a) {
   const good = a.kind !== "shame", ic = good ? "star" : /sacko|plate/i.test(a.id || a.name) ? "plate" : "broken";
   return `<article class="award ${good ? "good" : "shame"}"><div class="award-h">${avatar(a.pid, 24)}<span class="an">${esc2(a.name)}</span>${icon(ic)}</div>
-    <div class="award-b"><a class="aw-n" href="${profileHref(a.pid)}" style="color:inherit;text-decoration:none">${esc2(pname(a.pid))}</a><span class="aw-v">${esc2(a.value ?? "")}</span>
+    <div class="award-b"><a class="aw-n" href="${profileHref(a.pid)}" style="color:inherit;text-decoration:none">${esc2(pname(a.pid))}</a><span class="aw-v">${esc2(awardVal(a.value))}</span>
     ${a.context ? `<span class="aw-c">${esc2(a.context)}</span>` : ""}</div></article>`;
 }
 
