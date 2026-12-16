@@ -1687,7 +1687,7 @@ def manager_detail(lg, pid):
         "signature_games": _signature_games(lg, pid),
         "elo_series": ser,
         "badges": _badges(lg, pid, s, trophies, plates),
-        "award_tally": tally,
+        "award_tally": dict(tally, names={k: AWARDS[k][0] for k in tally.get("by_award", {}) if k in AWARDS}),
         "bio": {"favorite_team": bio.get("favorite_team", ""), "philosophy": bio.get("philosophy", "")},
     }
 

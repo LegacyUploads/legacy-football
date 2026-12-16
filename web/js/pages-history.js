@@ -126,7 +126,7 @@ function profileH2H(M, pid) {
 function profileRecords(M, pid) {
   const rec = (M.records_held || []).length ? panel("League records held", `<div class="lrows">${M.records_held.map(x => `<div class="lrow"><div><b>${esc2(x.name)}</b> <span class="small">${esc2(x.season ?? "")}${x.week ? " week " + x.week : ""}</span></div><span class="end"><b class="big-v">${esc2(x.value)}</b></span></div>`).join("")}</div>`)
     : panel("League records held", `<p class="note">None yet. See the <a href="#/records">Record Book</a> for what it takes.</p>`);
-  const aw = M.award_tally && M.award_tally.by_award ? panel("Weekly awards", `<div class="lrows">${Object.entries(M.award_tally.by_award).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="lrow"><span>${esc2(k.replace(/_/g, " ").replace(/^./, c => c.toUpperCase()))}</span><span class="end"><b class="tnum">${v}</b></span></div>`).join("")}</div>`) : "";
+  const aw = M.award_tally && M.award_tally.by_award ? panel("Weekly awards", `<div class="lrows">${Object.entries(M.award_tally.by_award).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="lrow"><span>${esc2((M.award_tally.names || {})[k] || k.replace(/_/g, " ").replace(/^./, c => c.toUpperCase()))}</span><span class="end"><b class="tnum">${v}</b></span></div>`).join("")}</div>`) : "";
   const elo = (M.elo_series || []).length ? panel("Elo over time", eloLines({[pid]: M.elo_series}, {sel: pid})) : "";
   return `<div class="two">${rec}${aw}</div>${elo}`;
 }

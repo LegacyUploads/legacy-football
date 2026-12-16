@@ -237,6 +237,8 @@ def run_command(name, **kw):
         for k in r:
             if k not in cols:
                 cols.append(k)
+    # Rows can differ (kickers and defenses have their own stats); give every row every column.
+    rows = [{c: r.get(c, "") for c in cols} for r in rows]
     return {"columns": cols, "rows": rows}
 
 
