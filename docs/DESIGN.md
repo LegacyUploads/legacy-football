@@ -119,6 +119,29 @@ point in gold) → the chart → a collapsible "How it's calculated" → the tab
 - **Elo & the Belt**: Elo lines (emphasis), current ranking, peaks, biggest upsets; Belt: current holder hero, reign
   timeline, longest reign, most defenses.
 
+## The Plate (league punishment)
+
+Last place in the regular-season standings, once the regular season is final, gets **the Plate**: a license plate
+cover reading "I SUCK AT FANTASY FOOTBALL" that stays on their car for a year, then goes to the next season's loser.
+The display name comes from the API (`plate.name`, default "The Plate"); the word "Sacko" never appears in the UI.
+
+- **Glyph:** a small inline-SVG plate (rounded rectangle, two bolt dots, a line of lettering). On avatars it is a
+  badge at the top right (off-white plate, navy mark, black rim), alongside the champion trophy and the belt glyph,
+  with the tooltip "Has the Plate on their car (2025 season)". Shown for the current holder only.
+- **Plate visual:** an original plate in a black frame. Off-white plate, navy embossed lettering with the holder's name,
+  the season small at the top, two bolts, and the frame's own text "I SUCK AT FANTASY FOOTBALL" along the bottom
+  (caps are fine: it's the object's real text). Never imitate a real state's design. Tilted about 2° with a soft drop
+  shadow where it's the hero (Trophy Room, the Weekly ceremony, broadcast).
+- **Color:** the plate's off-white (#F1EEE4) and navy (#1B2A4A) are reserved for the Plate; Plate odds meters and the
+  Plate line use the loss color, never gold.
+- **Where it shows:** Trophy Room centerpiece (framed plate hero, handoff lineage newest first with record, PF and how
+  close it was, then Most Plates / Back-to-back / Close calls / Never had it); Home Plate card (holder + small plate,
+  and the bottom 3 with odds in the last 3 weeks of the regular season); a red dashed "Plate line" above last place in
+  Standings 2.0 during the regular season; the "<plate name> odds" column in Playoff Odds (with Clinched and Safe
+  marks, American odds apply); the Plates KPI, Plate seasons (red dots) and close calls on the manager profile; the
+  Weekly's Plate watch and featured ceremony card (nothing at all when both are null); "Plate watch" and "Plate
+  ceremony" broadcast slides. The lowest-score weekly award is "Plate Material".
+
 ## Broadcast mode (stream mode upgraded)
 
 Hides the sidebar and controls; 1920×1080 safe area with 64px margins; body ≥ 24px, tables ≥ 20px, hero 96-120px.

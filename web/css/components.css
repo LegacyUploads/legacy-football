@@ -19,6 +19,12 @@
              border-radius:50%; display:grid; place-items:center; background:var(--gold); color:var(--gold-ink); border:2px solid var(--surface-2); }
 .av .badge svg { width:62%; height:62%; }
 .av .badge.belt { right:auto; left:-4px; background:#C9D3E6; color:#1A2233; }
+.av .badge.plate { right:-6px; bottom:auto; top:-5px; width:max(17px, calc(var(--s) * .5)); height:max(12px, calc(var(--s) * .34)); border-radius:3px;
+                   background:#F1EEE4; color:#1B2A4A; border:1.5px solid #0C0E13; }
+.av .badge.plate svg { width:90%; height:90%; }
+.plate-mark { display:inline-flex; align-items:center; gap:5px; color:#F1EEE4; font:700 11px/1 var(--disp); font-stretch:condensed; letter-spacing:.08em; text-transform:uppercase; vertical-align:middle; }
+.plate-mark svg { width:20px; height:20px; color:#E9E4D6; }
+.plate-svg { display:block; max-width:100%; height:auto; }
 .av.s20 .badge { display:none; }
 
 /* manager chip: avatar + primary line + secondary line */

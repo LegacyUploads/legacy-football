@@ -32,6 +32,17 @@ async function pgWeekly(ctx) {
   const banner = rosterBannerSlot(W, {always: true});
   const scores = games.filter(g => g.final !== false).flatMap(g => [{pid: g.a, pts: g.ap}, {pid: g.b, pts: g.bp}]);
 
+  // ---- the Plate: the handoff ceremony (final regular-season week) and the watch (late season); nothing when both are null
+  const pc = W.plate_ceremony, pw = W.plate_watch, pn = plateName();
+  const ceremony = pc && pc.pid ? `<section class="ceremony" aria-label="${esc2(pn)} ceremony"><div class="cer-plate">${plateSvg(pc.pid, season, {w: 300})}</div>
+      <div class="cer-copy"><div class="sec-k">${icon("plate")}${esc2(pn)} ceremony</div>
+        <div class="cer-hand">${pc.from ? `<a class="cer-side from" href="${profileHref(pc.from)}">${avatar(pc.from, 32, {plate: false})}<span><small>Takes it off</small><b>${esc2(pname(pc.from))}</b></span></a><span class="ln-arrow">${icon("next")}</span>` : ""}
+          <a class="cer-side" href="${profileHref(pc.pid)}">${avatar(pc.pid, 40, {plate: false})}<span><small>Puts it on</small><b>${esc2(pname(pc.pid))}</b></span></a></div>
+        <p class="prose">${esc2(pc.text || "")}</p></div></section>` : "";
+  const watch = pw && (pw.teams || []).length ? `<section><h2 class="sec-h">${esc2(pn)} watch</h2><div class="panel">${pw.text ? `<p class="prose sm">${esc2(pw.text)}</p>` : ""}
+      ${pw.teams.map(t => `<div class="lrow">${mchip(t.pid, {season, size: 28, primary: "name"})}<span class="end"><span class="small tnum">${recTxt(t.record)} · ${t.games_back > 0 ? fmt(t.games_back, t.games_back % 1 ? 1 : 0) + " GB" : "last"}</span>${meter(t.odds, {label: `${pn} odds`, tone: "bad"})}</span></div>`).join("")}
+      <a class="panel-link" href="#/odds">${esc2(pn)} odds</a></div></section>` : "";
+
   // ---- main column
   const g = W.gotw;
   const gotw = g ? `<section class="gotw"><div class="sec-k">${icon("star")}Game of the Week</div>
@@ -66,7 +77,7 @@ async function pgWeekly(ctx) {
       W.award_tally.slice().sort((a, b) => b.good - a.good || a.shame - b.shame).map(t => `<tr><td>${mname(t.pid, 20)}</td><td class="num">${t.good}</td><td class="num">${t.shame}</td></tr>`).join("")}</tbody></table></div></section>` : "";
   const fc = W.facts_check && W.facts_check.ok === false ? `<p class="note warn">${icon("alert")}Fact check flagged ${plural((W.facts_check.problems || []).length, "number")} in this recap: ${esc2((W.facts_check.problems || []).slice(0, 3).join("; "))}</p>` : "";
 
-  return {html: head + tools + banner + fc + `<div class="wk-grid"><div class="wk-main">${gotw}${strip}${cards}${paras}</div><aside class="wk-rail" aria-label="This week at a glance">${awards}${power}${picture}${notes}${rw}${otd}${tx}${tally}</aside></div>`,
+  return {html: head + tools + banner + fc + `<div class="wk-grid"><div class="wk-main">${ceremony}${gotw}${strip}${cards}${paras}</div><aside class="wk-rail" aria-label="This week at a glance">${awards}${watch}${power}${picture}${notes}${rw}${otd}${tx}${tally}</aside></div>`,
           after: el => bindWeekly(el, season, week, W, games)};
 }
 const ppList = (name, pids) => (pids || []).length ? `<div class="lgroup">${esc2(name)}</div><div class="pp-row">${pids.map(p => `<a href="${profileHref(p)}" class="mchip inline">${avatar(p, 24)}<span class="mchip-1">${esc2(pname(p))}</span></a>`).join("")}</div>` : "";
@@ -96,6 +107,8 @@ function groupChatText(season, week, W, games) {
     L.push(`${pname(w)} ${f1(wp)} - ${pname(l)} ${f1(lp)}${g.final === false ? " (in progress)" : ""}`); });
   if (W && W.gotw) L.push("", `Game of the Week: ${pname(W.gotw.a)} ${f1(W.gotw.ap)}, ${pname(W.gotw.b)} ${f1(W.gotw.bp)}`);
   if (W && (W.awards || []).length) { L.push("", "Awards:"); W.awards.forEach(a => L.push(`- ${a.name}: ${pname(a.pid)} (${a.value})${a.context ? ", " + a.context : ""}`)); }
+  if (W && W.plate_ceremony && W.plate_ceremony.pid) L.push("", `${plateName()}: ${pname(W.plate_ceremony.pid)} gets it${W.plate_ceremony.from ? " from " + pname(W.plate_ceremony.from) : ""}.`);
+  else if (W && W.plate_watch && (W.plate_watch.teams || []).length) L.push("", `${plateName()} watch: ` + W.plate_watch.teams.map(t => `${pname(t.pid)} ${pctTxt(t.odds)}`).join(", "));
   if (W && (W.power || []).length) { L.push("", "Power top 3: " + W.power.slice().sort((a, b) => a.rank - b.rank).slice(0, 3).map(p => `${p.rank}. ${pname(p.pid)}`).join("  ")); }
   return L.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }

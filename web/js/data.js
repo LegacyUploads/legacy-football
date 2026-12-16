@@ -44,6 +44,8 @@ function onHistoryLoaded() {
   const champs = champions();
   const last = champs[champs.length - 1];
   ROLES.champ = last ? last.pid : null; ROLES.champSeason = last ? last.season : null;
+  const pl = plateInfo();
+  ROLES.plate = pl.holder || null; ROLES.plateSeason = pl.holder_season || null;
   fillSeasonPicker();
 }
 
@@ -59,6 +61,10 @@ function lastFinalWeek(season) {
 function regWeeks(season) {
   const si = seasonInfo(season);
   if (si && si.reg_weeks) return +si.reg_weeks;
+  if (si && !si.finished) {   // a season in progress: assume last season's length
+    const prev = seasonNums().filter(y => y < +season && (seasonInfo(y) || {}).finished).pop();
+    if (prev) return regWeeks(prev);
+  }
   const ws = gamesOf(season).filter(g => g.type === "regular").map(g => g.week);
   return ws.length ? Math.max(...ws) : 14;
 }
@@ -116,9 +122,61 @@ const median = v => { const s = [...v].sort((a, b) => a - b), n = s.length; retu
 function absorbInsights(ins) {
   if (!ins || !ins.teams) return ins;
   registerPeople(ins.teams.map(t => ({id: t.pid, logo: t.logo || undefined})));
-  const holder = ins.teams.find(t => t.belt);
-  if (holder) ROLES.belt = holder.pid;
+  if (+ins.season === seasonNums().slice(-1)[0]) {   // badges show who holds things now, not in a past season
+    const holder = ins.teams.find(t => t.belt);
+    if (holder) ROLES.belt = holder.pid;
+    const ph = ins.plate && ins.plate.holder ? ins.plate.holder : (ins.teams.find(t => t.plate_holder) || {}).pid;
+    if (ph) { ROLES.plate = ph; ROLES.plateSeason = (ins.plate && ins.plate.holder_season) || ROLES.plateSeason; }
+  }
   return ins;
+}
+
+// ============================================================ the Plate
+// Last place in the REGULAR-SEASON standings, once the regular season is final, gets the Plate (a license plate cover
+// that says "I suck at Fantasy Football") for a year. The engine sends history.plate / seasons[].plate; until it does,
+// the same rule is applied to the scores here.
+const PLATE_TEXT = "A license plate cover that says \"I suck at Fantasy Football\". Last place at the end of the regular season puts it on their car for a year, then sends it to the next season's loser.";
+const plateName = () => (H && H.plate && H.plate.name) || "The Plate";
+function regularSeasonFinal(season) {
+  const si = seasonInfo(season); if (!si) return false;
+  if (si.finished) return true;
+  const ws = gamesOf(season).filter(g => g.type === "regular").map(g => g.week);
+  return ws.length > 0 && Math.max(...ws) >= regWeeks(season) && !weeksFor(season).some(w => w <= regWeeks(season) && !weekGames(season, w).length);
+}
+// {season: pid} for every season whose regular season is final
+function plateLosers() {
+  const out = {};
+  seasonNums().forEach(y => {
+    const si = seasonInfo(y);
+    if (si && si.plate !== undefined) { if (si.plate) out[y] = si.plate; return; }   // the engine's answer wins (null = undecided)
+    if (!regularSeasonFinal(y)) return;
+    const t = tableFromGames(y, regWeeks(y));
+    if (t.length) out[y] = t[t.length - 1].pid;
+  });
+  return out;
+}
+function plateInfo() {
+  if (H && H.plate && H.plate.holder) return {text: PLATE_TEXT, ...H.plate, name: H.plate.name || "The Plate"};
+  const L = plateLosers(), ys = Object.keys(L).map(Number).sort((a, b) => a - b), hs = ys[ys.length - 1];
+  return {name: "The Plate", text: PLATE_TEXT, holder: hs ? L[hs] : null, holder_season: hs || null,
+          decided: hs === seasonNums().slice(-1)[0], since: ys[0] || null, _derived: true};
+}
+// Trophy Room data for the Plate when /api/trophies doesn't have it: lineage, counts, repeats, close calls, never.
+function plateFromHistory() {
+  const L = plateLosers(), ys = Object.keys(L).map(Number).sort((a, b) => a - b), base = plateInfo();
+  const history = ys.map((y, i) => {
+    const t = tableFromGames(y, regWeeks(y)), me = t[t.length - 1], nx = t[t.length - 2];
+    const gb = nx ? ((nx.w - me.w) + (me.l - nx.l)) / 2 : null;
+    return {season: y, pid: L[y], team: teamOf(L[y], y), record: me ? {w: me.w, l: me.l, t: me.t} : null, pf: me ? me.pf : null,
+            from: i ? L[ys[i - 1]] : null, behind: nx ? {pid: nx.pid, games: gb, points: nx.pf - me.pf} : null, clinched_week: null};
+  }).reverse();
+  const cnt = {}; ys.forEach(y => (cnt[L[y]] ||= []).push(y));
+  const repeats = []; ys.forEach((y, i) => { if (i && L[ys[i - 1]] === L[y]) { const r = repeats.find(x => x.pid === L[y] && x.seasons.includes(ys[i - 1])); if (r) r.seasons.push(y); else repeats.push({pid: L[y], seasons: [ys[i - 1], y]}); } });
+  const close = history.filter(h => h.behind && h.behind.games <= 1).map(h => ({pid: h.behind.pid, season: h.season, games: h.behind.games, points: h.behind.points,
+    text: `${h.behind.games ? `${fmt(h.behind.games, h.behind.games % 1 ? 1 : 0)} game` : "Same record,"} ${h.behind.games === 1 ? "" : ""}clear of ${pname(h.pid)}${h.behind.games ? "" : ` ${f1(h.behind.points)} more points`}`}));
+  const played = new Set(H.finishes.filter(f => ys.includes(+f.season)).map(f => f.pid));
+  return {...base, history, counts: Object.entries(cnt).map(([pid, s]) => ({pid, plates: s.length, seasons: s})).sort((a, b) => b.plates - a.plates),
+          repeats, close_calls: close, never: [...played].filter(p => !cnt[p]), _derived: true};
 }
 // All-play and expected wins (xW) from scores, the formula in docs/API.md: each week a team earns the share of
 // the other teams it outscored (ties count half). Luck = wins + ties/2 - xW. Regular season only.

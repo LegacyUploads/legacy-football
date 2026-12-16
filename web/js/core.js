@@ -101,6 +101,7 @@ const ICONS = {
   plug: '<path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v3"/>',
   toilet: '<path d="M6 3h5v7H6z"/><path d="M4 10h16c0 4-3 6.5-6 7l1 4H9l1-4c-3-.5-6-3-6-7z"/>',
   broken: '<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M12 4l-1.5 3 2 2-1 3"/><path d="M12 13v4M8.5 20h7"/>',
+  plate: '<rect x="2.5" y="6" width="19" height="12" rx="2.2"/><circle cx="6.6" cy="9.2" r="1" fill="currentColor" stroke="none"/><circle cx="17.4" cy="9.2" r="1" fill="currentColor" stroke="none"/><path d="M7.5 14.2h9"/>',
   play: '<path d="M7 4v16l13-8z" fill="currentColor" stroke="none"/>',
   pause: '<path d="M7 4h4v16H7zM13 4h4v16h-4z" fill="currentColor" stroke="none"/>',
   prev: '<path d="M15 5l-7 7 7 7"/>',

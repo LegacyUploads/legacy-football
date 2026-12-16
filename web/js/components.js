@@ -9,7 +9,7 @@ const ID_COLORS = ["#4BA3F7", "#ED756E", "#4CB86A", "#A689F1", "#2CB3B3", "#E274
                    "#89AE37", "#7A97FB", "#E48233", "#25AFD2", "#C77DD8", "#27B892"];
 const PEOPLE = {};          // pid -> merged person record (history, managers endpoint, insights)
 const ID_ORDER = [];        // pids in order of first appearance
-const ROLES = {champ: null, champSeason: null, belt: null};
+const ROLES = {champ: null, champSeason: null, belt: null, plate: null, plateSeason: null};
 
 function registerPeople(list) {
   (list || []).forEach(p => {
@@ -48,13 +48,15 @@ function avatar(pid, size = 28, o = {}) {
   const p = person(pid), c = idColor(pid);
   const champ = o.champ ?? (ROLES.champ && ROLES.champ === pid);
   const belt = o.belt ?? (ROLES.belt && ROLES.belt === pid);
+  const plate = o.plate ?? (ROLES.plate && ROLES.plate === pid);
   const logo = o.logo ?? p.logo;
-  const label = o.label ? ` role="img" aria-label="${esc2(p.name || pid)}${champ ? ", reigning champion" : ""}${belt ? ", Belt holder" : ""}"` : ' aria-hidden="true"';
+  const label = o.label ? ` role="img" aria-label="${esc2(p.name || pid)}${champ ? ", reigning champion" : ""}${belt ? ", Belt holder" : ""}${plate ? ", has " + plateName() : ""}"` : ' aria-hidden="true"';
   const sz = [20, 24, 28, 32, 40, 56, 96].includes(size) ? "" : `;--s:${size}px`;   // other sizes (broadcast) set the size inline
   return `<span class="av s${size}${champ ? " champ" : ""}" style="--c:${c}${sz}"${label}>${esc2(idInitials(pid))}` +
     (logo ? `<img src="${esc2(logo)}" alt="" loading="lazy" onerror="this.remove()">` : "") +
     (champ && size >= 28 ? `<span class="badge" ${tipAttr(`Reigning champion${ROLES.champSeason ? " (" + ROLES.champSeason + ")" : ""}`)}>${icon("trophy")}</span>` : "") +
-    (belt && size >= 28 ? `<span class="badge belt" ${tipAttr("Holds the Belt")}>${icon("belt")}</span>` : "") + `</span>`;
+    (belt && size >= 28 ? `<span class="badge belt" ${tipAttr("Holds the Belt")}>${icon("belt")}</span>` : "") +
+    (plate && size >= 28 ? `<span class="badge plate" ${tipAttr(plateTip())}>${icon("plate")}</span>` : "") + `</span>`;
 }
 // manager chip: avatar + (team over manager) or (manager over team)
 function mchip(pid, o = {}) {
@@ -66,6 +68,30 @@ function mchip(pid, o = {}) {
 }
 // one-line: avatar + manager name (used in tight spots and old tables)
 // pass link=false inside a card that is itself a link (links can't nest)
+// ============================================================ the Plate (the league's last-place punishment)
+const plateTip = () => `Has ${plateName()} on their car${ROLES.plateSeason ? ` (${ROLES.plateSeason} season)` : ""}`;
+// small inline mark used in chips and labels
+const plateMark = (txt = "") => `<span class="plate-mark" ${tipAttr(plateTip())}>${icon("plate")}${txt ? `<span>${esc2(txt)}</span>` : ""}</span>`;
+// An original license plate in a black frame (no real state's design): off-white plate, navy embossed lettering,
+// the season small at the top, and the frame's own text along the bottom.
+function plateSvg(pid, season, o = {}) {
+  const nm = String(o.text || (pid ? pname(pid) : "?")).toUpperCase(), w = o.w || 340, long = nm.length > 8;
+  const id = "pl" + Math.random().toString(36).slice(2, 8);
+  return `<svg class="plate-svg" viewBox="0 0 340 190" width="${w}" role="img" aria-label="${esc2(plateName())}: a license plate cover reading ${esc2(nm)}, ${esc2(season || "")}, framed with I suck at Fantasy Football">
+    <defs><linearGradient id="${id}g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F6F3EA"/><stop offset="1" stop-color="#E4DFD1"/></linearGradient>
+      <filter id="${id}e" x="-5%" y="-5%" width="110%" height="110%"><feOffset dy="1.4" in="SourceAlpha" result="o"/><feFlood flood-color="#ffffff" flood-opacity=".75"/><feComposite in2="o" operator="in" result="hl"/>
+        <feOffset dy="-1" in="SourceAlpha" result="o2"/><feFlood flood-color="#0B1630" flood-opacity=".45"/><feComposite in2="o2" operator="in" result="sh"/>
+        <feMerge><feMergeNode in="hl"/><feMergeNode in="sh"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+    <rect x="2" y="2" width="336" height="186" rx="16" fill="#0C0E13" stroke="#2A2F3A" stroke-width="2"/>
+    <rect x="18" y="16" width="304" height="134" rx="9" fill="url(#${id}g)"/>
+    <rect x="25" y="23" width="290" height="120" rx="6" fill="none" stroke="#1B2A4A" stroke-width="2.5"/>
+    <circle cx="70" cy="34" r="5" fill="#B9B4A6"/><circle cx="270" cy="34" r="5" fill="#B9B4A6"/>
+    <circle cx="70" cy="34" r="2" fill="#6E6A60"/><circle cx="270" cy="34" r="2" fill="#6E6A60"/>
+    <text x="170" y="42" text-anchor="middle" fill="#1B2A4A" style="font:700 15px var(--disp);font-stretch:condensed;letter-spacing:.18em">${esc2(season || "")}</text>
+    <text x="170" y="${long ? 112 : 118}" text-anchor="middle" fill="#1B2A4A" filter="url(#${id}e)" ${long ? 'textLength="262" lengthAdjust="spacingAndGlyphs"' : ""}
+      style="font:700 ${long ? 58 : 70}px var(--disp);font-stretch:condensed;letter-spacing:.06em">${esc2(nm.slice(0, 14))}</text>
+    <text x="170" y="174" text-anchor="middle" fill="#E9ECF2" style="font:700 15.5px var(--disp);font-stretch:condensed;letter-spacing:.14em">I SUCK AT FANTASY FOOTBALL</text></svg>`;
+}
 const mname = (pid, size = 20, link = true) => mchip(pid, {size, primary: "name", inline: true, team: "", link});
 
 // ============================================================ small pieces
@@ -199,7 +225,7 @@ function scoreStrip(games, o = {}) {
 
 // ============================================================ award card
 function awardCard(a) {
-  const good = a.kind !== "shame", ic = good ? "trophy" : /sacko/i.test(a.id || a.name) ? "toilet" : "broken";
+  const good = a.kind !== "shame", ic = good ? "trophy" : /sacko|plate/i.test(a.id || a.name) ? "plate" : "broken";
   return `<article class="award ${good ? "good" : "shame"}"><div class="award-h">${avatar(a.pid, 24)}<span class="an">${esc2(a.name)}</span>${icon(ic)}</div>
     <div class="award-b"><a class="aw-n" href="${profileHref(a.pid)}" style="color:inherit;text-decoration:none">${esc2(pname(a.pid))}</a><span class="aw-v">${esc2(a.value ?? "")}</span>
     ${a.context ? `<span class="aw-c">${esc2(a.context)}</span>` : ""}</div></article>`;

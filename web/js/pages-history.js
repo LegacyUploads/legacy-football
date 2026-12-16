@@ -21,6 +21,7 @@ function managersFromHistory() {
   });
 }
 
+const platesOf = m => m.plates ?? Object.values(plateLosers()).filter(p => p === m.pid).length;
 const lastSeasonOf = pid => Math.max(0, ...(person(pid).teams || []).map(t => +t.season));
 
 // ============================================================ Managers
@@ -34,7 +35,7 @@ async function pgManagers() {
     (bestPct.pid !== most.pid ? `; <b>${esc2(bestPct.name)}</b> has the best win rate (${fmt(100 * bestPct.win_pct, 1)}%).` : ".");
   const cards = list.map(m => `<a class="mcard-l" href="${profileHref(m.pid)}" style="--c:${idColor(m.pid)}">
       <div class="mc-top">${avatar(m.pid, 56)}<div class="mc-n"><b>${esc2(m.name)}</b><span>${esc2(m.last_team || teamOf(m.pid))}</span></div>
-        ${m.titles ? `<span class="mc-tr" aria-label="${plural(m.titles, "title")}">${icon("trophy")}<b>${m.titles}</b></span>` : ""}</div>
+        <span class="mc-hw">${m.titles ? `<span class="mc-tr" aria-label="${plural(m.titles, "title")}" ${tipAttr(plural(m.titles, "title"))}>${icon("trophy")}<b>${m.titles}</b></span>` : ""}${platesOf(m) ? `<span class="mc-pl" aria-label="${plural(platesOf(m), "plate")}" ${tipAttr(`${plateName()}: ${plural(platesOf(m), "time")}`)}>${icon("plate")}<b>${platesOf(m)}</b></span>` : ""}</span></div>
       <dl class="mc-stats"><div><dt>Record</dt><dd>${recTxt(m.record)}</dd></div><div><dt>Win %</dt><dd>${fmt(100 * m.win_pct, 1)}</dd></div>
         <div><dt>Playoffs</dt><dd>${m.playoffs}</dd></div><div><dt>Pts / game</dt><dd>${f1(m.pf_per_game)}</dd></div>
         <div><dt>Luck</dt><dd>${delta(m.luck, {fmt: v => f1(v), eps: .05, zero: "0.0"})}</dd></div><div><dt>Best finish</dt><dd>${m.best_finish ? ordinal(m.best_finish) : "—"}</dd></div></dl>
@@ -54,6 +55,10 @@ async function pgManager(ctx) {
   const M = r.ok ? r.v : managerFromHistory(pid);
   if (r.ok) registerPeople([{id: pid, name: M.name, color: M.color, initials: M.initials, logo: M.logo, since: M.since, seasons: M.seasons}]);
   const k = M.kpis || {}, c = idColor(pid), titles = (M.trophies || []).filter(t => /champ/i.test(t.name)).map(t => t.season);
+  const L = plateLosers(), plates = M.plates || Object.keys(L).filter(y => L[y] === pid).map(Number);
+  M.plates = plates; M.plate_close_calls = M.plate_close_calls || plateFromHistory().close_calls.filter(x => x.pid === pid).map(x => x.season);
+  // finishes[].last means "got the Plate that season" (the engine sends it; history fills it in otherwise)
+  (M.finishes || []).forEach(f => { if (f.last == null || M._derived) f.last = plates.includes(+f.season); });
   const names = (M.team_names || []).slice().sort((a, b) => b.season - a.season);
   const hero = `<header class="mhero" style="--c:${c}"><span class="wm" aria-hidden="true">${esc2(idInitials(pid))}</span>
     ${avatar(pid, 96, {label: true})}
@@ -65,6 +70,7 @@ async function pgManager(ctx) {
   const kpis = `<div class="tiles six">
     ${tile({label: "Titles", value: String(k.titles ?? titles.length), count: k.titles ?? titles.length})}
     ${tile({label: "Playoff trips", value: String(k.playoffs ?? "—")})}
+    ${tile({label: "Plates", value: String(k.plates ?? plates.length), sub: plates.length ? plates.join(", ") : "Never had it"})}
     ${tile({label: "Career record", value: recTxt(k.record), sub: k.win_pct != null ? `${fmt(100 * k.win_pct, 1)}% wins` : ""})}
     ${tile({label: "Points per game", value: k.pf_per_game != null ? f1(k.pf_per_game) : "—", sub: k.allplay_pct != null ? `${pctTxt(k.allplay_pct)} all-play` : ""})}
     ${tile({label: "Career luck", value: k.luck != null ? signed(k.luck) : "—", sub: "wins vs expected"})}
@@ -81,9 +87,12 @@ async function pgManager(ctx) {
 const topRival = (M, pid) => M.rivals && M.rivals.rival ? M.rivals.rival.pid : (M.h2h || []).slice().sort((a, b) => (b.record.w + b.record.l) - (a.record.w + a.record.l))[0]?.pid;
 function profileOverview(M, pid) {
   const spots = playoffSpotsFor(seasonNums().slice(-1)[0]);
-  const chart = (M.finishes || []).length ? panel("Career finishes", careerFinish(M.finishes, {spots, frac: .5}) + legendHtml([[C.gold, "Title"], [C.neg, "Last place"], [C.ink2, "Other finish"]]), {sub: "1st at the top"}) : "";
-  const cab = (M.trophies || []).length ? panel("Trophy cabinet", `<div class="cabinet">${M.trophies.map(t => `<div class="cab ${/champ/i.test(t.name) ? "gold" : /sacko|last|shame/i.test(t.name) ? "shame" : ""}">${icon(/sacko|last|shame/i.test(t.name) ? "toilet" : "trophy")}<b>${esc2(t.name)}</b><span>${esc2(t.season)}</span></div>`).join("")}</div>`)
+  const chart = (M.finishes || []).length ? panel("Career finishes", careerFinish(M.finishes, {spots, frac: .5}) + legendHtml([[C.gold, "Title"], [C.neg, `Got ${plateName()}`], [C.ink2, "Other finish"]]), {sub: "Final standings, 1st at the top"}) : "";
+  const items = [...(M.trophies || []).map(t => ({...t, kind: /champ/i.test(t.name) ? "gold" : ""})), ...(M.plates || []).map(y => ({season: y, name: plateName(), kind: "plate"}))].sort((a, b) => a.season - b.season);
+  const cab = items.length ? panel("Trophy cabinet", `<div class="cabinet">${items.map(t => `<div class="cab ${t.kind}">${icon(t.kind === "plate" ? "plate" : "trophy")}<b>${esc2(t.name)}</b><span>${esc2(t.season)}</span></div>`).join("")}</div>`)
     : panel("Trophy cabinet", `<p class="note">No hardware yet. The cabinet is empty but polished.</p>`);
+  const cc = M.plate_close_calls || [];
+  const plateNote = `<p class="note">${icon("plate")}${(M.plates || []).length ? `Had ${esc2(plateName())} ${plural(M.plates.length, "time")} (${M.plates.join(", ")}). ` : `Has never had ${esc2(plateName())}. `}${cc.length ? `Close calls: ${cc.join(", ")}, one spot above it.` : "No close calls."}</p>`;
   const rv = M.rivals || {};
   const rcard = (key, label, ttl) => { const x = rv[key]; if (!x) return "";
     return `<a class="fact rivalc ${key}" href="#/h2h/${encodeURIComponent(pid)}/${encodeURIComponent(x.pid)}"><div class="f-k">${esc2(label)}</div>
@@ -94,7 +103,7 @@ function profileOverview(M, pid) {
       return `<div class="lrow"><div><b>${esc2(g.season)} week ${esc2(g.week)}</b> <span class="small">${esc2(g.text || "")}</span></div><span class="end">${mname(opp, 20)}<span class="result ${my > op ? "w" : my < op ? "l" : "t"}">${my > op ? "W" : my < op ? "L" : "T"} ${f1(my)}–${f1(op)}</span></span></div>`; }).join("")}</div>`) : "";
   const badges = (M.badges || []).length ? panel("Badges", `<div class="badges">${M.badges.map(b => `<div class="badge-c ${esc2(b.tier || "bronze")}" ${tipAttr(b.text || "")}><span class="bd-ic">${icon("star")}</span><b>${esc2(b.name)}</b><span>${esc2(b.text || "")}</span></div>`).join("")}</div>`) : "";
   const at = M.award_tally ? `<p class="note">Weekly awards: <b>${M.award_tally.good}</b> good, <b>${M.award_tally.shame}</b> shame.</p>` : "";
-  return `<div class="two">${chart}${cab}</div>${rivals ? `<h2 class="sec-h">Rivals</h2>${rivals}` : ""}<div class="two">${sig}${badges}</div>${at}`;
+  return `<div class="two">${chart}${cab}</div>${plateNote}${rivals ? `<h2 class="sec-h">Rivals</h2>${rivals}` : ""}<div class="two">${sig}${badges}</div>${at}`;
 }
 function profileSeasons(M) {
   const rows = (M.seasons_table || []).slice().sort((a, b) => b.season - a.season);
@@ -141,7 +150,7 @@ function managerFromHistory(pid) {
   const nem = five.length ? five.reduce((a, b) => pctOf(b) < pctOf(a) ? b : a) : null, vic = five.length ? five.reduce((a, b) => pctOf(b) > pctOf(a) ? b : a) : null;
   const riv = h2h.length ? h2h.reduce((a, b) => { const na = a.record.w + a.record.l + a.record.t, nb = b.record.w + b.record.l + b.record.t; return nb > na || (nb === na && Math.abs(b.record.w - b.record.l) < Math.abs(a.record.w - a.record.l)) ? b : a; }) : null;
   const top = games.slice().sort((a, b) => b.me - a.me).slice(0, 3);
-  return {pid, name: p.name, since: yrs[0], seasons: yrs.length, team_names: (p.teams || []).map(t => ({season: +t.season, team: t.team})),
+  return {_derived: true, pid, name: p.name, since: yrs[0], seasons: yrs.length, team_names: (p.teams || []).map(t => ({season: +t.season, team: t.team})),
     kpis: {titles: car.titles, playoffs: car.po.size, record: {w: car.w, l: car.l, t: car.t}, win_pct: (car.w + car.t / 2) / Math.max(1, car.n), pf_per_game: car.pf / Math.max(1, car.n), luck: car.luck},
     seasons_table, finishes, trophies: finishes.filter(f => f.champion).map(f => ({season: f.season, name: "Champion"})),
     rivals: {nemesis: pick(nem, ""), victim: pick(vic, ""), rival: pick(riv, "")}, h2h,
@@ -152,16 +161,15 @@ function managerFromHistory(pid) {
 async function pgTrophies() {
   const r = await settle(getTrophies()), T = r.ok ? r.v : null;
   const champs = T && T.champions ? T.champions.slice().sort((a, b) => a.season - b.season)
-    : champions().map(c => ({season: c.season, pid: c.pid, team: c.team, runner_up: (H.finishes.find(f => +f.season === c.season && f.rank === 2) || {}).pid, sacko: lastPlace(c.season)}));
+    : champions().map(c => ({season: c.season, pid: c.pid, team: c.team, runner_up: (H.finishes.find(f => +f.season === c.season && f.rank === 2) || {}).pid}));
   const yrs = seasonNums(), lore = (T && T.lore) || {};
   if (!champs.length) return pageHead({eyebrow: "History", title: "Trophy Room"}) + stateBox("No champions yet", "The first banner goes up when a season finishes.");
   const cnt = {}; champs.forEach(c => (cnt[c.pid] ||= []).push(c.season));
   const lead = Object.entries(cnt).sort((a, b) => b[1].length - a[1].length)[0];
   const headline = `${plural(champs.length, "banner")} in the rafters. <b>${esc2(pname(lead[0]))}</b> owns ${lead[1].length} of them${champs.length ? `, and <b>${esc2(pname(champs[champs.length - 1].pid))}</b> is the reigning champion` : ""}.`;
   const rafters = `<section class="rafters" aria-label="Champions by season">${champs.map(c => `<a class="ban" href="${profileHref(c.pid)}" style="--c:${idColor(c.pid)}" ${tipAttr(`${c.season} champion: ${pname(c.pid)}, ${c.team || teamOf(c.pid, c.season)}${c.runner_up ? ". Runner-up: " + pname(c.runner_up) : ""}`)}>
-      <span class="ban-y">${c.season}</span>${avatar(c.pid, 40, {champ: false})}<span class="ban-n">${esc2(pname(c.pid))}</span><span class="ban-t">${esc2(c.team || teamOf(c.pid, c.season) || "")}</span></a>`).join("")}</section>
-    <div class="sacko-wrap"><div class="sk-l">${icon("toilet")}${esc2(lore.sacko_name || "The Sacko")}: last place each season</div>
-    <div class="sacko-row" aria-label="${esc2(lore.sacko_name || "Sacko")} by season">${champs.map(c => c.sacko ? `<a class="sk" href="${profileHref(c.sacko)}" ${tipAttr(`${c.season} last place: ${pname(c.sacko)}`)}><span>${c.season}</span>${avatar(c.sacko, 20)}<b>${esc2(pname(c.sacko))}</b></a>` : `<span class="sk empty"><span>${c.season}</span>—</span>`).join("")}</div></div>`;
+      <span class="ban-y">${c.season}</span>${avatar(c.pid, 40, {champ: false, belt: false})}<span class="ban-n">${esc2(pname(c.pid))}</span><span class="ban-t">${esc2(c.team || teamOf(c.pid, c.season) || "")}</span></a>`).join("")}</section>
+    ${plateRoom(T)}`;
   const byMgr = Object.entries(cnt).sort((a, b) => b[1].length - a[1].length || a[1][0] - b[1][0]);
   const titles = panel("Titles by manager", `<div class="lrows">${byMgr.map(([pid, ss]) => `<div class="lrow tbm"><a class="rowl" href="${profileHref(pid)}">${avatar(pid, 32)}<span><b>${esc2(pname(pid))}</b><span class="small">${ss.join(", ")}</span></span></a><span class="end trophies" aria-label="${plural(ss.length, "title")}">${icon("trophy")}<b class="tnum">${ss.length}</b></span></div>`).join("")}</div>`);
   const plaques = (list, shame) => (list || []).map(h => `<article class="plaque${shame ? " shame" : ""}"><div class="pl-h">${icon(shame ? "broken" : "star")}<span>${esc2(h.title)}</span></div>
@@ -180,6 +188,40 @@ async function pgTrophies() {
       ppl.map(p => `<tr><th>${mname(p.id, 24)}</th>${yrs.map(y => { const s = app[p.id] && app[p.id].has(y), ch = champOf[y] === p.id, inn = inSeason(p.id, y);
         return `<td class="ag ${ch ? "t" : s ? "p" : inn ? "m" : "x"}" ${tipAttr(`${p.name}, ${y}: ${ch ? "champion" : s ? "made the playoffs" : inn ? "missed the playoffs" : "not in the league"}`)}>${ch ? icon("trophy") : s ? "●" : inn ? "○" : ""}</td>`; }).join("")}<td class="num"><b>${app[p.id]?.size || 0}</b></td></tr>`).join("")}</tbody></table></div></section>`;
   return pageHead({eyebrow: `History · ${yrs[0]}–${yrs[yrs.length - 1]}`, title: lore.trophy_name ? `Trophy Room: ${lore.trophy_name}` : "Trophy Room", headline}) + rafters + `<div class="two tr-two">${titles}${grid}</div>` + halls;
+}
+
+// The Plate: the room's centerpiece. A framed plate with the holder's name, the handoffs newest first, then the records.
+function plateRoom(T) {
+  const P = T && T.plate && T.plate.history ? {text: PLATE_TEXT, ...T.plate} : plateFromHistory();
+  const name = P.name || plateName(), hist = P.history || [];
+  if (!P.holder && !hist.length) return "";
+  const cur = hist.find(h => h.pid === P.holder && +h.season === +P.holder_season) || hist[0] || {};
+  const yrs = seasonNums(), latest = yrs[yrs.length - 1];
+  const status = P.decided === false || +P.holder_season < latest
+    ? `On ${esc2(pname(P.holder))}'s car until the ${latest} regular season ends.`
+    : `${esc2(pname(P.holder))} lost the ${esc2(P.holder_season)} regular season and has it now.`;
+  const close = h => !h.behind ? "" : h.behind.games > 0 ? `${fmt(h.behind.games, h.behind.games % 1 ? 1 : 0)} game${h.behind.games === 1 ? "" : "s"} behind ${esc2(pname(h.behind.pid))}`
+    : `Tied ${esc2(pname(h.behind.pid))}'s record, ${f1(Math.abs(h.behind.points))} points short`;
+  const lineage = hist.map(h => `<li class="ln-row">
+      <span class="ln-y">${esc2(h.season)}</span>
+      <span class="ln-hand">${h.from ? `<a class="ln-from" href="${profileHref(h.from)}" ${tipAttr(`${pname(h.from)} had it before`)}>${avatar(h.from, 24, {plate: false})}<span>${esc2(pname(h.from))}</span></a><span class="ln-arrow" aria-label="handed to">${icon("next")}</span>` : `<span class="ln-first">First Plate</span><span class="ln-arrow" aria-hidden="true">${icon("next")}</span>`}
+        <a class="ln-to" href="${profileHref(h.pid)}">${avatar(h.pid, 32, {plate: false})}<span><b>${esc2(pname(h.pid))}</b><small>${esc2(h.team || teamOf(h.pid, h.season))}</small></span></a></span>
+      <span class="ln-rec"><b class="tnum">${recTxt(h.record)}</b><small>${h.pf != null ? f1(h.pf) + " PF" : ""}</small></span>
+      <span class="ln-close">${close(h)}${h.clinched_week ? `<small>Locked in week ${esc2(h.clinched_week)}</small>` : `<small>Decided in the final week</small>`}</span></li>`).join("");
+  const counts = (P.counts || []).slice().sort((a, b) => b.plates - a.plates);
+  const top = counts.length ? counts[0].plates : 0;
+  const most = counts.length ? `<div class="lrows">${counts.slice(0, 5).map(c => `<div class="lrow"><a class="rowl" href="${profileHref(c.pid)}">${avatar(c.pid, 28, {plate: false})}<span><b>${esc2(pname(c.pid))}</b><span class="small">${(c.seasons || []).join(", ")}</span></span></a><span class="end pl-count${c.plates === top ? " top" : ""}">${icon("plate")}<b class="tnum">${c.plates}</b></span></div>`).join("")}</div>` : `<p class="note">Nobody yet.</p>`;
+  const reps = (P.repeats || []).length ? `<div class="lrows">${P.repeats.map(r => `<div class="lrow"><a class="rowl" href="${profileHref(r.pid)}">${avatar(r.pid, 28, {plate: false})}<b>${esc2(pname(r.pid))}</b></a><span class="end tnum">${r.seasons[0]}–${r.seasons[r.seasons.length - 1]}</span></div>`).join("")}</div>` : `<p class="note">Nobody has kept it two years running.</p>`;
+  const cc = (P.close_calls || []).length ? `<div class="lrows">${P.close_calls.slice(0, 5).map(c => `<div class="lrow"><a class="rowl" href="${profileHref(c.pid)}">${avatar(c.pid, 28, {plate: false})}<span><b>${esc2(pname(c.pid))}</b><span class="small">${esc2(c.season)}: one spot above it, ${c.games > 0 ? `${fmt(c.games, c.games % 1 ? 1 : 0)} game${c.games === 1 ? "" : "s"} clear` : `${f1(Math.abs(c.points))} points clear`}</span></span></a></div>`).join("")}</div>` : `<p class="note">No near misses yet.</p>`;
+  const never = (P.never || []).length ? `<div class="never">${P.never.map(pid => `<a class="mchip inline" href="${profileHref(pid)}">${avatar(pid, 28, {plate: false})}<span class="mchip-1">${esc2(pname(pid))}</span></a>`).join("")}</div>` : `<p class="note">Everyone has had it at least once.</p>`;
+  return `<section class="plate-room" aria-labelledby="plateH">
+    <div class="plate-hero"><div class="ph-visual">${plateSvg(P.holder, P.holder_season, {w: 440})}</div>
+      <div class="ph-copy"><h2 id="plateH">${esc2(name)}</h2><p class="ph-status">${status}</p>
+        ${cur.from ? `<div class="ph-hand">${avatar(cur.from, 40, {plate: false})}<span class="ln-arrow">${icon("next")}</span>${avatar(P.holder, 56, {plate: false})}<span><b>${esc2(pname(cur.from))}</b> handed it to <b>${esc2(pname(P.holder))}</b>${cur.record ? `, who went ${recTxt(cur.record)}` : ""}.</span></div>` : ""}
+        <p class="ph-text">${esc2(P.text || PLATE_TEXT)}</p>
+        <p class="ph-meta">${plural(hist.length, "plate")} handed out${P.since ? ` since ${esc2(P.since)}` : ""}.</p></div></div>
+    <div class="ln-wrap"><h3 class="ln-h">Who's had it</h3><ol class="lineage">${lineage}</ol></div>
+    <div class="plate-stats">${panel("Most Plates", most)}${panel("Back-to-back", reps)}${panel("Close calls", cc)}${panel("Never had it", never)}</div></section>`;
 }
 
 // ============================================================ Record Book

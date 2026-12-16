@@ -29,7 +29,7 @@ async function pgStandings(ctx) {
     ${tile({label: "Unluckiest", value: signed(unl.luck), sub: `${mname(unl.pid, 20)}<span>wins vs expected</span>`})}</div>`;
   return {html: pageHead({eyebrow: `Season · ${season}`, title: "Standings", headline}) + tabs + hero + tiles +
       `<div class="tbl-tools"><span class="small">${I.finished ? "Final regular-season standings" : `Through week ${I.weeks_played}`} · click a row to open the manager</span><span class="grow"></span><button class="btn ghost sm" type="button" id="stCsv">${icon("download")}Download CSV</button></div>` +
-      standingsTable(t, {spots, byes: I.byes, season}) + howBox([["Expected wins (xW)", (I.how || {}).xw], ["Luck", (I.how || {}).luck], ["Playoff odds", (I.how || {}).odds]]),
+      standingsTable(t, {spots, byes: I.byes, season, finished: (I.plate && I.plate.decided && +I.plate.holder_season === +season) || I.finished || undefined}) + howBox([["Expected wins (xW)", (I.how || {}).xw], ["Luck", (I.how || {}).luck], ["Playoff odds", (I.how || {}).odds]]),
     after: el => bindStandings(el, t)};
 }
 const apPct = r => r ? (r.w + r.t / 2) / Math.max(1, r.w + r.l + r.t) : null;
@@ -38,6 +38,7 @@ function showYahooReport(key) {
 }
 function standingsTable(rows, o) {
   const {spots, byes = 0, season, lite} = o, n = rows.length, sorted = STAND_SORT.k === "rank";
+  const regDone = o.finished ?? regularSeasonFinal(season), loser = plateLosers()[season];
   const val = {rank: t => t.rank, team: t => pname(t.pid), wl: t => apPct(t.record), pf: t => t.pf, pa: t => t.pa, xw: t => t.xw, luck: t => t.luck,
                streak: t => (t.streak || "")[0] === "W" ? +t.streak.slice(1) : -(+String(t.streak || "").slice(1) || 0), po: t => (t.odds || {}).playoff};
   const rs = [...rows].sort((a, b) => { const x = val[STAND_SORT.k](a), y = val[STAND_SORT.k](b); return (typeof x === "string" ? x.localeCompare(y) : (x ?? -1e9) - (y ?? -1e9)) * STAND_SORT.d; });
@@ -45,21 +46,24 @@ function standingsTable(rows, o) {
                 ["streak", "Streak", ""], ["l5", "Last 5", ""], ["trend", "PF trend", ""], ...(lite ? [] : [["po", "Playoffs", ""]])];
   const th = cols.map(([k, l, c]) => val[k] ? `<th class="${c}${STAND_SORT.k === k ? " sorted" : ""}" data-sk="${k}" aria-sort="${STAND_SORT.k === k ? (STAND_SORT.d > 0 ? "ascending" : "descending") : "none"}" tabindex="0">${l}${STAND_SORT.k === k ? (STAND_SORT.d > 0 ? " ▲" : " ▼") : ""}</th>` : `<th class="${c}" style="cursor:default">${l}</th>`).join("");
   const body = rs.map(t => {
-    const od = t.odds || {}, zone = sorted && t.rank <= byes ? "z-bye" : sorted && t.rank === n ? "z-sacko" : "", line = sorted && t.rank === spots && spots < n ? " pl-after" : "";
+    const od = t.odds || {}, zone = sorted && t.rank <= byes ? "z-bye" : sorted && t.rank === n ? "z-plate" : "";
+    const line = sorted && t.rank === spots && spots < n ? " pl-after" : sorted && !regDone && t.rank === n - 1 ? " pl-after plate-after" : "";
     const chips = od.clinched ? `<span class="status-chip clinched">Clinched</span>` : od.eliminated ? `<span class="status-chip elim">Elim</span>` : "";
     const bye = od.bye >= 0.999 ? `<span class="status-chip bye">Bye</span>` : "";
+    const plateChip = regDone && loser === t.pid ? plateMark(plateName()) : !regDone && od.plate_clinched ? `<span class="status-chip elim" ${tipAttr(`Clinched ${plateName()}`)}>${icon("plate", "inl")} Clinched</span>` : "";
     return `<tr class="${zone}${line}" data-pid="${esc2(t.pid)}">
       <td class="num rkcell">${sorted && t.rank === 1 ? `<span class="rank-one" aria-label="1st">1</span>` : `<span class="rankno">${t.rank}</span>`}</td>
-      <td class="teamcell">${mchip(t.pid, {season, team: t.team, size: 28})}<span class="chips">${chips}${bye}</span></td>
+      <td class="teamcell">${mchip(t.pid, {season, team: t.team, size: 28})}<span class="chips">${chips}${bye}${plateChip}</span></td>
       <td class="num">${recTxt(t.record)}</td><td class="num">${f1(t.pf)}</td><td class="num">${f1(t.pa)}</td>
       ${lite ? "" : `<td class="num">${f1(t.xw)}</td><td class="num">${delta(t.luck, {fmt: v => f1(v), zero: "0.0", eps: .05})}</td>`}
       <td>${streakPill(t.streak)}</td><td>${last5(t.last5)}</td><td>${spark((t.pf_by_week || []).slice(-12), {label: "Points by week", tip: `${pname(t.pid)} by week: ${(t.pf_by_week || []).filter(x => x != null).map(x => f1(x)).join(", ")}`})}</td>
       ${lite ? "" : `<td>${meter(od.playoff, {label: "Playoff odds"})}</td>`}</tr>` +
-      (line ? `<tr class="pl-row" aria-hidden="true"><td colspan="${cols.length}"><span>Playoff line</span></td></tr>` : "") +
+      (line ? `<tr class="pl-row" aria-hidden="true"><td colspan="${cols.length}"><span>${line.includes("plate-after") ? `${esc2(plateName())} line` : "Playoff line"}</span></td></tr>` : "") +
       (sorted && t.rank === n - 1 ? "" : "");
   }).join("");
-  const sackoNote = sorted ? `<div class="zone-key">${byes ? `<span class="zk bye">Bye zone (top ${byes})</span>` : ""}<span class="zk line">Playoff line (top ${spots})</span><span class="zk sacko">Sacko zone (last place)</span></div>` : "";
-  return `<div class="tablewrap st-wrap"><table class="st2"><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table></div>${sackoNote}`;
+  const key = sorted ? `<div class="zone-key">${byes ? `<span class="zk bye">Bye zone (top ${byes})</span>` : ""}<span class="zk line">Playoff line (top ${spots})</span>` +
+    `<span class="zk plate">${regDone ? `${esc2(plateName())}: last place in the regular season` : `${esc2(plateName())} line: last place when the regular season ends gets it`}</span></div>` : "";
+  return `<div class="tablewrap st-wrap"><table class="st2"><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table></div>${key}`;
 }
 function bindStandings(el, rows) {
   const tbl = el.querySelector("table.st2"); if (!tbl) return;
@@ -116,7 +120,7 @@ async function pgOdds() {
   const season = STATE.season, r = await settle(getInsights(season));
   const head0 = pageHead({eyebrow: `Season · ${season}`, title: "Playoff Odds"});
   if (!r.ok) return head0 + unavailable(r.e, "Playoff odds");
-  const I = absorbInsights(r.v), spots = I.playoff_spots, od = x => x.odds || {};
+  const I = absorbInsights(r.v), spots = I.playoff_spots, od = x => x.odds || {}, pn = (I.plate && I.plate.name) || plateName();
   const t = [...I.teams].sort((a, b) => (od(b).playoff ?? 0) - (od(a).playoff ?? 0) || a.rank - b.rank);
   const cl = t.filter(x => od(x).clinched), el = t.filter(x => od(x).eliminated), open = t.filter(x => !od(x).clinched && !od(x).eliminated);
   const fav = by(t, x => od(x).title ?? 0), swing = by(t.filter(x => od(x).prev_playoff != null), x => Math.abs(od(x).playoff - od(x).prev_playoff));
@@ -133,9 +137,10 @@ async function pgOdds() {
   const rows = t.map(x => { const o = od(x), ch = o.prev_playoff != null ? Math.round(100 * (o.playoff - o.prev_playoff)) : null;
     return `<tr><td>${mchip(x.pid, {season, team: x.team, size: 28})}</td><td class="num">${recTxt(x.record)}</td><td>${statusChips(o)}</td>
       <td>${meter(o.playoff, {label: "Make the playoffs"})}</td><td class="num">${delta(ch, {fmt: v => v, zero: "0"})}</td>
-      ${I.byes ? `<td>${meter(o.bye, {label: "Earn a bye"})}</td>` : ""}<td>${meter(o.title, {label: "Win the title"})}</td><td>${meter(o.last, {label: "Finish last", tone: "bad"})}</td>
+      ${I.byes ? `<td>${meter(o.bye, {label: "Earn a bye"})}</td>` : ""}<td>${meter(o.title, {label: "Win the title"})}</td>
+      <td class="platecell">${meter(o.last, {label: `${pn} odds`, tone: "bad"})}${o.plate_clinched ? `<span class="status-chip elim" ${tipAttr(`Clinched ${pn}`)}>Clinched</span>` : o.plate_safe ? `<span class="status-chip clinched" ${tipAttr(`Can't finish last: safe from ${pn}`)}>Safe</span>` : ""}</td>
       <td>${o.seed_dist ? seedBars(o.seed_dist, spots, {name: pname(x.pid)}) : ""}</td></tr>`; }).join("");
-  const table = `<div class="tablewrap odds-wrap"><table class="odds"><thead><tr><th>Team</th><th class="num">W-L</th><th></th><th>Playoffs</th><th class="num">Change</th>${I.byes ? "<th>Bye</th>" : ""}<th>Title</th><th>Last place</th><th>Seed chances (1–${spots}, out)</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  const table = `<div class="tablewrap odds-wrap"><table class="odds"><thead><tr><th>Team</th><th class="num">W-L</th><th></th><th>Playoffs</th><th class="num">Change</th>${I.byes ? "<th>Bye</th>" : ""}<th>Title</th><th>${esc2(pn)} odds ${infoBtn(pn, (I.plate && I.plate.text) || PLATE_TEXT)}</th><th>Seed chances (1–${spots}, out)</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   const hist = I.odds_history || [];
   const mult = hist.length > 1 ? `<section class="panel chart-panel"><div class="panel-h"><h2>Playoff odds by week</h2><span class="sub-t">Gold line = clinched</span></div>${oddsMultiples(hist, t.map(x => x.pid))}</section>` : "";
   return {html: pageHead({eyebrow: `Season · ${season} · ${I.finished ? "Final" : "After week " + I.weeks_played}`, title: "Playoff Odds", headline, actions: fmtSeg}) + hero + tiles + table + mult + howBox([["Playoff odds", (I.how || {}).odds]]),

@@ -42,7 +42,7 @@ async function pgHome() {
   const rowD = facts.length ? `<div class="c12"><h2 class="sec-h">Did you know?</h2><div class="facts3">${facts.map(f => `<a class="fact" href="${f.href}"><div class="f-k">${avatar(f.pid, 24)}${esc2(f.k)}</div><p class="f-t">${f.t}</p></a>`).join("")}</div></div>` : "";
 
   // ---- row E: on this day | records watch
-  const rowE = `<div class="c6">${onThisDay(W, season, week)}</div><div class="c6">${recordsWatch(W, season)}</div>`;
+  const rowE = `<div class="c4">${onThisDay(W, season, week)}</div><div class="c4">${recordsWatch(W, season)}</div><div class="c4">${plateCard(W, I, season)}</div>`;
 
   // ---- row F: champion banner, most titles, a game we still talk about
   const rowF = `<div class="c4">${champBanner(champ)}</div><div class="c4">${mostTitles()}</div><div class="c4">${talkAboutGame(T)}</div>`;
@@ -55,10 +55,12 @@ function bindBroadcastButtons(el, season, week) { el.querySelectorAll("[data-bca
 // ---------------------------------------------------------------- row A pieces
 function weeklyTeaser(W, games, season, week) {
   const href = `#/weekly/${season}/${week}`;
+  const all = games.filter(g => g.final !== false).flatMap(g => [{pid: g.a, pts: g.ap}, {pid: g.b, pts: g.bp}]);
+  const plot = all.length ? `<div class="teaser-plot" aria-label="Every score this week">${stripPlot(all, median(all.map(s => s.pts)), {frac: .62, H: 104})}</div>` : "";
   if (W && W.headline) {
     const facts = (W.awards || []).slice(0, 3).map(a => `<li><span class="lf-k">${esc2(a.name)}</span><span class="lf-v">${mname(a.pid, 20, false)} <b>${esc2(a.value)}</b></span><span class="lf-c">${esc2(a.context || "")}</span></li>`).join("");
     return `<a class="panel teaser" href="${href}"><div class="teaser-k">${icon("news")}The Weekly · Week ${week}</div>
-      <h2 class="teaser-h">${esc2(W.headline)}</h2><p class="teaser-l">${esc2(W.lede || "")}</p><ul class="labeled">${facts}</ul>
+      <h2 class="teaser-h">${esc2(W.headline)}</h2><p class="teaser-l">${esc2(W.lede || "")}</p>${plot}<ul class="labeled">${facts}</ul>
       <span class="teaser-go">Read the full recap</span></a>`;
   }
   // no recap yet: the same idea from the scores alone
@@ -68,7 +70,7 @@ function weeklyTeaser(W, games, season, week) {
   const hi = by(sc, s => s.p), lo = by(sc, s => -s.p), close = by(done, g => -Math.abs(g.ap - g.bp)), blow = by(done, g => Math.abs(g.ap - g.bp));
   const w = g => g.ap >= g.bp ? [g.a, g.b] : [g.b, g.a];
   return `<a class="panel teaser" href="${href}"><div class="teaser-k">${icon("news")}The Weekly · Week ${week}</div>
-    <h2 class="teaser-h">${esc2(`${pname(hi.pid)} leads the week with ${f1(hi.p)}`)}</h2>
+    <h2 class="teaser-h">${esc2(`${pname(hi.pid)} leads the week with ${f1(hi.p)}`)}</h2>${plot}
     <ul class="labeled">
       <li><span class="lf-k">Top score</span><span class="lf-v">${mname(hi.pid, 20, false)} <b>${f1(hi.p)}</b></span><span class="lf-c">vs ${esc2(pname(hi.o))} (${f1(hi.op)})</span></li>
       <li><span class="lf-k">Closest game</span><span class="lf-v">${mname(w(close)[0], 20, false)} <b>by ${f1(Math.abs(close.ap - close.bp))}</b></span><span class="lf-c">over ${esc2(pname(w(close)[1]))}</span></li>
@@ -198,6 +200,29 @@ function recordsWatch(W, season) {
   if (!rec || !hi) return panel("Records watch", stateBox("No records yet", "Records appear once games are played."));
   return panel("Records watch", `<div class="lrows">
     <div class="lrow rw">${avatar(hi.pid, 28)}<p>Season high: <b>${esc2(pname(hi.pid))} ${f1(hi.p)}</b> in week ${hi.g.week}. ${hi === rec ? "That's the all-time record." : `The all-time record is ${f1(rec.p)} (${esc2(pname(rec.pid))}, ${rec.g.season}), ${f1(rec.p - hi.p)} away.`}</p></div></div>`, {link: ["#/records", "Record Book"]});
+}
+
+// The Plate: who has it now, and late in the regular season, who's closest to getting it next
+function plateWatchRows(W, I, season) {
+  if (W && W.plate_watch && (W.plate_watch.teams || []).length) return {rows: W.plate_watch.teams, text: W.plate_watch.text};
+  if (W && W.plate_watch === null) return null;   // the engine says there's no watch this week
+  if (+season !== seasonNums().slice(-1)[0] || regularSeasonFinal(season)) return null;
+  const left = regWeeks(season) - (lastFinalWeek(season) || 0);
+  if (left > 3) return null;
+  if (I) {
+    const t = [...I.teams].sort((a, b) => ((b.odds || {}).last ?? 0) - ((a.odds || {}).last ?? 0) || b.rank - a.rank).slice(0, 3), worst = [...I.teams].sort((a, b) => b.rank - a.rank)[0];
+    return {rows: t.map(x => ({pid: x.pid, odds: (x.odds || {}).last, record: x.record, games_back: ((x.record.w - worst.record.w) + (worst.record.l - x.record.l)) / 2}))};
+  }
+  const tb = tableFromGames(season), last = tb[tb.length - 1];
+  return {rows: tb.slice(-3).reverse().map(x => ({pid: x.pid, odds: null, record: x, games_back: ((x.w - last.w) + (last.l - x.l)) / 2}))};
+}
+function plateCard(W, I, season) {
+  const P = plateInfo(), watch = plateWatchRows(W, I, season);
+  if (!P.holder && !watch) return panel(plateName(), stateBox("Nobody has it yet", "Last place at the end of the regular season gets it."));
+  const gb = g => g > 0 ? `${fmt(g, g % 1 ? 1 : 0)} GB` : "last";
+  const rows = watch ? `<div class="lgroup">${esc2(plateName())} watch: ${plural(regWeeks(season) - (lastFinalWeek(season) || 0), "week")} left</div>${watch.rows.map(r => `<div class="lrow">${mchip(r.pid, {season, size: 28, primary: "name"})}<span class="end"><span class="small tnum">${recTxt(r.record)} · ${gb(r.games_back)}</span>${r.odds != null ? meter(r.odds, {label: `${plateName()} odds`, tone: "bad"}) : ""}</span></div>`).join("")}${watch.text ? `<p class="note">${esc2(watch.text)}</p>` : ""}` : "";
+  return panel(plateName(), `${P.holder ? `<a class="plate-mini" href="#/trophies" aria-label="${esc2(plateName())} in the Trophy Room">${plateSvg(P.holder, P.holder_season, {w: 300})}</a>
+      <p class="plate-cap">${mname(P.holder, 24)}<span>${P.decided ? `lost the ${esc2(P.holder_season)} regular season` : `has it until this regular season ends`}</span></p>` : ""}${rows}`, {link: ["#/trophies", "Trophy Room"]});
 }
 
 // ---------------------------------------------------------------- row F

@@ -118,3 +118,15 @@ body.bcast .shell, body.bcast #presentExit { visibility:hidden; }
 .bc-ctl .icon-btn { color:var(--text-1); }
 .bc-count { font:600 14px var(--body); color:var(--text-2); padding:0 8px; font-variant-numeric:tabular-nums; min-width:56px; text-align:center; }
 @media (prefers-reduced-motion: reduce) { .slide { transition:none; } }
+
+/* the Plate */
+.bs-odds.plate .bo { grid-template-columns:56px 260px 130px minmax(0, 1fr) 150px 110px; }
+.bs-odds.plate .bo-bar i { background:var(--loss); }
+.bs-cer { display:grid; grid-template-columns:780px minmax(0, 1fr); gap:56px; align-items:center; }
+.bs-cer-plate .plate-svg { transform:rotate(-2.5deg); filter:drop-shadow(0 30px 40px rgba(0,0,0,.55)); }
+.bs-cer-copy h2 { margin:18px 0 0; font:700 72px/1 var(--disp); font-stretch:condensed; }
+.bs-cer-copy .bs-eye { color:#E9E4D6; } .bs-cer-copy .bs-eye::before { background:#E9E4D6; }
+.bs-cer-hand { display:flex; align-items:center; gap:22px; }
+.bs-cer-hand .av { border-width:4px; }
+.bs-arrow { display:inline-flex; color:var(--text-2); } .bs-arrow svg { width:48px; height:48px; }
+.bs-cer-copy .bs-text { font-size:32px; margin-top:24px; }

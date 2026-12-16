@@ -130,6 +130,16 @@ function buildSlides(season, week, W, I, games) {
     S.push(`<div class="bs-h"><h2>Playoff odds</h2><span class="bs-note">${STATE.oddsFmt === "american" ? "American odds" : "Chance to make the playoffs"}</span></div><div class="bs-odds">${t.map(x => `<div class="bo">${avatar(x.pid, 56)}<b>${esc2(pname(x.pid))}</b><span class="bo-r">${recTxt(x.record)}</span>
       <span class="bo-bar"><i style="width:${Math.round(100 * x.odds.playoff)}%"></i></span><span class="bo-v">${oddsTxt(x.odds.playoff)}</span>${x.odds.clinched ? `<span class="status-chip clinched">Clinched</span>` : x.odds.eliminated ? `<span class="status-chip elim">Out</span>` : "<span></span>"}</div>`).join("")}</div>`);
   }
+  // the Plate: watch late in the regular season, the ceremony when it's decided
+  const pn = plateName(), pwt = W && W.plate_watch && (W.plate_watch.teams || []);
+  if (pwt && pwt.length) S.push(`<div class="bs-h"><h2>${esc2(pn)} watch</h2><span class="bs-note">Last place when the regular season ends puts it on their car</span></div>
+    <div class="bs-odds plate">${pwt.map(t => `<div class="bo">${avatar(t.pid, 56)}<b>${esc2(pname(t.pid))}</b><span class="bo-r">${recTxt(t.record)}</span>
+      <span class="bo-bar"><i style="width:${Math.round(100 * (t.odds || 0))}%"></i></span><span class="bo-v">${oddsTxt(t.odds)}</span><span class="bo-r">${t.games_back > 0 ? fmt(t.games_back, t.games_back % 1 ? 1 : 0) + " GB" : "Last"}</span></div>`).join("")}</div>
+    ${W.plate_watch.text ? `<p class="bs-sub">${esc2(firstWords(W.plate_watch.text, 30))}</p>` : ""}`);
+  const pc = W && W.plate_ceremony;
+  if (pc && pc.pid) S.push(`<div class="bs-cer"><div class="bs-cer-plate">${plateSvg(pc.pid, season, {w: 760})}</div><div class="bs-cer-copy"><div class="bs-eye">${esc2(pn)} ceremony</div>
+    <div class="bs-cer-hand">${pc.from ? `${avatar(pc.from, 96, {plate: false})}<span class="bs-arrow">${icon("next")}</span>` : ""}${avatar(pc.pid, 128, {plate: false})}</div>
+    <h2>${esc2(pname(pc.pid))} gets ${esc2(pn)}</h2><p class="bs-text">${esc2(firstWords(pc.text, 40))}</p></div></div>`);
   // 8. records watch
   const rw = (W && W.records_watch) || [];
   if (rw.length) S.push(`<div class="bs-h"><h2>Records watch</h2></div><div class="bs-list">${rw.slice(0, 4).map(r => `<div class="bl">${r.pid ? avatar(r.pid, 64) : ""}<p>${esc2(r.text)}</p></div>`).join("")}</div>`);

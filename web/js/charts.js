@@ -182,7 +182,7 @@ function stripPlot(scores, median, o = {}) {
   let s = "";
   for (let t = Math.ceil(lo / 20) * 20; t <= hi; t += 20) s += `<line x1="${x(t)}" x2="${x(t)}" y1="18" y2="${H - 26}" stroke="${C.grid}"/><text x="${x(t)}" y="${H - 8}" text-anchor="middle">${t}</text>`;
   if (median != null) s += `<line x1="${x(median)}" x2="${x(median)}" y1="10" y2="${H - 26}" stroke="${C.ink2}" stroke-width="1.5" stroke-dasharray="6 4"/>
-      <text x="${x(median) + 6}" y="14" style="fill:var(--text-1);font-weight:600">Median ${f1(median)}</text>`;
+      <text class="halo" x="${x(median) + 6}" y="14" style="fill:var(--text-1);font-weight:600">Median ${f1(median)}</text>`;
   // simple beeswarm: push overlapping dots up/down
   const placed = [], sorted = [...scores].sort((a, b) => a.pts - b.pts);
   const top = sorted[sorted.length - 1], bot = sorted[0];
@@ -193,7 +193,7 @@ function stripPlot(scores, median, o = {}) {
     const col = median == null ? C.s1 : sc.pts > median ? C.s1 : sc.pts < median ? C.neg : C.gray;
     s += `<g ${tipAttr(`${pname(sc.pid)}: ${f1(sc.pts)}${median != null ? (sc.pts > median ? " (above the median)" : sc.pts < median ? " (below the median)" : "") : ""}`)}>
       <circle cx="${cx}" cy="${cy}" r="12" fill="transparent"/><circle cx="${cx}" cy="${cy}" r="6.5" fill="${col}" stroke="${C.surface}" stroke-width="2"/></g>`;
-    if (sc === top || sc === bot) s += `<text class="lbl" x="${cx}" y="${cy + (sc === top ? -14 : 22)}" text-anchor="${sc === top ? "end" : "start"}" style="font-weight:600">${esc2(pname(sc.pid))} ${f1(sc.pts)}</text>`;
+    if (sc === top || sc === bot) s += `<text class="lbl halo" x="${cx}" y="${cy + (sc === top ? -14 : 22)}" text-anchor="${sc === top ? "end" : "start"}" style="font-weight:600">${esc2(pname(sc.pid))} ${f1(sc.pts)}</text>`;
   });
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" style="max-width:${W}px" role="img" aria-label="Every score this week">${s}</svg>`;
 }
@@ -210,8 +210,8 @@ function careerFinish(fins, o = {}) {
     s += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="${C.ink2}" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${W - R}" y="${yy - 6}" text-anchor="end" style="fill:var(--text-2)">Playoff line</text>`; }
   s += `<path d="${pts.map((f, i) => (i ? "L" : "M") + x(i) + "," + y(f.rank)).join("")}" fill="none" stroke="#6F84AB" stroke-width="2" stroke-linejoin="round"/>`;
   pts.forEach((f, i) => {
-    const col = f.champion || f.rank === 1 ? C.gold : f.last ? C.neg : C.ink2;
-    s += `<g ${tipAttr(`${f.season}: finished ${ordinal(f.rank)}${f.teams ? " of " + f.teams : ""}${f.champion || f.rank === 1 ? ", champion" : f.last ? ", last place" : ""}`)}>
+    const col = f.last ? C.neg : f.champion || f.rank === 1 ? C.gold : C.ink2;
+    s += `<g ${tipAttr(`${f.season}: finished ${ordinal(f.rank)}${f.teams ? " of " + f.teams : ""}${f.champion || f.rank === 1 ? ", champion" : ""}${f.last ? `, got ${plateName()}` : ""}`)}>
       <circle cx="${x(i)}" cy="${y(f.rank)}" r="14" fill="transparent"/><circle cx="${x(i)}" cy="${y(f.rank)}" r="${f.rank === 1 || f.last ? 7 : 5}" fill="${col}" stroke="${C.surface}" stroke-width="2"/></g>
       <text x="${x(i)}" y="${H - 8}" text-anchor="middle">${String(xs[i]).slice(-2) === String(xs[i]) ? xs[i] : "'" + String(xs[i]).slice(2)}</text>`;
   });
@@ -249,7 +249,7 @@ function eloLines(series, o = {}) {
   const seasons = [...new Set(keys.map(k => Math.floor(k / 100)))];
   seasons.forEach(se => { const i = keys.findIndex(k => Math.floor(k / 100) === se);
     s += `<line x1="${x(i)}" x2="${x(i)}" y1="${T}" y2="${H - B}" stroke="${C.grid}"/><text x="${x(i) + 3}" y="${H - 10}">${seasons.length > 8 ? "'" + String(se).slice(2) : se}</text>`; });
-  s += `<line x1="${L}" x2="${W - R}" y1="${y(1500)}" y2="${y(1500)}" stroke="${C.ink2}" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${L + 6}" y="${y(1500) - 6}" style="fill:var(--text-2)">1500 = starting rating</text>`;
+  s += `<line x1="${L}" x2="${W - R}" y1="${y(1500)}" y2="${y(1500)}" stroke="${C.ink2}" stroke-width="1.5" stroke-dasharray="6 4"/><text class="halo" x="${L + 8}" y="${y(1500) - 7}" style="fill:var(--text-2)">1500 = starting rating</text>`;
   const order = [...pids].sort((a, b) => (a === o.sel) - (b === o.sel));
   for (const pid of order) {
     const pts = series[pid].map(e => [x(idx.get(e.season * 100 + e.week)), y(e.elo), e]);
