@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Legacy Football</title>
+<!-- yff_app.py serves this page and fills in the per-run token below. Don't open it straight from disk. -->
+<meta name="yff-token" content="__TOKEN__">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="shell">
+<nav class="side" aria-label="Sections">
+  <div class="brand"><span class="mark"></span>Legacy Football</div>
+  <div class="navgrp">This season</div>
+  <button class="nav" data-go="r:standings">Standings</button>
+  <button class="nav" data-go="r:scoreboard">Scoreboard</button>
+  <button class="nav" data-go="r:weekly-points">Weekly scoring</button>
+  <button class="nav" data-go="r:versus">Team vs Team</button>
+  <button class="nav" data-go="r:roster">Rosters</button>
+  <button class="nav" data-go="r:matchups">Team schedule</button>
+  <button class="nav" data-go="r:players">Players</button>
+  <button class="nav" data-go="r:transactions">Transactions</button>
+  <button class="nav" data-go="r:draft">Draft</button>
+  <div class="navgrp">League history</div>
+  <button class="nav" data-go="h:h2h">Head-to-head</button>
+  <button class="nav" data-go="h:standings">All-time standings</button>
+  <button class="nav" data-go="h:grid">Rivalry grid</button>
+  <button class="nav" data-go="h:records">Records</button>
+  <button class="nav" data-go="h:median">Median scoring</button>
+  <button class="nav" data-go="h:swap">Schedule swap</button>
+  <div class="navgrp">League</div>
+  <button class="nav" data-go="r:teams">Teams and managers</button>
+  <button class="nav" data-go="r:settings">Scoring settings</button>
+  <div class="sidefoot">
+    <label>League <select id="league"><option value="">Sign in first</option></select></label>
+    <label>Season <select id="season"></select></label>
+    <div class="small" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span id="authPill" class="pill">Not signed in</span><span id="appVer"></span></div>
+  </div>
+</nav>
+<div class="content">
+  <div class="topbar">
+    <div style="flex:1 1 260px;min-width:0">
+      <div class="small" id="lgName"></div>
+      <h1 id="pageTitle">Standings</h1>
+    </div>
+    <span id="demoPill" class="pill hidden" style="background:rgba(255,166,0,.18);color:#ffb340">Demo league, fake data</span>
+    <button class="ghost" id="goBtn" title="Load this report again">Refresh</button>
+    <button class="ghost" id="streamBtn" title="Hide the menu and enlarge everything for screen-sharing">Stream mode</button>
+    <button class="ghost" id="demoBtn" title="Try the app with a made-up league">Demo mode: OFF</button>
+    <button class="ghost" id="signinBtn">Sign in to Yahoo</button>
+  </div>
+<section id="tab-reports">
+  <div class="bar" id="repBar">
+    <label class="hidden">Report <select id="report"></select></label>
+    <label data-f="team">Team <select id="team"></select></label>
+    <label data-f="team2">vs Team <select id="team2"></select></label>
+    <label data-f="vsyear">Year <select id="vsyear"></select></label>
+    <label data-f="week">Week <select id="week"></select></label>
+    <label data-f="position">Position <select id="position">
+      <option value="">All</option><option>QB</option><option>RB</option><option>WR</option><option>TE</option>
+      <option value="W/R/T">FLEX (W/R/T)</option><option>K</option><option>DEF</option></select></label>
+    <label data-f="status">Status <select id="status">
+      <option value="">All players</option><option value="A">All available</option>
+      <option value="FA">Free agents</option><option value="W">On waivers</option><option value="T">Taken</option></select></label>
+    <label data-f="sort">Sort by <select id="sort">
+      <option value="PTS">Fantasy points</option><option value="OR">Overall rank</option>
+      <option value="AR">Actual rank</option><option value="">Yahoo default</option></select></label>
+    <label data-f="txtype">Type <select id="txtype">
+      <option value="">All</option><option value="add">Adds</option><option value="drop">Drops</option>
+      <option value="trade">Trades</option></select></label>
+    <label data-f="count">How many <select id="count">
+      <option>25</option><option selected>50</option><option>100</option><option>200</option></select></label>
+    <label data-f="search">Name search <input id="search" placeholder="optional"></label>
+  </div>
+  <div id="err" class="err hidden"></div>
+  <div id="summary" class="summary hidden"></div>
+  <div class="tools">
+    <span class="count" id="countLbl"></span>
+    <input id="filter" placeholder="Filter rows…" style="min-width:200px">
+    <button class="ghost" id="csvBtn" disabled>Download CSV</button>
+  </div>
+  <div class="tablewrap"><div class="msg" id="msg">Sign in, pick your league and a report, then hit <b>Get stats</b>.</div>
+    <table id="tbl" class="hidden"><thead></thead><tbody></tbody></table></div>
+</section>
+
+<section id="tab-history" class="hidden">
+  <div class="bar" id="histBar">
+    <button id="histLoad">Load league history</button>
+    <button class="ghost" id="histRefresh" title="Re-download every season from Yahoo">Re-download all seasons</button>
+    <span class="small" id="histInfo">Pulls every season of your league (follows it back year to year) and matches people by Yahoo account, so team names don't matter. First load can take a minute; after that it's fast.</span>
+  </div>
+  <div id="histErr" class="err hidden"></div>
+  <div id="histBody" class="hidden">
+    <div class="sub" id="histSub">
+      <button data-v="h2h" class="on">Head-to-Head</button>
+      <button data-v="standings">All-Time Standings</button>
+      <button data-v="grid">Rivalry Grid</button>
+      <button data-v="records">League Records</button>
+      <button data-v="median">Median Scoring</button>
+      <span style="flex:1"></span>
+      <label id="hFiltWrap" style="flex-direction:row;align-items:center;gap:8px">Games
+        <select id="hFilter"><option value="all">All games</option><option value="regular">Regular season only</option><option value="playoffs">Playoffs only</option></select></label>
+      <label id="hRangeWrap" style="flex-direction:row;align-items:center;gap:8px">Seasons
+        <select id="hFrom"></select> to <select id="hTo"></select></label>
+    </div>
+
+    <div data-view="h2h">
+      <div class="bar" style="margin-top:10px">
+        <label style="min-width:240px">Manager <select id="hA"></select></label>
+        <span class="vs">vs</span>
+        <label style="min-width:240px">Manager <select id="hB"></select></label>
+        <button class="ghost" id="hSwap" title="Swap sides">⇄ Swap</button>
+        <span style="flex:1"></span>
+        <button class="ghost" id="hCopy">Copy summary for the group chat</button>
+      </div>
+      <div class="cards" id="hCards"></div>
+      <div id="hViz"></div>
+      <h3>Every game</h3>
+      <div class="tablewrap"><table id="hLog"><thead></thead><tbody></tbody></table></div>
+    </div>
+    <div data-view="standings" class="hidden">
+      <h3>All-time standings, click a column to sort</h3>
+      <div class="tablewrap"><table id="hStand"><thead></thead><tbody></tbody></table></div>
+    </div>
+    <div data-view="grid" class="hidden">
+      <h3>Row manager's record vs column manager</h3>
+      <div class="tablewrap"><table id="hGrid"><thead></thead><tbody></tbody></table></div>
+    </div>
+    <div data-view="swap" class="hidden">
+      <div class="bar" style="margin-top:10px">
+        <label>Season <select id="sSeason"></select></label>
+        <span class="small" style="align-self:center;max-width:72ch">Each row keeps that team's own weekly scores and plays the schedule of the team in each column. When the schedule would make a team play itself, it plays the schedule's owner instead. Regular season only.</span>
+      </div>
+      <div id="sBody"></div>
+    </div>
+    <div data-view="median" class="hidden">
+      <div class="bar" style="margin-top:10px">
+        <label>Season <select id="mSeason"></select></label>
+        <span class="small" style="align-self:center;max-width:70ch">Every week, each team also plays the league median: score above it for an extra win, below it for an extra loss. Seeds go by record, then points scored.</span>
+      </div>
+      <div id="mBody"></div>
+    </div>
+    <div data-view="records" class="hidden">
+      <div class="cards" id="hRecords"></div>
+    </div>
+  </div>
+</section>
+</div>
+</div>
+<div id="tip"></div>
+<button id="streamExit" class="hidden">Exit stream mode (Esc)</button>
+
+<dialog id="authDlg">
+  <h2>Connect your Yahoo account</h2>
+  <div class="small">One-time setup. Your keys stay on this computer.</div>
+  <div class="step"><b>1. Get Yahoo approval and make an app</b>
+    Yahoo has to approve Fantasy API access first. Apply at
+    <a href="https://sports.yahoo.com/developer/access/" target="_blank">sports.yahoo.com/developer/access</a> and sign the agreement they email you.
+    <div class="small" style="margin-top:6px">Then create an app at <a href="https://developer.yahoo.com/apps/create/" target="_blank">developer.yahoo.com/apps/create</a>:
+    Confidential Client, Redirect URI <b>https://localhost:8080</b>, Fantasy Sports (Read). Send its Client ID on
+    Yahoo's <a href="https://sports.yahoo.com/developer/application-confirmation/" target="_blank">confirmation form</a>.</div>
+  </div>
+  <div class="step"><b>2. Paste the keys Yahoo shows you</b>
+    <label>Client ID <input id="cid" autocomplete="off"></label>
+    <label>Client Secret <input id="csec" type="password" autocomplete="off"></label>
+    <label>Redirect URI <input id="ruri" value="https://localhost:8080"></label>
+    <div class="small">Must match the Redirect URI on your Yahoo app exactly.</div>
+    <div class="row" style="justify-content:flex-start"><button id="openYahoo">Open Yahoo sign-in</button></div>
+  </div>
+  <div class="step"><b>3. Agree, then paste the address</b>
+    <div class="small">Yahoo sends you to a page that won't load. That's expected: copy the whole address from the address bar.</div>
+    <label>Address (or code) from Yahoo <input id="code" autocomplete="off"></label>
+  </div>
+  <div id="authErr" class="err hidden"></div>
+  <div class="row"><button class="ghost" id="tryDemo" style="margin-right:auto">Just try the demo instead</button><button class="ghost" id="cancelAuth">Cancel</button><button id="finishAuth">Finish</button></div>
+</dialog>
+
+<!-- Plain scripts sharing one global scope. Order matters: helpers first, init() runs at the end of nav.js. -->
+<script src="js/core.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/reports.js"></script>
+<script src="js/versus.js"></script>
+<script src="js/history.js"></script>
+<script src="js/median.js"></script>
+<script src="js/swap.js"></script>
+<script src="js/nav.js"></script>
+</body></html>

@@ -20,19 +20,32 @@ The current version shows next to "Legacy Football" at the top of the app. See [
 ## Running it (Windows)
 
 1. Install Python from https://www.python.org/downloads/ (tick **Add python.exe to PATH**). No other installs are needed; it uses only the standard library.
-2. Double-click **Start Yahoo Stats.bat**. The app opens in your browser at `http://127.0.0.1:8771/`. Keep the black window open while you use it.
+2. Double-click **Start Yahoo Stats.bat**. The app opens in your browser at `http://127.0.0.1:8771/` (or the next free port if something else is using 8771). Keep the black window open while you use it.
 3. Sign in once with your Yahoo developer app's Client ID and Secret. Yahoo must approve the app for Fantasy Sports API access before real league data loads; until then, use **Demo mode**.
 
 Command-line version: `python yff.py --help`
 
-## Files
+## Project layout
 
-| File | What it is |
+| Path | What it is |
 |---|---|
-| `Start Yahoo Stats.bat` | Double-click launcher |
-| `yff_app.py` | The app (local web page with buttons, dropdowns and charts) |
-| `yff.py` | Talks to the Yahoo Fantasy Sports API (sign-in, reports, league history) |
-| `yff_demo.py` | Fake demo league |
+| `Start Yahoo Stats.bat` | Double-click launcher (runs `yff_app.py` from this folder) |
+| `yff_app.py` | The app: a small local web server that answers the page's requests and serves the `web` folder |
+| `yff.py` | Talks to the Yahoo Fantasy Sports API (sign-in, reports, league history), the command-line version, and the version number |
+| `yff_demo.py` | Fake demo league that answers the same requests as Yahoo |
+| `web/index.html` | The page: sidebar, filters, tables and the sign-in dialog |
+| `web/css/app.css` | All the styles, including stream mode |
+| `web/js/core.js` | Shared helpers: talking to `yff_app.py`, number formatting, tooltips (loads first) |
+| `web/js/charts.js` | Hand-built SVG charts: bars, lines, heat map |
+| `web/js/reports.js` | This-season reports: the table (sorting, filtering, CSV download) and the summary above it |
+| `web/js/versus.js` | Team vs Team for this season, any past season or all-time |
+| `web/js/history.js` | League History: loading it, head-to-head, all-time standings, rivalry grid, records |
+| `web/js/median.js` | Median Scoring |
+| `web/js/swap.js` | Schedule swap |
+| `web/js/nav.js` | Start-up, sign-in, demo mode, league and season pickers, sidebar, stream mode (loads last) |
 | `CHANGELOG.md` | What changed in each version |
+| `.github/workflows/release.yml` | Publishes a GitHub release when the version changes |
+
+The page is plain HTML, CSS and JavaScript with no build step. Keep the `web` folder next to `yff_app.py`; the app only serves files from inside it, and changes there show up the next time you reload the page. The scripts load in the order listed at the bottom of `web/index.html`.
 
 Keys and sign-in tokens are stored in `%USERPROFILE%\.yff` on the computer running it, not in this repository.
