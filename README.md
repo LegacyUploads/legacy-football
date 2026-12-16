@@ -21,7 +21,7 @@ The menu on the left groups every page (it collapses to icons; on a phone it ope
 - **This week:** The Weekly (the recap, with tone, export and "copy for group chat") and the Scoreboard.
 - **Season:** Standings, Power Rankings, Playoff Odds, Weekly scoring (heat map), Team vs Team, Team schedule, Rosters, Players, Transactions, Draft.
 - **History:** Managers (and each manager's profile; All-time standings is a tab there), Trophy Room (champions and the Plate), Record Book, Head-to-head, Rivalry grid, Luck Lab, Median scoring, Schedule swap, Elo & the Belt.
-- **League:** Teams and managers, Scoring settings.
+- **League:** Teams and managers, Scoring settings, League details (the Plate's name and first season, and this season's buy-in and payouts; saved on this PC only).
 - **Broadcast** (top right) plays the selected week as a full-screen slideshow for the stream: arrow keys step, Space pauses, Esc exits. The expand icon next to it enlarges the current page instead.
 
 The page code lives in `web/`: `js/router.js` (menu and addresses), `js/components.js` and `js/charts.js` (shared pieces), `js/pages-*.js` (the 1.4 pages), `js/broadcast.js`, and the styles in `css/`.
