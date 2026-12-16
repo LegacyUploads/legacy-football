@@ -84,7 +84,8 @@ function lines(series, xs, {H = 200, mark = []} = {}) {
 // heatmap teams x weeks. The owner's chosen scale (like his ISP packet-loss report):
 // green (low) -> yellow -> orange -> red -> deep red (high).
 const HEAT = ["#2E7D4F", "#6AA84F", "#C9C13A", "#F2B33A", "#F07D32", "#E0423A", "#A8161C"];
-const HEAT_DARK_TEXT = new Set(["#6AA84F", "#C9C13A", "#F2B33A", "#F07D32"]);
+// text on each band: near-black wherever white would fall under 4.5:1
+const HEAT_DARK_TEXT = new Set(["#6AA84F", "#C9C13A", "#F2B33A", "#F07D32", "#E0423A"]), HEAT_INK = "#0B0E14";
 function heat(rowsL, colsL, val, {cellH = 22} = {}) {
   const cw = Math.max(34, Math.min(52, 640 / colsL.length)), L = 170, T = 20, W = L + cw * colsL.length, H = T + rowsL.length * (cellH + 2);
   const vs = []; rowsL.forEach(r => colsL.forEach(c => { const v = val(r, c); if (v != null) vs.push(v); }));
@@ -100,11 +101,11 @@ function heat(rowsL, colsL, val, {cellH = 22} = {}) {
       const v = val(r, c); if (v == null) return;
       const fill = HEAT[band(v)];
       s += `<rect x="${L + cw * j + 1}" y="${yy}" width="${cw - 2}" height="${cellH}" rx="3" fill="${fill}" ${tipAttr(`${r}, ${c}: ${f1(v)}`)}/>`;
-      s += `<text x="${L + cw * j + cw / 2}" y="${yy + cellH / 2 + 4}" text-anchor="middle" style="fill:${HEAT_DARK_TEXT.has(fill) ? "#14181d" : "#ffffff"};font-size:11px;font-weight:600;pointer-events:none">${Math.round(v)}</text>`;
+      s += `<text x="${L + cw * j + cw / 2}" y="${yy + cellH / 2 + 4}" text-anchor="middle" style="fill:${HEAT_DARK_TEXT.has(fill) ? HEAT_INK : "#ffffff"};font-size:11px;font-weight:600;pointer-events:none">${Math.round(v)}</text>`;
     });
   });
   const labels = HEAT.map((_, k) => k === 0 ? `under ${edges[0]}` : k === HEAT.length - 1 ? `${edges[k - 1]}+` : `${edges[k - 1]}–${edges[k] - 1}`);
-  const lg = `<div class="legend" style="gap:2px;align-items:stretch">${HEAT.map((c, k) => `<span style="background:${c};color:${HEAT_DARK_TEXT.has(c) ? "#14181d" : "#fff"};padding:4px 9px;border-radius:3px;font-size:12px;font-weight:600">${labels[k]}</span>`).join("")}</div>`;
+  const lg = `<div class="legend" style="gap:2px;align-items:stretch">${HEAT.map((c, k) => `<span style="background:${c};color:${HEAT_DARK_TEXT.has(c) ? HEAT_INK : "#fff"};padding:4px 9px;border-radius:3px;font-size:12px;font-weight:600">${labels[k]}</span>`).join("")}</div>`;
   return lg + `<svg class="chart" viewBox="0 0 ${W} ${H}" style="max-width:${W}px">${s}</svg>`;
 }
 const legendHtml = items => `<div class="legend">${items.map(([c, l, kind]) => `<span><i class="${kind || ""}" style="background:${c}"></i>${esc2(l)}</span>`).join("")}</div>`;
