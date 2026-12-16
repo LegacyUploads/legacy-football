@@ -118,7 +118,7 @@ The page talks to the local server with `POST /api/<name>` (JSON in, JSON out, w
 contract is in [docs/API.md](docs/API.md). Added in 1.4.0: `/api/insights` (one season's analytics), `/api/weekly`
 (The Weekly), `/api/managers` and `/api/manager` (careers), `/api/trophies` (Trophy Room, Record Book, playoff
 history, the Plate), `/api/elo` (Elo and the Belt), `/api/rosters/status` and `/api/rosters/download`,
-`/api/export/week`, and `/api/lore` / `/api/lore/save` (the Plate settings and this season's purse). `/api/history` gained season settings, identity colors and initials, projections, win
+`/api/export/week`, and `/api/lore` / `/api/lore/save` (the Plate settings and this season's purse). Added in 1.5.0: `/api/connection` (the Yahoo status button). `/api/history` gained season settings, identity colors and initials, projections, win
 probabilities and the Plate.
 
 ## Tests
