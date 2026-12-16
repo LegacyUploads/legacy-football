@@ -31,7 +31,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
-__version__ = "1.2.0"  # bump this (and CHANGELOG.md) with every release
+__version__ = "1.3.0"  # bump this (and CHANGELOG.md) with every release
 
 API_BASE = "https://fantasysports.yahooapis.com/fantasy/v2/"
 AUTH_URL = "https://api.login.yahoo.com/oauth2/request_auth"

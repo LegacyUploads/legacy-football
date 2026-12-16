@@ -7,6 +7,10 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.3.0 (2026-12-15)
+
+- **Schedule swap** in League History: every team's record with every other team's schedule for any season, as a color-coded grid (gold = actual, blue = better, red = worse), with all-play win %, each team's best schedule, a chart of possible wins with any schedule, and who was most robbed or luckiest.
+
 ## 1.2.0 (2026-12-14)
 
 - **New sidebar layout**: every report and League History view is in a menu on the left, and opens as soon as you click it. The Get stats button is gone.
