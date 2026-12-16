@@ -12,8 +12,9 @@ async function pgWeekly(ctx) {
   const W = wk.ok ? wk.v : null;
   const games = await weekScoreboard(season, week, W);
   const weeks = weeksFor(season), wi = weeks.indexOf(week);
-  const nav = `<div class="wk-nav"><a class="btn quiet sm" ${wi > 0 ? `href="#/weekly/${season}/${weeks[wi - 1]}"` : 'aria-disabled="true"'}>${icon("prev")}Week ${weeks[wi - 1] || ""}</a>` +
-    `<a class="btn quiet sm" ${wi >= 0 && wi < weeks.length - 1 ? `href="#/weekly/${season}/${weeks[wi + 1]}"` : 'aria-disabled="true"'}>Week ${weeks[wi + 1] || ""}${icon("next")}</a></div>`;
+  const prevW = wi > 0 ? weeks[wi - 1] : null, nextW = wi >= 0 && wi < weeks.length - 1 ? weeks[wi + 1] : null;
+  const nav = `<div class="wk-nav"><a class="btn quiet sm" ${prevW ? `href="#/weekly/${season}/${prevW}"` : 'aria-disabled="true"'}>${icon("prev")}${prevW ? "Week " + prevW : "Previous"}</a>` +
+    `<a class="btn quiet sm" ${nextW ? `href="#/weekly/${season}/${nextW}"` : 'aria-disabled="true"'}>${nextW ? "Week " + nextW : "Next"}${icon("next")}</a></div>`;
   const tools = `<div class="wk-tools">${segTabs("tone", TONES, STATE.tone, "Tone")}<span class="grow"></span>${nav}
     <button class="btn ghost sm" type="button" id="wkCopy">${icon("copy")}Copy for group chat</button>
     <button class="btn ghost sm" type="button" id="wkExport">${icon("download")}Export this week</button>
@@ -29,7 +30,7 @@ async function pgWeekly(ctx) {
   }
   const head = `<header class="ledger"><div class="eyebrow">The Legacy Ledger · Week ${week} · ${season}${W.final === false ? " · In progress" : ""}</div>
     <h1>${esc2(W.headline)}</h1><p class="lede">${esc2(W.lede || "")}</p></header>`;
-  const banner = rosterBannerSlot(W, {always: true});
+  const banner = rosterBannerSlot(W, {always: true}) + stakesLine(W.purse, season, week);
   const scores = games.filter(g => g.final !== false).flatMap(g => [{pid: g.a, pts: g.ap}, {pid: g.b, pts: g.bp}]);
 
   // ---- the Plate: the handoff ceremony (final regular-season week) and the watch (late season); nothing when both are null

@@ -23,9 +23,22 @@ function registerPeople(list) {
 function hashStr(s) { let h = 2166136261; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
 const person = pid => PEOPLE[pid] || {id: pid, name: String(pid || "?").replace(/^(nick|team):/, "")};
 const pname = pid => person(pid).name || pid;
+const FALLBACK_COLOR = {};
+// Assign fallback colors the way the engine does: in order of first appearance, each person takes the first of the
+// 12 colors that nobody they share a season with already has. A replacement can reuse a departed manager's color.
+function assignFallbackColors(people) {
+  const seasonsOf = p => new Set((p.teams || []).map(t => String(t.season)));
+  const done = [];
+  (people || []).forEach(p => {
+    const mine = seasonsOf(p), taken = new Set(done.filter(q => [...q.s].some(y => mine.has(y))).map(q => q.c));
+    let c = ID_COLORS.findIndex((_, i) => !taken.has(i)); if (c < 0) c = done.length % ID_COLORS.length;
+    FALLBACK_COLOR[p.id] = ID_COLORS[c]; done.push({s: mine, c});
+  });
+}
 function idColor(pid) {
   const p = PEOPLE[pid];
   if (p && /^#[0-9a-f]{6}$/i.test(p.color || "")) return p.color;
+  if (FALLBACK_COLOR[pid]) return FALLBACK_COLOR[pid];
   const i = ID_ORDER.indexOf(pid);
   return ID_COLORS[(i >= 0 ? i : hashStr(pid)) % ID_COLORS.length];
 }
@@ -47,14 +60,16 @@ const profileHref = pid => "#/manager/" + encodeURIComponent(pid);
 function avatar(pid, size = 28, o = {}) {
   const p = person(pid), c = idColor(pid);
   const champ = o.champ ?? (ROLES.champ && ROLES.champ === pid);
-  const belt = o.belt ?? (ROLES.belt && ROLES.belt === pid);
-  const plate = o.plate ?? (ROLES.plate && ROLES.plate === pid);
+  let belt = o.belt ?? (ROLES.belt && ROLES.belt === pid);
+  let plate = o.plate ?? (ROLES.plate && ROLES.plate === pid);
+  // small crests carry one badge (champion, then the Plate, then the Belt); 40px and up show them all
+  if (size < 40) { if (champ) { belt = false; plate = false; } else if (plate) belt = false; }
   const logo = o.logo ?? p.logo;
   const label = o.label ? ` role="img" aria-label="${esc2(p.name || pid)}${champ ? ", reigning champion" : ""}${belt ? ", Belt holder" : ""}${plate ? ", has " + plateName() : ""}"` : ' aria-hidden="true"';
   const sz = [20, 24, 28, 32, 40, 56, 96].includes(size) ? "" : `;--s:${size}px`;   // other sizes (broadcast) set the size inline
   return `<span class="av s${size}${champ ? " champ" : ""}" style="--c:${c}${sz}"${label}>${esc2(idInitials(pid))}` +
     (logo ? `<img src="${esc2(logo)}" alt="" loading="lazy" onerror="this.remove()">` : "") +
-    (champ && size >= 28 ? `<span class="badge" ${tipAttr(`Reigning champion${ROLES.champSeason ? " (" + ROLES.champSeason + ")" : ""}`)}>${icon("trophy")}</span>` : "") +
+    (champ && size >= 28 ? `<span class="badge champ-b" ${tipAttr(`Reigning champion${ROLES.champSeason ? " (" + ROLES.champSeason + ")" : ""}`)}>1</span>` : "") +
     (belt && size >= 28 ? `<span class="badge belt" ${tipAttr("Holds the Belt")}>${icon("belt")}</span>` : "") +
     (plate && size >= 28 ? `<span class="badge plate" ${tipAttr(plateTip())}>${icon("plate")}</span>` : "") + `</span>`;
 }
@@ -225,7 +240,7 @@ function scoreStrip(games, o = {}) {
 
 // ============================================================ award card
 function awardCard(a) {
-  const good = a.kind !== "shame", ic = good ? "trophy" : /sacko|plate/i.test(a.id || a.name) ? "plate" : "broken";
+  const good = a.kind !== "shame", ic = good ? "star" : /sacko|plate/i.test(a.id || a.name) ? "plate" : "broken";
   return `<article class="award ${good ? "good" : "shame"}"><div class="award-h">${avatar(a.pid, 24)}<span class="an">${esc2(a.name)}</span>${icon(ic)}</div>
     <div class="award-b"><a class="aw-n" href="${profileHref(a.pid)}" style="color:inherit;text-decoration:none">${esc2(pname(a.pid))}</a><span class="aw-v">${esc2(a.value ?? "")}</span>
     ${a.context ? `<span class="aw-c">${esc2(a.context)}</span>` : ""}</div></article>`;

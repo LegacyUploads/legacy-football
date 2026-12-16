@@ -143,7 +143,7 @@ function renderVersusHist(mode) {
     tapeHtml(a, b, "career", [
       ["Seasons", nSeasons(ga), nSeasons(gb), "none"], ["Regular season", recStr(ga.filter(reg)), recStr(gb.filter(reg)), "none"],
       ["Win %", pct(ga), pct(gb), "high", v => (100 * v).toFixed(1) + "%"], ["Playoff record", po(ga), po(gb), "none"],
-      ["🏆 Titles", titles(A), titles(B), "high"], ["Best finish", best(A), best(B), "low", v => ordinal(v)],
+      ["Titles", titles(A), titles(B), "high"], ["Best finish", best(A), best(B), "low", v => ordinal(v)],
       ["Avg per week", avgOf(ga.map(g => g.me)), avgOf(gb.map(g => g.me)), "high", f1],
       ["Best week ever", Math.max(...ga.map(g => g.me)), Math.max(...gb.map(g => g.me)), "high", f1],
       ["Worst week ever", Math.min(...ga.map(g => g.me)), Math.min(...gb.map(g => g.me)), "high", f1]]) +

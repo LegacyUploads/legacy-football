@@ -45,6 +45,12 @@ const tipAttr = s => `data-tip="${esc2(s)}"`;
 const ordinal = n => n == null ? "—" : n + (["th", "st", "nd", "rd"][(n % 100 - 20) % 10] || ["th", "st", "nd", "rd"][n % 100] || "th");
 const MINUS = "−";
 const signed = (v, d = 1) => { const r = +Number(v).toFixed(d); return (r > 0 ? "+" : r < 0 ? MINUS : "") + fmt(Math.abs(r), d); };
+// money: "$1,200"; cents only when present; negatives use a real minus sign ("−$200")
+function money(v) {
+  if (v == null || v === "" || isNaN(v)) return "—";
+  const n = +v, a = Math.abs(n), d = Number.isInteger(Math.round(a * 100) / 100) ? 0 : 2;
+  return (n < 0 ? MINUS : "") + "$" + a.toLocaleString(undefined, {minimumFractionDigits: d, maximumFractionDigits: d});
+}
 const recTxt = r => r ? `${r.w}-${r.l}${r.t ? "-" + r.t : ""}` : "—";
 const pctTxt = p => p == null ? "—" : p >= 0.995 && p < 1 ? ">99%" : p > 0 && p < 0.005 ? "<1%" : Math.round(100 * p) + "%";
 // American odds from a probability: p < 0.5 -> +100(1-p)/p, p >= 0.5 -> -100p/(1-p)
@@ -101,6 +107,9 @@ const ICONS = {
   plug: '<path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v3"/>',
   toilet: '<path d="M6 3h5v7H6z"/><path d="M4 10h16c0 4-3 6.5-6 7l1 4H9l1-4c-3-.5-6-3-6-7z"/>',
   broken: '<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M12 4l-1.5 3 2 2-1 3"/><path d="M12 13v4M8.5 20h7"/>',
+  pennant: '<path d="M6 3v18"/><path d="M6 4h12l-3.5 4L18 12H6"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+  cash: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/>',
   plate: '<rect x="2.5" y="6" width="19" height="12" rx="2.2"/><circle cx="6.6" cy="9.2" r="1" fill="currentColor" stroke="none"/><circle cx="17.4" cy="9.2" r="1" fill="currentColor" stroke="none"/><path d="M7.5 14.2h9"/>',
   play: '<path d="M7 4v16l13-8z" fill="currentColor" stroke="none"/>',
   pause: '<path d="M7 4h4v16H7zM13 4h4v16h-4z" fill="currentColor" stroke="none"/>',

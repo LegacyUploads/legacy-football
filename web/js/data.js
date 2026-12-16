@@ -22,6 +22,8 @@ const getTrophies = () => apiGet("trophies", {league: anchorLeague()});
 const getElo = () => apiGet("elo", {league: anchorLeague()});
 const rosterStatus = () => call("/api/rosters/status", {league: anchorLeague()});
 const rosterDownload = scope => call("/api/rosters/download", {league: anchorLeague(), scope});
+const getLore = () => call("/api/lore", {});
+const saveLore = patch => call("/api/lore/save", {patch});
 const exportWeek = (season, week) => call("/api/export/week", {league: anchorLeague(), season: +season, week: +week});
 // settle(): {ok, v} or {ok:false, e} so a page can render whatever arrived
 const settle = p => p.then(v => ({ok: true, v}), e => ({ok: false, e}));
@@ -41,6 +43,7 @@ async function ensureHistory() {
 function onHistoryLoaded() {
   HIST_KEY = anchorLeague();
   registerPeople(H.people);
+  assignFallbackColors(H.people);
   const champs = champions();
   const last = champs[champs.length - 1];
   ROLES.champ = last ? last.pid : null; ROLES.champSeason = last ? last.season : null;
@@ -125,8 +128,9 @@ function absorbInsights(ins) {
   if (+ins.season === seasonNums().slice(-1)[0]) {   // badges show who holds things now, not in a past season
     const holder = ins.teams.find(t => t.belt);
     if (holder) ROLES.belt = holder.pid;
-    const ph = ins.plate && ins.plate.holder ? ins.plate.holder : (ins.teams.find(t => t.plate_holder) || {}).pid;
+    const ph = ins.plate && ins.plate.active === false ? null : ins.plate && ins.plate.holder ? ins.plate.holder : (ins.teams.find(t => t.plate_holder) || {}).pid;
     if (ph) { ROLES.plate = ph; ROLES.plateSeason = (ins.plate && ins.plate.holder_season) || ROLES.plateSeason; }
+    if (ins.plate && ins.plate.active === false) ROLES.plate = null;
   }
   return ins;
 }
@@ -136,7 +140,17 @@ function absorbInsights(ins) {
 // that says "I suck at Fantasy Football") for a year. The engine sends history.plate / seasons[].plate; until it does,
 // the same rule is applied to the scores here.
 const PLATE_TEXT = "A license plate cover that says \"I suck at Fantasy Football\". Last place at the end of the regular season puts it on their car for a year, then sends it to the next season's loser.";
-const plateName = () => (H && H.plate && H.plate.name) || "The Plate";
+const plateName = () => (H && H.plate && H.plate.name) || (LORE && (LORE.sacko_name || (LORE.plate || {}).name)) || "The Plate";
+// The Plate is tracked from plate.since on (a lore setting; null = not tracked). Unknown since = every season counts.
+let LORE = null;   // the League details (lore) once loaded; optional
+function plateSince() {
+  if (H && H.plate && "since" in H.plate) return H.plate.since;
+  if (LORE && LORE.plate && "since" in LORE.plate) return LORE.plate.since;
+  return seasonNums()[0] || null;
+}
+const plateActiveFor = season => { const s = plateSince(); return s != null && +season >= +s; };
+// what to call the last-place outcome for a season: the Plate's name, or plain "Last place" before it existed
+const lastLabel = (season, plateObj) => (plateObj ? plateObj.active !== false : plateActiveFor(season)) ? plateName() : "Last place";
 function regularSeasonFinal(season) {
   const si = seasonInfo(season); if (!si) return false;
   if (si.finished) return true;
@@ -149,6 +163,7 @@ function plateLosers() {
   seasonNums().forEach(y => {
     const si = seasonInfo(y);
     if (si && si.plate !== undefined) { if (si.plate) out[y] = si.plate; return; }   // the engine's answer wins (null = undecided)
+    if (!plateActiveFor(y)) return;
     if (!regularSeasonFinal(y)) return;
     const t = tableFromGames(y, regWeeks(y));
     if (t.length) out[y] = t[t.length - 1].pid;
@@ -156,14 +171,16 @@ function plateLosers() {
   return out;
 }
 function plateInfo() {
-  if (H && H.plate && H.plate.holder) return {text: PLATE_TEXT, ...H.plate, name: H.plate.name || "The Plate"};
+  if (H && H.plate && H.plate.active === false) return {text: PLATE_TEXT, ...H.plate, name: plateName(), holder: null, active: false};
+  if (H && H.plate && H.plate.holder) return {text: PLATE_TEXT, active: true, ...H.plate, name: H.plate.name || "The Plate"};
   const L = plateLosers(), ys = Object.keys(L).map(Number).sort((a, b) => a - b), hs = ys[ys.length - 1];
-  return {name: "The Plate", text: PLATE_TEXT, holder: hs ? L[hs] : null, holder_season: hs || null,
-          decided: hs === seasonNums().slice(-1)[0], since: ys[0] || null, _derived: true};
+  return {name: plateName(), text: PLATE_TEXT, holder: hs ? L[hs] : null, holder_season: hs || null, active: plateSince() != null,
+          decided: hs === seasonNums().slice(-1)[0], since: plateSince(), _derived: true};
 }
 // Trophy Room data for the Plate when /api/trophies doesn't have it: lineage, counts, repeats, close calls, never.
 function plateFromHistory() {
   const L = plateLosers(), ys = Object.keys(L).map(Number).sort((a, b) => a - b), base = plateInfo();
+  if (!ys.length) return {...base, history: [], counts: [], repeats: [], close_calls: [], never: [], _derived: true};
   const history = ys.map((y, i) => {
     const t = tableFromGames(y, regWeeks(y)), me = t[t.length - 1], nx = t[t.length - 2];
     const gb = nx ? ((nx.w - me.w) + (me.l - nx.l)) / 2 : null;
@@ -218,3 +235,15 @@ async function weekScoreboard(season, week, weekly) {
       type: r.consolation === "1" ? "consolation" : r.playoffs === "1" ? "playoffs" : "regular", final: r.status === "postevent"}));
   } catch (e) { return []; }
 }
+
+// ============================================================ this season's money (purse only: what's at stake)
+// purse = {season, buy_in, teams, pot, payouts: [700, 400, 100], results: [{place, pid, amount}] | null}; null unless
+// it's the current season and the money has been entered.
+function stakesText(purse) {
+  const ps = (purse && purse.payouts || []).map(p => typeof p === "number" ? p : p && p.amount).filter(v => v != null && +v > 0);
+  if (!ps.length) return "";
+  return ps.map((v, i) => i === 0 ? `${money(v)} to the champion` : `${money(v)} for ${ordinal(i + 1)}`).join(", ");
+}
+const inPlayoffs = (season, week) => +week > regWeeks(season) && !((seasonInfo(season) || {}).finished);
+// first load of the League details for the Plate's start season (quietly skipped when the engine doesn't have it)
+async function loadLore() { try { LORE = await getLore(); } catch (e) { LORE = null; } return LORE; }

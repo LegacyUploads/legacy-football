@@ -29,7 +29,7 @@ async function init() {
   $("signinBtn").classList.toggle("hidden", STATUS.demo);
   setAuth(STATUS.signed_in);
   toggleFields();
-  if (STATUS.signed_in) await loadLeagues();
+  if (STATUS.signed_in) { await loadLeagues(); await loadLore(); }
   route();
 }
 function setAuth(ok) {

@@ -22,7 +22,7 @@ async function pgHome() {
     <div class="actions"><a class="btn ghost" href="#/weekly/${season}/${week}">${icon("news")}Read The Weekly</a>
       <button class="btn primary" type="button" data-bcast>${icon("cast")}Broadcast week ${week}</button></div></header>`;
 
-  const banner = rosterBannerSlot(W);
+  const banner = rosterBannerSlot(W) + stakesLine((W && W.purse) || (I && I.purse), season, week);
   const strip = `<section class="hq-strip" aria-label="Week ${week} scores">${scoreStrip(games, {href: `#/scoreboard`})}</section>`;
 
   // ---- row A: The Weekly teaser | playoff picture (off-season: champion spotlight)
@@ -42,7 +42,9 @@ async function pgHome() {
   const rowD = facts.length ? `<div class="c12"><h2 class="sec-h">Did you know?</h2><div class="facts3">${facts.map(f => `<a class="fact" href="${f.href}"><div class="f-k">${avatar(f.pid, 24)}${esc2(f.k)}</div><p class="f-t">${f.t}</p></a>`).join("")}</div></div>` : "";
 
   // ---- row E: on this day | records watch
-  const rowE = `<div class="c4">${onThisDay(W, season, week)}</div><div class="c4">${recordsWatch(W, season)}</div><div class="c4">${plateCard(W, I, season)}</div>`;
+  const pc = plateCard(W, I, season);
+  const rowE = pc ? `<div class="c4">${onThisDay(W, season, week)}</div><div class="c4">${recordsWatch(W, season)}</div><div class="c4">${pc}</div>`
+                  : `<div class="c6">${onThisDay(W, season, week)}</div><div class="c6">${recordsWatch(W, season)}</div>`;
 
   // ---- row F: champion banner, most titles, a game we still talk about
   const rowF = `<div class="c4">${champBanner(champ)}</div><div class="c4">${mostTitles()}</div><div class="c4">${talkAboutGame(T)}</div>`;
@@ -98,7 +100,7 @@ function championSpotlight(champ, T) {
   const fin = H.finishes.filter(f => +f.season === +champ.season && f.pid === champ.pid)[0];
   const ru = c && c.runner_up ? `Beat ${esc2(pname(c.runner_up))} in the final.` : "";
   return `<a class="panel spotlight" href="${profileHref(champ.pid)}" style="--c:${idColor(champ.pid)}">${avatar(champ.pid, 96, {champ: true})}
-    <div><div class="teaser-k">${icon("trophy")}${champ.season} champion</div><h2 class="teaser-h">${esc2(pname(champ.pid))}</h2>
+    <div><div class="teaser-k">${champ.season} champion</div><h2 class="teaser-h">${esc2(pname(champ.pid))}</h2>
     <p class="teaser-l">${esc2(champ.team || (fin || {}).team || "")}. ${ru} ${titlesOf(champ.pid) > 1 ? `Title number ${titlesOf(champ.pid)}.` : "First title."}</p></div></a>`;
 }
 function finalStandingsPanel(season) {
@@ -206,7 +208,7 @@ function recordsWatch(W, season) {
 function plateWatchRows(W, I, season) {
   if (W && W.plate_watch && (W.plate_watch.teams || []).length) return {rows: W.plate_watch.teams, text: W.plate_watch.text};
   if (W && W.plate_watch === null) return null;   // the engine says there's no watch this week
-  if (+season !== seasonNums().slice(-1)[0] || regularSeasonFinal(season)) return null;
+  if (+season !== seasonNums().slice(-1)[0] || regularSeasonFinal(season) || !plateActiveFor(season)) return null;
   const left = regWeeks(season) - (lastFinalWeek(season) || 0);
   if (left > 3) return null;
   if (I) {
@@ -217,7 +219,9 @@ function plateWatchRows(W, I, season) {
   return {rows: tb.slice(-3).reverse().map(x => ({pid: x.pid, odds: null, record: x, games_back: ((x.w - last.w) + (last.l - x.l)) / 2}))};
 }
 function plateCard(W, I, season) {
-  const P = plateInfo(), watch = plateWatchRows(W, I, season);
+  const P = plateInfo();
+  if (P.active === false || plateSince() == null) return "";   // the league doesn't track the Plate (yet)
+  const watch = plateWatchRows(W, I, season);
   if (!P.holder && !watch) return panel(plateName(), stateBox("Nobody has it yet", "Last place at the end of the regular season gets it."));
   const gb = g => g > 0 ? `${fmt(g, g % 1 ? 1 : 0)} GB` : "last";
   const rows = watch ? `<div class="lgroup">${esc2(plateName())} watch: ${plural(regWeeks(season) - (lastFinalWeek(season) || 0), "week")} left</div>${watch.rows.map(r => `<div class="lrow">${mchip(r.pid, {season, size: 28, primary: "name"})}<span class="end"><span class="small tnum">${recTxt(r.record)} · ${gb(r.games_back)}</span>${r.odds != null ? meter(r.odds, {label: `${plateName()} odds`, tone: "bad"}) : ""}</span></div>`).join("")}${watch.text ? `<p class="note">${esc2(watch.text)}</p>` : ""}` : "";
@@ -238,7 +242,7 @@ function mostTitles() {
   const n = top[0][1].length, lead = top.filter(t => t[1].length === n);
   return `<a class="panel" href="#/trophies"><div class="bc-k">Most titles</div><div class="bc-row"><span class="duo">${lead.slice(0, 3).map(t => avatar(t[0], 40)).join("")}</span>
     <div><div class="bc-n">${lead.map(t => esc2(pname(t[0]))).join(" & ")}</div><div class="small">${plural(n, "title")}${lead.length === 1 ? ": " + top[0][1].join(", ") : " each"}</div></div></div>
-    <div class="trophy-row" aria-hidden="true">${icon("trophy").repeat(Math.min(n, 6))}</div></a>`;
+</a>`;
 }
 function talkAboutGame(T) {
   const hof = T && (T.hall_of_fame || []).find(h => h.kind === "game");
@@ -251,6 +255,17 @@ function talkAboutGame(T) {
     <div class="story-n">${f1(wp - lp)}<small>point margin</small></div>
     <p class="small">${esc2(g.season)} playoffs, week ${g.week}: ${esc2(pname(w))} survived ${esc2(pname(l))} ${f1(wp)}–${f1(lp)}, the closest playoff game on record.</p>
     <div class="story-f"><span class="duo">${avatar(w, 24)}${avatar(l, 24)}</span></div></a>`;
+}
+
+// what's at stake while the playoffs are on: "$700 to the champion, $400 for 2nd, $100 for 3rd"
+function stakesLine(purse, season, week) {
+  if (!purse || +purse.season !== +seasonNums().slice(-1)[0]) return "";
+  const res = (purse.results || []).filter(r => r.pid).sort((a, b) => a.place - b.place);
+  if (res.length) return `<div class="stakes" role="note">${icon("cash")}<span><b>${esc2(purse.season)} payouts:</b></span>${res.map(r =>
+    `<span class="stk">${avatar(r.pid, 24)}<b>${esc2(pname(r.pid))}</b> ${ordinal(r.place)}, ${money(r.amount)}</span>`).join("")}</div>`;
+  const t = stakesText(purse);
+  if (!t || !inPlayoffs(season, week)) return "";
+  return `<div class="stakes" role="note">${icon("cash")}<span><b>What's at stake: ${esc2(t)}.</b>${purse.pot ? ` ${money(purse.pot)} pot (${purse.teams} teams × ${money(purse.buy_in)}).` : ""}</span></div>`;
 }
 
 // ---------------------------------------------------------------- rosters download banner (Home and The Weekly)

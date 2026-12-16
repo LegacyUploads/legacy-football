@@ -58,11 +58,11 @@ function standingsTable(rows, o) {
       ${lite ? "" : `<td class="num">${f1(t.xw)}</td><td class="num">${delta(t.luck, {fmt: v => f1(v), zero: "0.0", eps: .05})}</td>`}
       <td>${streakPill(t.streak)}</td><td>${last5(t.last5)}</td><td>${spark((t.pf_by_week || []).slice(-12), {label: "Points by week", tip: `${pname(t.pid)} by week: ${(t.pf_by_week || []).filter(x => x != null).map(x => f1(x)).join(", ")}`})}</td>
       ${lite ? "" : `<td>${meter(od.playoff, {label: "Playoff odds"})}</td>`}</tr>` +
-      (line ? `<tr class="pl-row" aria-hidden="true"><td colspan="${cols.length}"><span>${line.includes("plate-after") ? `${esc2(plateName())} line` : "Playoff line"}</span></td></tr>` : "") +
+      (line ? `<tr class="pl-row" aria-hidden="true"><td colspan="${cols.length}"><span>${line.includes("plate-after") ? (plateActiveFor(season) ? `${esc2(plateName())} line` : "Last place") : "Playoff line"}</span></td></tr>` : "") +
       (sorted && t.rank === n - 1 ? "" : "");
   }).join("");
   const key = sorted ? `<div class="zone-key">${byes ? `<span class="zk bye">Bye zone (top ${byes})</span>` : ""}<span class="zk line">Playoff line (top ${spots})</span>` +
-    `<span class="zk plate">${regDone ? `${esc2(plateName())}: last place in the regular season` : `${esc2(plateName())} line: last place when the regular season ends gets it`}</span></div>` : "";
+    `<span class="zk plate">${!plateActiveFor(season) ? "Last place" : regDone ? `${esc2(plateName())}: last place in the regular season` : `${esc2(plateName())} line: last place when the regular season ends gets it`}</span></div>` : "";
   return `<div class="tablewrap st-wrap"><table class="st2"><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table></div>${key}`;
 }
 function bindStandings(el, rows) {
@@ -121,6 +121,7 @@ async function pgOdds() {
   const head0 = pageHead({eyebrow: `Season · ${season}`, title: "Playoff Odds"});
   if (!r.ok) return head0 + unavailable(r.e, "Playoff odds");
   const I = absorbInsights(r.v), spots = I.playoff_spots, od = x => x.odds || {}, pn = (I.plate && I.plate.name) || plateName();
+  const plateOn = I.plate ? I.plate.active !== false : plateActiveFor(season), lastCol = plateOn ? `${pn} odds` : "Last place";
   const t = [...I.teams].sort((a, b) => (od(b).playoff ?? 0) - (od(a).playoff ?? 0) || a.rank - b.rank);
   const cl = t.filter(x => od(x).clinched), el = t.filter(x => od(x).eliminated), open = t.filter(x => !od(x).clinched && !od(x).eliminated);
   const fav = by(t, x => od(x).title ?? 0), swing = by(t.filter(x => od(x).prev_playoff != null), x => Math.abs(od(x).playoff - od(x).prev_playoff));
@@ -138,9 +139,9 @@ async function pgOdds() {
     return `<tr><td>${mchip(x.pid, {season, team: x.team, size: 28})}</td><td class="num">${recTxt(x.record)}</td><td>${statusChips(o)}</td>
       <td>${meter(o.playoff, {label: "Make the playoffs"})}</td><td class="num">${delta(ch, {fmt: v => v, zero: "0"})}</td>
       ${I.byes ? `<td>${meter(o.bye, {label: "Earn a bye"})}</td>` : ""}<td>${meter(o.title, {label: "Win the title"})}</td>
-      <td class="platecell">${meter(o.last, {label: `${pn} odds`, tone: "bad"})}${o.plate_clinched ? `<span class="status-chip elim" ${tipAttr(`Clinched ${pn}`)}>Clinched</span>` : o.plate_safe ? `<span class="status-chip clinched" ${tipAttr(`Can't finish last: safe from ${pn}`)}>Safe</span>` : ""}</td>
+      <td class="platecell">${o.plate_clinched ? `<span class="status-chip elim" ${tipAttr(plateOn ? `Clinched ${pn}: will finish last` : "Will finish last")}>${plateOn ? icon("plate", "inl") + " " : ""}Clinched</span>` : o.plate_safe ? `<span class="status-chip clinched" ${tipAttr(plateOn ? `Can't finish last: safe from ${pn}` : "Can't finish last")}>Safe</span>` : meter(o.last, {label: lastCol, tone: "bad"})}</td>
       <td>${o.seed_dist ? seedBars(o.seed_dist, spots, {name: pname(x.pid)}) : ""}</td></tr>`; }).join("");
-  const table = `<div class="tablewrap odds-wrap"><table class="odds"><thead><tr><th>Team</th><th class="num">W-L</th><th></th><th>Playoffs</th><th class="num">Change</th>${I.byes ? "<th>Bye</th>" : ""}<th>Title</th><th>${esc2(pn)} odds ${infoBtn(pn, (I.plate && I.plate.text) || PLATE_TEXT)}</th><th>Seed chances (1–${spots}, out)</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  const table = `<div class="tablewrap odds-wrap"><table class="odds"><thead><tr><th>Team</th><th class="num">W-L</th><th></th><th>Playoffs</th><th class="num">Change</th>${I.byes ? "<th>Bye</th>" : ""}<th>Title</th><th>${esc2(lastCol)} ${plateOn ? infoBtn(pn, (I.plate && I.plate.text) || PLATE_TEXT) : ""}</th><th>Seed chances (1–${spots}, out)</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   const hist = I.odds_history || [];
   const mult = hist.length > 1 ? `<section class="panel chart-panel"><div class="panel-h"><h2>Playoff odds by week</h2><span class="sub-t">Gold line = clinched</span></div>${oddsMultiples(hist, t.map(x => x.pid))}</section>` : "";
   return {html: pageHead({eyebrow: `Season · ${season} · ${I.finished ? "Final" : "After week " + I.weeks_played}`, title: "Playoff Odds", headline, actions: fmtSeg}) + hero + tiles + table + mult + howBox([["Playoff odds", (I.how || {}).odds]]),

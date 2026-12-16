@@ -45,7 +45,12 @@ on award-card header strips and in broadcast mode. Everything else is sentence c
 - Every manager (pid) has a fixed identity color (12-color set, from `/api/history` `people[].color`), a monogram
   (`initials`, Barlow Condensed 700 on a disc of their color), and a Yahoo logo/avatar when one exists.
 - Avatar sizes: 20 (inline), 28 (tables), 40 (cards), 96 (profile hero). 2px ring in the manager's color.
-  The reigning champion gets a gold ring plus a small trophy badge; the Belt holder gets a belt glyph.
+  The reigning champion gets a gold ring plus a small gold "1" badge; the Belt holder gets a belt glyph; the Plate
+  holder gets a plate glyph. Crests under 40px carry one badge (champion, then Plate, then Belt).
+- **No trophy imagery.** There is no physical trophy; the champion's reward is money. The label is "Champion" and the
+  visuals are the manager, the team and the year (gold pennants, rafters banners). Good weekly awards use a gold star.
+- Fallback identity colors follow the engine's rule: no two people in the same season share a color; a replacement
+  may reuse a departed manager's color, so names and initials always stay visible.
 - Always show the manager's name with (or under) the team name, because team names change every year.
 - Identity colors go on avatars, banners and chips only. Charts with many managers use emphasis instead of a
   rainbow: the selected or hovered manager in gold, everyone else gray at ~30%; or small multiples.
@@ -141,6 +146,13 @@ The display name comes from the API (`plate.name`, default "The Plate"); the wor
   marks, American odds apply); the Plates KPI, Plate seasons (red dots) and close calls on the manager profile; the
   Weekly's Plate watch and featured ceremony card (nothing at all when both are null); "Plate watch" and "Plate
   ceremony" broadcast slides. The lowest-score weekly award is "Plate Material".
+
+## Money
+
+Only this season's purse is shown (`purse` from /api/insights and /api/weekly): during the current season's playoffs,
+"$700 to the champion, $400 for 2nd, $100 for 3rd", then this year's winners once the final is decided. No all-time or
+past-season money anywhere. Format "$1,200" (cents only when present). The buy-in and payouts are entered on the
+League details page (League group), which also holds the Plate's name and first season.
 
 ## Broadcast mode (stream mode upgraded)
 

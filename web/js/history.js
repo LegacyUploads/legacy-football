@@ -186,7 +186,7 @@ function renderStandings() {
     {k:"diff", label:"point diff"}, {k:"po", label:"playoff W-L"}, {k:"titles", label:"titles"}, {k:"best", label:"best finish"}],
     rows, r => "<tr>" + td(whoHtml(r.id)) + td(r.seasons, 1) + td(r.w, 1) + td(r.l, 1) + td(r.t, 1) + td((100 * r.pct).toFixed(1) + "%", 1) +
       td(fmt(r.pf), 1) + td(fmt(r.pa), 1) + td(fmt(r.avg), 1) + td((r.diff >= 0 ? "+" : "") + fmt(r.diff), 1) + td(r.po, 1) +
-      td(r.titles ? `<span class="trophies" aria-label="${r.titles} titles">${icon("trophy").repeat(Math.min(r.titles, 5))}${r.titles > 5 ? ` ×${r.titles}` : ""}</span>` : "", 0) + td(r.best, 1) + "</tr>");
+      td(r.titles ? `<span class="gold-n">${r.titles}</span>` : "0", 1) + td(r.best, 1) + "</tr>");
 }
 
 function renderGrid() {

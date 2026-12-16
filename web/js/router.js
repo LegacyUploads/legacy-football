@@ -19,7 +19,7 @@ const PAGES = [
   {id: "transactions", label: "Transactions", group: "Season", icon: "swapx", report: "transactions"},
   {id: "draft", label: "Draft", group: "Season", icon: "draft", report: "draft"},
   {id: "managers", label: "Managers", group: "History", icon: "managers", render: pgManagers},
-  {id: "trophies", label: "Trophy Room", group: "History", icon: "trophy", render: pgTrophies},
+  {id: "trophies", label: "Trophy Room", group: "History", icon: "pennant", render: pgTrophies},
   {id: "records", label: "Record Book", group: "History", icon: "book", render: pgRecords},
   {id: "h2h", label: "Head-to-head", group: "History", icon: "h2h", hist: "h2h"},
   {id: "grid", label: "Rivalry grid", group: "History", icon: "grid", hist: "grid"},
@@ -29,6 +29,7 @@ const PAGES = [
   {id: "elo", label: "Elo & the Belt", group: "History", icon: "belt", render: pgElo},
   {id: "teams", label: "Teams and managers", group: "League", icon: "teams", report: "teams"},
   {id: "settings", label: "Scoring settings", group: "League", icon: "settings", report: "settings"},
+  {id: "league-details", label: "League details", group: "League", icon: "edit", render: pgLeagueDetails},
   // reachable by link and quick search, not listed in the menu
   {id: "manager", label: "Manager profile", group: "History", icon: "players", render: pgManager, hidden: true, navAs: "managers"},
   {id: "alltime", label: "All-time standings", group: "History", icon: "standings", hist: "standings", hidden: true, navAs: "managers", search: true},
