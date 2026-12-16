@@ -45,7 +45,12 @@ on award-card header strips and in broadcast mode. Everything else is sentence c
 - Every manager (pid) has a fixed identity color (12-color set, from `/api/history` `people[].color`), a monogram
   (`initials`, Barlow Condensed 700 on a disc of their color), and a Yahoo logo/avatar when one exists.
 - Avatar sizes: 20 (inline), 28 (tables), 40 (cards), 96 (profile hero). 2px ring in the manager's color.
-  The reigning champion gets a gold ring plus a small trophy badge; the Belt holder gets a belt glyph.
+  The reigning champion gets a gold ring plus a small gold "1" badge; the Belt holder gets a belt glyph; the Plate
+  holder gets a plate glyph. Crests under 40px carry one badge (champion, then Plate, then Belt).
+- **No trophy imagery.** There is no physical trophy; the champion's reward is money. The label is "Champion" and the
+  visuals are the manager, the team and the year (gold pennants, rafters banners). Good weekly awards use a gold star.
+- Fallback identity colors follow the engine's rule: no two people in the same season share a color; a replacement
+  may reuse a departed manager's color, so names and initials always stay visible.
 - Always show the manager's name with (or under) the team name, because team names change every year.
 - Identity colors go on avatars, banners and chips only. Charts with many managers use emphasis instead of a
   rainbow: the selected or hovered manager in gold, everyone else gray at ~30%; or small multiples.
@@ -118,6 +123,36 @@ point in gold) → the chart → a collapsible "How it's calculated" → the tab
   season luck heat map (diverging blue-gray-red).
 - **Elo & the Belt**: Elo lines (emphasis), current ranking, peaks, biggest upsets; Belt: current holder hero, reign
   timeline, longest reign, most defenses.
+
+## The Plate (league punishment)
+
+Last place in the regular-season standings, once the regular season is final, gets **the Plate**: a license plate
+cover reading "I SUCK AT FANTASY FOOTBALL" that stays on their car for a year, then goes to the next season's loser.
+The display name comes from the API (`plate.name`, default "The Plate"); the word "Sacko" never appears in the UI.
+
+- **Glyph:** a small inline-SVG plate (rounded rectangle, two bolt dots, a line of lettering). On avatars it is a
+  badge at the top right (off-white plate, navy mark, black rim), alongside the champion trophy and the belt glyph,
+  with the tooltip "Has the Plate on their car (2025 season)". Shown for the current holder only.
+- **Plate visual:** an original plate in a black frame. Off-white plate, navy embossed lettering with the holder's name,
+  the season small at the top, two bolts, and the frame's own text "I SUCK AT FANTASY FOOTBALL" along the bottom
+  (caps are fine: it's the object's real text). Never imitate a real state's design. Tilted about 2° with a soft drop
+  shadow where it's the hero (Trophy Room, the Weekly ceremony, broadcast).
+- **Color:** the plate's off-white (#F1EEE4) and navy (#1B2A4A) are reserved for the Plate; Plate odds meters and the
+  Plate line use the loss color, never gold.
+- **Where it shows:** Trophy Room centerpiece (framed plate hero, handoff lineage newest first with record, PF and how
+  close it was, then Most Plates / Back-to-back / Close calls / Never had it); Home Plate card (holder + small plate,
+  and the bottom 3 with odds in the last 3 weeks of the regular season); a red dashed "Plate line" above last place in
+  Standings 2.0 during the regular season; the "<plate name> odds" column in Playoff Odds (with Clinched and Safe
+  marks, American odds apply); the Plates KPI, Plate seasons (red dots) and close calls on the manager profile; the
+  Weekly's Plate watch and featured ceremony card (nothing at all when both are null); "Plate watch" and "Plate
+  ceremony" broadcast slides. The lowest-score weekly award is "Plate Material".
+
+## Money
+
+Only this season's purse is shown (`purse` from /api/insights and /api/weekly): during the current season's playoffs,
+"$700 to the champion, $400 for 2nd, $100 for 3rd", then this year's winners once the final is decided. No all-time or
+past-season money anywhere. Format "$1,200" (cents only when present). The buy-in and payouts are entered on the
+League details page (League group), which also holds the Plate's name and first season.
 
 ## Broadcast mode (stream mode upgraded)
 

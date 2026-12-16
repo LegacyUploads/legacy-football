@@ -13,6 +13,7 @@ async function loadHistory(refresh) {
   try {
     H = await call("/api/history", {league: $("league").value, refresh});
     H.peopleById = Object.fromEntries(H.people.map(p => [p.id, p]));
+    onHistoryLoaded();
     const yrs = H.seasons.map(s => s.season);
     $("histInfo").textContent = `${yrs.length} seasons (${yrs[0]}–${yrs[yrs.length-1]}), ${H.people.length} managers, ${H.games.length} games`;
     opts($("hFrom"), yrs.map(y => [y, y])); opts($("hTo"), yrs.map(y => [y, y]));
@@ -26,7 +27,7 @@ async function loadHistory(refresh) {
     opts($("mSeason"), [...[...yrs].reverse().map(y => [y, y]), ["all", "All seasons"]], true);
     opts($("sSeason"), [...yrs].reverse().map(y => [y, y]), true);
     $("histLoad").textContent = "Reload (new games only)";
-    renderHistory();
+    if (!$("tab-history").classList.contains("hidden")) renderHistory();
   } catch (e) { $("histInfo").textContent = ""; showErr($("histErr"), e); }
   finally { $("histLoad").disabled = $("histRefresh").disabled = false; }
 }
@@ -72,6 +73,9 @@ function renderH2H() {
 
 function renderH2HCards() {
   const A = $("hA").value, B = $("hB").value, a = NAME(A), b = NAME(B);
+  if (STATE.route && STATE.route.id === "h2h") setHashQuiet(`#/h2h/${encodeURIComponent(A)}/${encodeURIComponent(B)}`);
+  $("hHead").innerHTML = A === B ? "" : `<div class="vshead"><a class="vs-side" href="${profileHref(A)}">${avatar(A, 56)}<span><b>${esc2(a)}</b><small>${esc2(teamOf(A))}</small></span></a>
+    <span class="vs-mid">vs</span><a class="vs-side r" href="${profileHref(B)}"><span><b>${esc2(b)}</b><small>${esc2(teamOf(B))}</small></span>${avatar(B, 56)}</a></div>`;
   if (A === B) { $("hCards").innerHTML = card("Pick two different managers", "—"); fillLog([]); return; }
   const s = h2hStats(A, B);
   if (!s.n) { $("hCards").innerHTML = card(`${a} vs ${b}`, "Never played", "with the current filters"); fillLog([]); return; }
@@ -138,10 +142,10 @@ function sortTable(tbl, cols, rows, rowHtml) {
     let rs = rows;
     if (st.k) rs = [...rows].sort((x, y) => { const a = x[st.k], b = y[st.k];
       return (typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b))) * st.d; });
-    tbl.tHead.innerHTML = "<tr>" + cols.map(c => `<th data-k="${c.k}">${c.label}${st.k === c.k ? (st.d > 0 ? " ▲" : " ▼") : ""}</th>`).join("") + "</tr>";
+    tbl.tHead.innerHTML = "<tr>" + cols.map(c => `<th data-k="${c.k}" class="${st.k === c.k ? "sorted" : ""}${typeof rows[0]?.[c.k] === "number" ? " num" : ""}" aria-sort="${st.k === c.k ? (st.d > 0 ? "ascending" : "descending") : "none"}">${c.label}${st.k === c.k ? (st.d > 0 ? " ▲" : " ▼") : ""}</th>`).join("") + "</tr>";
     tbl.tBodies[0].innerHTML = rs.map(rowHtml).join("") || `<tr><td colspan="${cols.length}" class="msg">No games with these filters.</td></tr>`;
   };
-  tbl.tHead.onclick = e => { const k = e.target.dataset.k; if (!k) return;
+  tbl.tHead.onclick = e => { const th = e.target.closest("th[data-k]"); const k = th && th.dataset.k; if (!k) return;
     st.d = st.k === k ? -st.d : (typeof rows[0]?.[k] === "number" ? -1 : 1); st.k = k; draw(); };
   draw();
 }
@@ -179,10 +183,10 @@ function renderStandings() {
   sortTable($("hStand"), [
     {k:"name", label:"manager"}, {k:"seasons", label:"seasons"}, {k:"w", label:"W"}, {k:"l", label:"L"}, {k:"t", label:"T"},
     {k:"pct", label:"win %"}, {k:"pf", label:"points for"}, {k:"pa", label:"points against"}, {k:"avg", label:"avg score"},
-    {k:"diff", label:"point diff"}, {k:"po", label:"playoff W-L"}, {k:"titles", label:"🏆 titles"}, {k:"best", label:"best finish"}],
+    {k:"diff", label:"point diff"}, {k:"po", label:"playoff W-L"}, {k:"titles", label:"titles"}, {k:"best", label:"best finish"}],
     rows, r => "<tr>" + td(whoHtml(r.id)) + td(r.seasons, 1) + td(r.w, 1) + td(r.l, 1) + td(r.t, 1) + td((100 * r.pct).toFixed(1) + "%", 1) +
       td(fmt(r.pf), 1) + td(fmt(r.pa), 1) + td(fmt(r.avg), 1) + td((r.diff >= 0 ? "+" : "") + fmt(r.diff), 1) + td(r.po, 1) +
-      td(r.titles ? "🏆".repeat(Math.min(r.titles, 5)) + (r.titles > 5 ? ` ×${r.titles}` : "") : "", 0) + td(r.best, 1) + "</tr>");
+      td(r.titles ? `<span class="gold-n">${r.titles}</span>` : "0", 1) + td(r.best, 1) + "</tr>");
 }
 
 function renderGrid() {
@@ -192,16 +196,17 @@ function renderGrid() {
     const s = side(g, me), key = me + "|" + s.opp, r = res(s.me, s.op);
     const o = rec[key] || (rec[key] = {W:0, L:0, T:0}); o[r]++;
   }
-  $("hGrid").tHead.innerHTML = "<tr><th></th>" + ppl.map(p => `<th title="${esc2(p.latest_team)}">${esc2(p.name)}</th>`).join("") + "</tr>";
-  $("hGrid").tBodies[0].innerHTML = ppl.map(r => `<tr><th style="position:sticky;left:0">${esc2(r.name)}</th>` + ppl.map(c => {
+  $("hGrid").tHead.innerHTML = "<tr><th></th>" + ppl.map(p => `<th ${tipAttr(p.name + " (" + p.latest_team + ")")}><span class="gh">${avatar(p.id, 28)}<span>${esc2(p.name)}</span></span></th>`).join("") + "</tr>";
+  $("hGrid").tBodies[0].innerHTML = ppl.map(r => `<tr><th>${mname(r.id, 24)}</th>` + ppl.map(c => {
     if (r.id === c.id) return '<td class="diag"></td>';
     const o = rec[r.id + "|" + c.id];
     if (!o) return '<td class="small" style="text-align:center">—</td>';
     const cls = o.W > o.L ? "cell-good" : o.W < o.L ? "cell-bad" : "cell-even";
-    return `<td class="${cls}" style="text-align:center;cursor:pointer" data-a="${r.id}" data-b="${c.id}">${o.W}-${o.L}${o.T ? "-" + o.T : ""}</td>`;
+    return `<td class="${cls}" style="text-align:center;cursor:pointer" data-a="${r.id}" data-b="${c.id}" tabindex="0" ${tipAttr(`${r.name} vs ${c.name}: ${o.W}-${o.L}${o.T ? "-" + o.T : ""}. Open the head-to-head.`)}>${o.W}-${o.L}${o.T ? "-" + o.T : ""}</td>`;
   }).join("") + "</tr>").join("");
-  $("hGrid").tBodies[0].onclick = e => { const c = e.target.closest("td[data-a]"); if (!c) return;
-    $("hA").value = c.dataset.a; $("hB").value = c.dataset.b; setView("h2h"); };
+  const open = c => { go2(`#/h2h/${encodeURIComponent(c.dataset.a)}/${encodeURIComponent(c.dataset.b)}`); };
+  $("hGrid").tBodies[0].onclick = e => { const c = e.target.closest("td[data-a]"); if (c) open(c); };
+  $("hGrid").tBodies[0].onkeydown = e => { const c = e.target.closest("td[data-a]"); if (c && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(c); } };
 }
 
 function renderRecords() {
@@ -263,7 +268,5 @@ $("histRefresh").onclick = () => loadHistory(true);
 // a different league has a different history (called when the league picker changes, see nav.js)
 function forgetHistory() { H = null; $("histBody").classList.add("hidden"); $("histLoad").textContent = "Load league history"; }
 
-// ============================================================ avatars
-const initials = n => String(n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join("");
-const avatar = (name, logo) => logo ? `<span class="av"><img src="${esc2(logo)}" alt="" loading="lazy"></span>` : `<span class="av" aria-hidden="true">${esc2(initials(name))}</span>`;
-const whoHtml = pid => { const p = H.peopleById[pid] || {}; return `<span class="who">${avatar(p.name, p.logo)}${esc2(p.name || pid)}</span>`; };
+// ============================================================ avatars (identity kit in components.js)
+const whoHtml = pid => mchip(pid, {size: 28, primary: "name"});

@@ -4,7 +4,8 @@
 async function go() {
   showErr($("err"), null);
   if (!$("league").value) return showErr($("err"), "Pick a league first.");
-  const body = {report: $("report").value, league: $("league").value};
+  const seq = (go._seq = (go._seq || 0) + 1);
+  const body = {report: $("report").value, league: await leagueFor($("season").value)};
   for (const k of ["team","week","position","status","sort","txtype","count","search"]) body[k] = $(k).value;
   $("goBtn").disabled = true;
   $("msg").innerHTML = '<span class="spin"></span> Pulling from Yahoo…' +
@@ -14,7 +15,7 @@ async function go() {
   try {
     if (body.report === "versus" && $("vsyear").value !== "cur") {
       if ($("team").value === $("team2").value) throw new Error("Pick two different teams.");
-      if (!H) { $("msg").innerHTML = '<span class="spin"></span> Loading league history (first time takes about a minute)…'; await loadHistory(false); }
+      if (!H) { $("msg").innerHTML = '<span class="spin"></span> Loading league history (first time takes about a minute)…'; await ensureHistory(); }
       if (!H) throw new Error("Couldn't load league history.");
       renderVersusHist($("vsyear").value);
     } else if (body.report === "versus") {
@@ -25,10 +26,12 @@ async function go() {
       DATA = versusData(wp, st); sortCol = null; render();
       renderVersus(wp, st);
     } else {
-      DATA = await call("/api/report", body); sortCol = null; render();
+      const d = await call("/api/report", body);
+      if (seq !== go._seq) return;   // a newer request replaced this one
+      DATA = d; sortCol = null; render();
       renderSummary(body.report, DATA.rows);
     }
-    call("/api/default", {league: body.league});
+    call("/api/default", {league: anchorLeague()});
   } catch (e) { $("msg").textContent = "No data."; showErr($("err"), e); }
   finally { $("goBtn").disabled = false; }
 }
@@ -53,7 +56,7 @@ function render() {
   const hide = new Set(["player_key", "team_key", "url", "league_key", "logo"]);
   const cols = DATA.columns.filter(c => !hide.has(c));
   $("tbl").tHead.innerHTML = "<tr>" + cols.map(c =>
-    `<th data-c="${c}">${c.replace(/_/g, " ")}${sortCol === c ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`).join("") + "</tr>";
+    `<th data-c="${c}" class="${sortCol === c ? "sorted" : ""}${isNum(DATA.rows[0]?.[c]) ? " num" : ""}" aria-sort="${sortCol === c ? (sortDir > 0 ? "ascending" : "descending") : "none"}">${c.replace(/_/g, " ")}${sortCol === c ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`).join("") + "</tr>";
   const esc = s => String(s).replace(/[&<>"]/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]));
   $("tbl").tBodies[0].innerHTML = rows.map(r => "<tr>" + cols.map(c =>
     `<td class="${isNum(r[c]) ? "num" : ""}">${esc(r[c])}</td>`).join("") + "</tr>").join("");
@@ -106,17 +109,23 @@ function renderSummary(rep, rows) {
     const hi = by(scores, s => s.p), lo = by(scores, s => -s.p);
     const close = by(done, r => -Math.abs(N(r.pts1) - N(r.pts2))), blow = by(done, r => Math.abs(N(r.pts1) - N(r.pts2)));
     const mx = Math.max(...scores.map(s => s.p), 1);
+    // with league history loaded, the scoreboard uses the same matchup cards as the rest of the app
+    const pids = rows.map(r => [pidForTeam(season, r.team1), pidForTeam(season, r.team2)]);
+    const cards = H && pids.every(([a, b]) => a && b) ? `<div class="chartbox"><div class="mu-grid three">${rows.map((r, i) => matchupCard({season: +season, a: pids[i][0], b: pids[i][1], at: r.team1, bt: r.team2,
+        ap: N(r.pts1), bp: N(r.pts2), ap_proj: r.proj1 !== "" ? N(r.proj1) : null, bp_proj: r.proj2 !== "" ? N(r.proj2) : null,
+        type: r.consolation === "1" ? "consolation" : r.playoffs === "1" ? "playoffs" : "regular", final: r.status === "postevent"})).join("")}</div></div>` : null;
     const mc = done.map(r => {
       const a = N(r.pts1), b = N(r.pts2), wa = a >= b;
       const row = (n, p, win) => `<div class="mrow"><span class="nm" style="${win ? "font-weight:700" : "color:var(--muted)"}">${esc2(n)}</span><span class="sc">${f1(p)}</span>
         <div class="mbar" style="width:${100 * p / mx}%;background:${win ? C.s1 : C.mute}" ${tipAttr(`${n}: ${f1(p)}`)}></div></div>`;
       return `<div class="mcard">${row(r.team1, a, wa)}${row(r.team2, b, !wa)}<div class="small" style="margin-top:4px">${r.status === "postevent" ? "Final" : "In progress"}, margin ${f1(Math.abs(a - b))}${r.playoffs === "1" ? ", playoffs" : ""}</div></div>`;
     }).join("");
-    showSummary(`Week ${rows[0].week} scoreboard, ${season}`, "Every matchup for the week. The winner's bar is blue.",
+    const live = rows.some(r => r.status !== "postevent");
+    showSummary(`Week ${rows[0].week} scoreboard, ${season}`, cards ? `Every matchup for the week${live ? ", live: scores update when you hit Refresh" : ""}. The gold arrow marks the winner.` : "Every matchup for the week. The winner's bar is blue.",
       [card("Top score", f1(hi.p), `${esc2(hi.t)} vs ${esc2(hi.o)}`), card("Lowest score", f1(lo.p), `${esc2(lo.t)} vs ${esc2(lo.o)}`),
        card("Closest game", f1(Math.abs(N(close.pts1) - N(close.pts2))), `${esc2(close.team1)} vs ${esc2(close.team2)}`),
        card("Biggest blowout", f1(Math.abs(N(blow.pts1) - N(blow.pts2))), `${esc2(N(blow.pts1) > N(blow.pts2) ? blow.team1 : blow.team2)} won`)],
-      `<div class="chartbox"><div class="mcards">${mc}</div></div>`);
+      cards || `<div class="chartbox"><div class="mcards">${mc}</div></div>`);
   } else if (rep === "weekly-points") {
     const done = rows.filter(r => r.result !== "" || N(r.points) > 0);
     const teams = [...new Set(done.map(r => r.team))], weeks = [...new Set(done.map(r => +r.week))].sort((a, b) => a - b);

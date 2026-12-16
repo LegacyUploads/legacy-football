@@ -20,6 +20,19 @@ A personal, read-only stats tool for one private Yahoo fantasy football league t
 
 Finished seasons are saved locally after the first download, so weekly updates only pull the current season.
 
+## Pages
+
+The menu on the left groups every page (it collapses to icons; on a phone it opens from the top-left button). Press **Ctrl K** to jump to any page or manager, and use the **Season** and **Week** pickers at the top; they stay put as you move around. Every page has its own address (for example `#/weekly/2026/13` or `#/manager/<id>`), so refresh and back/forward work.
+
+- **Home:** this week's scores, The Weekly teaser, playoff picture, standings, power movers, the Plate, and league history highlights.
+- **This week:** The Weekly (the recap, with tone, export and "copy for group chat") and the Scoreboard.
+- **Season:** Standings, Power Rankings, Playoff Odds, Weekly scoring (heat map), Team vs Team, Team schedule, Rosters, Players, Transactions, Draft.
+- **History:** Managers (and each manager's profile; All-time standings is a tab there), Trophy Room (champions and the Plate), Record Book, Head-to-head, Rivalry grid, Luck Lab, Median scoring, Schedule swap, Elo & the Belt.
+- **League:** Teams and managers, Scoring settings, League details (the Plate's name and first season, and this season's buy-in and payouts; saved on this PC only).
+- **Broadcast** (top right) plays the selected week as a full-screen slideshow for the stream: arrow keys step, Space pauses, Esc exits. The expand icon next to it enlarges the current page instead.
+
+The page code lives in `web/`: `js/router.js` (menu and addresses), `js/components.js` and `js/charts.js` (shared pieces), `js/pages-*.js` (the 1.4 pages), `js/broadcast.js`, and the styles in `css/`.
+
 ## Weekly rosters (optional, one-time download)
 
 Rosters (who started, who sat, every player's points) unlock the lineup awards: optimal lineups, bench points,
@@ -43,7 +56,7 @@ edited from the app (`/api/lore/save`), so nobody has to touch JSON; the rest ca
 optional:
 
 ```json
-{"trophy_name": "The Legacy Cup", "sacko_name": "The Plate",
+{"trophy_name": "", "sacko_name": "The Plate",
  "managers": {"<pid>": {"display_name": "", "favorite_team": "", "philosophy": "", "dont_mention": ["..."]}},
  "hall_of_fame_manual": [{"title": "", "pid": "", "season": 2019, "text": "", "kind": "season"}],
  "hall_of_shame_manual": [], "commissioner_notes": {"2026-13": "Dues are due."},

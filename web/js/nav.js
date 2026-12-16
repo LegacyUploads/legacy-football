@@ -1,28 +1,39 @@
-// nav.js - app shell: start-up, sign-in and demo mode, league/season pickers, sidebar, stream mode.
+// nav.js - start-up: status, sign-in dialog and demo mode, league list and team pickers, then the first route.
 // Loaded last: it wires the page together and calls init().
+
+// ============================================================ chrome that needs icons
+function decorate() {
+  $("railBtn").innerHTML = icon("rail");
+  $("searchBtn").innerHTML = `${icon("search")}<span class="lbl">Search pages and managers</span><kbd>Ctrl K</kbd>`;
+  $("goBtn").innerHTML = `${icon("refresh")}<span class="tb-hide-m">Refresh</span>`;
+  $("goBtn").setAttribute("aria-label", "Refresh");
+  $("presentBtn").innerHTML = icon("expand");
+  $("bcastBtn").innerHTML = `${icon("cast")}<span class="tb-hide-m">Broadcast</span>`;
+  $("bcastBtn").setAttribute("aria-label", "Broadcast the selected week");
+  $("palIcon").innerHTML = icon("search");
+  renderNav();
+  setRail(!!store.get("rail", false));
+}
 
 // ============================================================ start-up
 async function init() {
+  decorate();
   STATUS = await call("/api/status");
   $("appVer").textContent = "v" + STATUS.version;
-  const y = STATUS.this_year, seasons = [];
-  // NFL season year = the year it kicks off (Jan/Feb games belong to last year's season)
-  const cur = new Date().getMonth() < 2 ? y - 1 : y;
-  for (let s = cur; s >= cur - 10; s--) seasons.push([s, s]);
-  opts($("season"), seasons);
   opts($("report"), Object.entries(STATUS.reports).map(([k, v]) => [k, v.label]));
-  fillVsYears(seasons.map(s => s[0]));
-  opts($("week"), [["", "Current"], ...Array.from({length:18}, (_, i) => [i+1, "Week " + (i+1)])]);
+  fillSeasonPicker();
   $("ruri").value = STATUS.redirect_uri && STATUS.redirect_uri !== "oob" ? STATUS.redirect_uri : "https://localhost:8080";
   $("demoBtn").textContent = STATUS.demo ? "Demo mode: ON" : "Demo mode: OFF";
+  $("demoBtn").setAttribute("aria-pressed", String(!!STATUS.demo));
   $("demoPill").classList.toggle("hidden", !STATUS.demo);
   $("signinBtn").classList.toggle("hidden", STATUS.demo);
   setAuth(STATUS.signed_in);
   toggleFields();
-  if (STATUS.signed_in) loadLeagues().then(() => { if ($("league").value) navTo("r:standings"); });
+  if (STATUS.signed_in) { await loadLeagues(); await loadLore(); }
+  route();
 }
 function setAuth(ok) {
-  $("authPill").textContent = ok ? "Signed in" : "Not signed in";
+  $("authPill").textContent = ok ? (STATUS.demo ? "Demo league" : "Signed in") : "Not signed in";
   $("authPill").classList.toggle("ok", ok);
   $("signinBtn").textContent = ok ? "Re-connect Yahoo" : "Sign in to Yahoo";
   if (!ok) $("authDlg").showModal();
@@ -30,14 +41,18 @@ function setAuth(ok) {
 function toggleFields() {
   const f = (STATUS.reports[$("report").value] || {}).fields || [];
   document.querySelectorAll("[data-f]").forEach(el => el.classList.toggle("hidden", !f.includes(el.dataset.f)));
-  $("repBar").classList.toggle("hidden", !f.length);
+  $("repBar").classList.toggle("hidden", !f.some(x => x !== "week"));
 }
 
+// The league list comes from the newest season Yahoo has for you (last season if this one isn't set up yet).
 async function loadLeagues() {
   $("league").innerHTML = "<option>Loading…</option>";
   try {
-    const d = await call("/api/leagues", {season: $("season").value});
-    if (!d.rows.length) { opts($("league"), [["", "No leagues that season"]]); return; }
+    const y = STATUS.this_year || new Date().getFullYear(), cur = new Date().getMonth() < 2 ? y - 1 : y;
+    let d = null;
+    for (const s of [cur, cur - 1]) { d = await call("/api/leagues", {season: s}); if (d.rows.length) break; }
+    LEAGUES = d.rows;
+    if (!d.rows.length) { opts($("league"), [["", "No leagues found"]]); return; }
     opts($("league"), d.rows.map(r => [r.league_key, `${r.name} (${r.teams} teams)`]));
     const def = STATUS.default_league;
     const match = d.rows.find(r => r.league_key === def || String(r.league_id) === String(def));
@@ -46,10 +61,18 @@ async function loadLeagues() {
     loadTeams();
   } catch (e) { opts($("league"), [["", "Couldn't load leagues"]]); showErr($("err"), e); }
 }
+const anchorSeason = () => +((LEAGUES.find(r => r.league_key === anchorLeague()) || {}).season) || null;
+// Yahoo gives every season its own league key; reports for a past season use that season's key (from history).
+async function leagueFor(season) {
+  if (!season || +season === anchorSeason()) return anchorLeague();
+  try { await ensureHistory(); } catch (e) { return anchorLeague(); }
+  const si = seasonInfo(season);
+  return si && si.league_key ? si.league_key : anchorLeague();
+}
 async function loadTeams() {
-  if (!$("league").value) return;
+  if (!anchorLeague()) return;
   try {
-    const d = await call("/api/teams", {league: $("league").value});
+    const d = await call("/api/teams", {league: await leagueFor(STATE.season)});
     const tm = d.rows.map(r => [r.team_id, `${r.team} — ${r.manager}`]);
     opts($("team"), tm, true); opts($("team2"), tm, true);
     if ($("team2").value === $("team").value && tm.length > 1) $("team2").value = tm[1][0];
@@ -58,14 +81,10 @@ async function loadTeams() {
 
 // ============================================================ pickers
 $("report").onchange = toggleFields;
-$("season").onchange = () => { fillVsYears([...$("season").options].map(o => o.value)); STATUS.signed_in && loadLeagues(); };
-// Changing the league: load its teams, forget the old league's history, then reopen the report on screen.
+// Changing the league: forget the old league's history and data, then reopen the page on screen.
 $("league").onchange = () => {
-  loadTeams(); setLgName();
-  forgetHistory();
-  setTimeout(() => {
-    const cur = document.querySelector(".nav.on"); if (cur && cur.dataset.go.startsWith("r:")) navTo(cur.dataset.go);
-  }, 400);
+  setLgName(); forgetHistory(); clearApiCache();
+  loadTeams(); route();
 };
 function setLgName() { const t = $("league").selectedOptions[0]?.textContent || ""; $("lgName").textContent = $("league").value ? t.replace(/ \(\d+ teams\)$/, "") : ""; }
 
@@ -83,46 +102,24 @@ $("openYahoo").onclick = async () => {
 $("finishAuth").onclick = async () => {
   showErr($("authErr"), null);
   try { await call("/api/auth/finish", {code: $("code").value});
-        $("authDlg").close(); STATUS.signed_in = true; setAuth(true); loadLeagues(); }
+        $("authDlg").close(); STATUS.signed_in = true; setAuth(true); await loadLeagues(); route(); }
   catch (e) { showErr($("authErr"), e); }
 };
 
-// ============================================================ stream mode
-function setStream(on) {
-  document.body.classList.toggle("stream", on);
-  $("streamExit").classList.toggle("hidden", !on);
+// a small promise-based confirm, styled like the rest of the app
+function confirmBox(title, text, yes = "Continue") {
+  return new Promise(res => {
+    const d = $("confirmDlg"); $("confirmTitle").textContent = title; $("confirmText").textContent = text; $("confirmYes").textContent = yes;
+    const done = v => { d.close(); res(v); };
+    $("confirmYes").onclick = () => done(true); $("confirmNo").onclick = () => done(false);
+    d.oncancel = () => res(false);
+    d.showModal(); $("confirmNo").focus();
+  });
 }
-$("streamBtn").onclick = () => setStream(true);
-$("streamExit").onclick = () => setStream(false);
-document.addEventListener("keydown", e => { if (e.key === "Escape") setStream(false); });
 
-// ============================================================ sidebar navigation
-function showSection(n) {
-  $("goBtn").classList.toggle("hidden", n !== "reports");
-  $("tab-reports").classList.toggle("hidden", n !== "reports");
-  $("tab-history").classList.toggle("hidden", n !== "history");
-}
-function navMark(key) {
-  let label = "";
-  document.querySelectorAll(".nav").forEach(b => { const on = b.dataset.go === key; b.classList.toggle("on", on); if (on) label = b.textContent; });
-  if (label) $("pageTitle").textContent = label;
-}
-async function navTo(key) {
-  const [kind, v] = key.split(":");
-  navMark(key);
-  if (kind === "r") {
-    showSection("reports");
-    $("report").value = v; toggleFields(); go();
-  } else {
-    showSection("history");
-    if (!H) await loadHistory(false);
-    if (H) setView(v);
-  }
-}
-document.querySelectorAll(".nav").forEach(b => b.onclick = () => navTo(b.dataset.go));
 // filters reload the open report as soon as they change
-["team", "team2", "vsyear", "week", "position", "status", "sort", "txtype", "count", "search"].forEach(id =>
+["team", "team2", "vsyear", "position", "status", "sort", "txtype", "count", "search"].forEach(id =>
   $(id).addEventListener("change", () => { if (!$("tab-reports").classList.contains("hidden")) go(); }));
 
 // ============================================================ go
-init().catch(e => showErr($("err"), e));
+init().catch(e => { showErr($("err"), e); $("page").innerHTML = stateBox("The app didn't start", esc2(e.message || e), {err: true}); });
