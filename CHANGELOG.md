@@ -7,6 +7,18 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.4.0 (2026-12-16)
+
+- **New look and navigation**: the menu is grouped into This week, Season, History and League, and collapses to icons. The Season and Week pickers stay put as you move between pages. Ctrl K jumps to any page or manager, and every page has its own address, so refresh and back work. Home is the new start page, and it all works on a phone.
+- **Manager badges**: every manager has their own color and initials badge everywhere, with marks for the reigning champion, the Belt and the Plate.
+- **The Weekly**: a recap for any week with a headline, Game of the Week, awards, power rankings, the playoff picture, the Plate watch and a paragraph for every manager, in four tones (Broadcast, Hype, Analyst, Roast). Every number is checked against the data. Copy it for the group chat or export the week to a file.
+- **The Plate**: last place at the end of the regular season gets it. Plate odds all season, a Plate line in the standings, the hand-off in The Weekly and the full history in the Trophy Room.
+- **New pages**: Home; Standings with expected wins, luck, streaks, last 5, trend lines and playoff odds; Power Rankings; Playoff Odds (as a percent or American odds); Managers and a profile for each manager; Trophy Room; Record Book; Luck Lab; Elo & the Belt.
+- **Broadcast**: plays the selected week as a full-screen slideshow for the stream.
+- **Player details (optional)**: a one-time download of weekly rosters, saved on your PC and never repeated. It adds top performers, bench points and lineup awards to The Weekly.
+- **League details**: set the season the Plate started and this season's buy-in and payouts, which only show as what's at stake this season. Saved on your PC only.
+- **Demo league** now has 12 teams and player-level data. The old demo data is rebuilt automatically.
+
 ## 1.3.0 (2026-12-15)
 
 - **Schedule swap** in League History: every team's record with every other team's schedule for any season, as a color-coded grid (gold = actual, blue = better, red = worse), with all-play win %, each team's best schedule, a chart of possible wins with any schedule, and who was most robbed or luckiest.
