@@ -11,8 +11,10 @@ computed, so build one per loaded history and reuse it.
 
 import math
 import random
+import re
 import statistics
 from collections import defaultdict
+from decimal import ROUND_HALF_UP, Decimal
 
 import yff_rosters
 
@@ -28,6 +30,96 @@ PLATE_TEXT = ('A license plate cover that says "I suck at Fantasy Football". Las
 
 _ODDS_CACHE = {}        # (league key, season, data signature) -> odds by week
 _NORM = []
+
+
+# --------------------------------------------------------------------------- display numbers (the UI's rules)
+#
+# One rule everywhere: round half-up from the decimal text of the number (120.05 -> 120.1), never Python's
+# round(). Derived numbers (margins, gaps) are computed from the rounded parts that are shown next to them.
+
+MINUS = "\u2212"
+
+
+def q(x, d=1):
+    """x rounded half-up to d decimals, as a Decimal."""
+    return Decimal(str(float(x))).quantize(Decimal(1).scaleb(-d), rounding=ROUND_HALF_UP)
+
+
+def num(x, d=1, comma=True):
+    """Display text for a number: 1,505.2 / \u22123.4 (real minus sign)."""
+    v = q(x, d)
+    body = format(abs(v), (",." if comma else ".") + f"{d}f")
+    return (MINUS if v < 0 else "") + body
+
+
+def signed(x, d=1):
+    """+38.1 / \u221228.2 / 0.0."""
+    v = q(x, d)
+    return ("+" if v > 0 else MINUS if v < 0 else "") + format(abs(v), f",.{d}f")
+
+
+def dgap(a, b, d=1):
+    """a - b computed from the displayed (rounded) parts, as a Decimal."""
+    return q(a, d) - q(b, d)
+
+
+def pair_dec(a, b):
+    """Decimals for a pair of scores: 2 when they'd look the same at 1 decimal or differ by under 0.1."""
+    return 2 if q(a, 1) == q(b, 1) or abs(float(a) - float(b)) < 0.1 else 1
+
+
+def half_pct(p):
+    """A share as a whole percent, half-up (efficiency, one-man show): 0.335 -> 34."""
+    return int(q(float(p) * 100, 0))
+
+
+def share_pct(p):
+    """A share as display text ('34%'), never '100%' short of all of it or '0%' above nothing."""
+    v = half_pct(p)
+    if v >= 100 and p < 1:
+        return ">99%"
+    if v <= 0 < p:
+        return "<1%"
+    return f"{v}%"
+
+
+def odds_pct(p, yes=False, no=False):
+    """(text, number shown, show American odds?) for a probability, by the UI's rules: '100%' only when
+    mathematically certain, '0%' only when mathematically out, '<1%' and '>99%' near the ends, American odds
+    only between 1% and 99%."""
+    if yes:
+        return "100%", 100, False
+    if no:
+        return "0%", 0, False
+    p = float(q(p, 3))  # the same 3-decimal number /api/insights gives
+    if p >= 0.995:
+        return ">99%", 99, False
+    if p < 0.005:
+        return "<1%", 1, False
+    v = min(99, max(1, int(q(p * 100, 0))))
+    return f"{v}%", v, True
+
+
+def odds_texts(o):
+    """Display text for one team's odds, by the rules above: {"playoff", "bye", "title", "last"}. '100%' and
+    '0%' only when certain: clinched / eliminated / the Plate decided, or a finished season."""
+    fin = o.get("final", False)
+    out_ = o.get("eliminated", False)
+
+    def t(p, yes, no):
+        return odds_pct(p, yes or (fin and p >= 1), no or (fin and p <= 0))[0]
+    return {"playoff": t(o["playoff"], o.get("clinched", False), out_),
+            "bye": t(o["bye"], False, out_),
+            "title": t(o["title"], False, out_),
+            "last": t(o["last"], o.get("plate_clinched", False), o.get("plate_safe", False))}
+
+
+def american_pct(v):
+    """American odds from the whole percent that is shown (derived from the displayed number)."""
+    a = american(v / 100.0)
+    if a is None:
+        return None
+    return ("+" if a > 0 else MINUS) + str(abs(a))
 
 
 def r2(x):
@@ -106,7 +198,9 @@ def american(p):
     """American odds for a probability: 20% -> +400, 75% -> -300 (None at 0 or 1)."""
     if p is None or p <= 0 or p >= 1:
         return None
-    return round(100 * (1 - p) / p) if p < 0.5 else -round(100 * p / (1 - p))
+    if p <= 0.5:  # even money is +100
+        return int(q(100 * (1 - p) / p, 0))
+    return -int(q(100 * p / (1 - p), 0))
 
 
 def ordinal(n):
@@ -600,7 +694,7 @@ class SeasonView:
                       "title": 1.0 if ranks.get(p) == 1 else 0.0,
                       "last": 1.0 if p == plate else 0.0,
                       "seed_dist": sd, "clinched": inn, "eliminated": not inn,
-                      "plate_clinched": p == plate, "plate_safe": p != plate}
+                      "plate_clinched": p == plate, "plate_safe": p != plate, "final": True}
         return out
 
     def odds_by_week(self):
@@ -1049,12 +1143,18 @@ class LeagueStats:
 # --------------------------------------------------------------------------- formatting helpers
 
 def fmt1(x):
-    """Points for prose: 1 decimal."""
-    return f"{x:.1f}"
+    """Points for prose: 1 decimal, half-up."""
+    return num(x, 1)
 
 
 def pct(x):
-    return int(round(100 * x))
+    return half_pct(x)
+
+
+def pair_text(a, b):
+    """(winner text, loser text, margin text, decimals) with 2 decimals for close pairs."""
+    d = pair_dec(a, b)
+    return num(a, d), num(b, d), num(dgap(a, b, d), d), d
 
 
 def words(text):
@@ -1063,60 +1163,175 @@ def words(text):
 
 # --------------------------------------------------------------------------- power blurbs
 
-def power_blurb(lg, year, week, pid, row, streak=None):
-    """One sentence of 20 words or fewer, with the numbers it used (for the facts check). The first
-    situation that applies wins (big move, top or bottom, record vs all-play, streak, steady)."""
+# --------------------------------------------------------------------------- phrase variety
+
+_NUMBER = re.compile(r"[+\u2212-]?\$?\d[\d,]*(?:\.\d+)?%?")
+
+
+def split_sentences(text):
+    text = re.sub(r"\b(No|vs)\. ", r"\1 ", str(text or ""))
+    return [x.strip() for x in re.split(r"(?<=[.!?])\s+", text) if x.strip()]
+
+
+def mask(sentence, names=()):
+    """A sentence with names and numbers blanked out, to compare phrasings: two sentences that mask the same
+    are the same template."""
+    s = sentence
+    for n in names:
+        if n:
+            s = s.replace(n, "@")
+    s = _NUMBER.sub("#", s)
+    s = re.sub(r"#(?:st|nd|rd|th)\b", "#th", s)
+    s = re.sub(r"\b(#[\w-]*\s+\w+?)s\b", r"\1", s)       # "1 team" / "2 teams"
+    s = re.sub(r"\b[Aa]n?\b", "a", s)
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+class Phrasebook:
+    """Remembers every sentence written for one recap (masked), so no phrasing is used twice."""
+
+    def __init__(self, names=()):
+        self.names = sorted({n for n in names if n}, key=len, reverse=True)
+        self.used = set()
+
+    def fresh(self, text):
+        return all(mask(x, self.names) not in self.used for x in split_sentences(text))
+
+    def claim(self, text):
+        if not text or not self.fresh(text):
+            return False
+        for x in split_sentences(text):
+            self.used.add(mask(x, self.names))
+        return True
+
+
+# --------------------------------------------------------------------------- power blurbs
+
+BLURB_UP = ["Up {d} spots; a {l3}% all-play over the last 3 weeks says this climb is real.",
+            "Climbs {d} spots on the back of a {l3}% all-play mark in the last 3 weeks.",
+            "A {d}-spot jump. {ppg} points a game will do that.",
+            "Rises {d} places after a {l3}% all-play stretch.",
+            "Up {d} to No. {rank}, riding {ppg} points a game.",
+            "Moves up {d} spots; the last 3 weeks produced a {l3}% all-play mark.",
+            "Gains {d} spots and looks like a different team lately."]
+BLURB_DOWN = ["Slides {d} spots as the all-play cooled to {l3}% over the last 3 weeks.",
+              "Down {d} spots. The last 3 weeks produced a {l3}% all-play mark.",
+              "A {d}-spot drop; {ppg} points a game is starting to look like the ceiling.",
+              "Falls {d} places to No. {rank} after a {l3}% all-play stretch.",
+              "Drops {d} spots; the recent form ({l3}% all-play) is the worry.",
+              "Loses {d} spots. {ppg} points a game hasn't been enough lately.",
+              "Down {d} to No. {rank}, and the last 3 weeks explain why."]
+BLURB_TOP = ["The class of the league: {ap}% all-play and {ppg} points a game.",
+             "No. 1 with a bullet. {rec} and a {ap}% all-play mark.",
+             "Top spot, earned: {ppg} points a game, {ap}% all-play.",
+             "Still the team to beat: {rec}, {ap}% all-play."]
+BLURB_BOTTOM = ["{ppg} points a game ranks last; the {ap}% all-play agrees.",
+                "Bottom of the board at {rec}. The all-play ({ap}%) offers no defense.",
+                "Last in the poll. {ppg} points a game has to climb, fast.",
+                "No. {rank} of {n}: {rec} with a {ap}% all-play."]
+BLURB_UNLUCKY = ["The record says {rec}; a {ap}% all-play says this team deserves better.",
+                 "{rec} undersells it. The all-play is {ap}%.",
+                 "Better than {rec} suggests: {ap}% all-play.",
+                 "A {ap}% all-play team stuck at {rec}."]
+BLURB_LUCKY = ["{rec} with only a {ap}% all-play. Living right, for now.",
+               "A {rec} record built on a {ap}% all-play. The schedule has been kind.",
+               "{rec}, but a {ap}% all-play says the bill is coming.",
+               "Outrunning a {ap}% all-play at {rec}."]
+BLURB_HOT = ["Won {k} straight; the {ap}% all-play backs it up.", "{k} wins in a row at {ppg} points a game.",
+             "Riding a {k}-game win streak into next week.", "Hot: {k} straight wins and a {l3}% all-play lately."]
+BLURB_COLD = ["Lost {k} straight. {ppg} points a game needs another gear.", "{k} losses in a row; the all-play sits at {ap}%.",
+              "A {k}-game skid, and the all-play ({ap}%) explains it.", "Cold: {k} straight losses at {ppg} points a game."]
+BLURB_STEADY = ["{rec}, {ap}% all-play, {ppg} points a game. Steady at No. {rank}.",
+                "Holds at No. {rank} on a {ap}% all-play and {ppg} points a game.",
+                "Unchanged at No. {rank}; {ppg} points a game keeps it there.",
+                "Stays put at No. {rank} with a {ap}% all-play.",
+                "No movement at No. {rank}: {rec}, {ppg} points a game.",
+                "Parked at No. {rank} for another week."]
+BLURB_ANY = ["Sits No. {rank} on a {ap}% all-play and {ppg} points a game.",
+             "{ppg} points a game and a {ap}% all-play put this team at No. {rank}.",
+             "{rec} with a {ap}% all-play; No. {rank} this week.",
+             "No. {rank}: {ppg} points a game, {l3}% all-play over the last 3 weeks.",
+             "A {ap}% all-play team, No. {rank} in the poll.",
+             "{rec} and No. {rank}, scoring {ppg} a game.",
+             "In the No. {rank} spot with a {l3}% all-play lately.",
+             "{ppg} points a game earns the No. {rank} spot.",
+             "The all-play ({ap}%) has this team at No. {rank}.",
+             "Checks in at No. {rank} with {ppg} points a game.",
+             "No. {rank} on the strength of a {ap}% all-play.",
+             "Scoring {ppg} a game, good for No. {rank}."]
+
+
+def power_blurb_options(lg, year, week, pid, row, streak=None):
+    """Candidate blurbs (20 words or fewer) in order of preference, each with the numbers it uses."""
     rng = random.Random(f"power-{year}-{week}-{pid}")
     rank, prev = row["rank"], row.get("prev_rank")
-    ap, l3, ppg = pct(row["allplay_pct"]), pct(row["last3_pct"]), round(row["ppg"], 1)
+    ap, l3 = pct(row["allplay_pct"]), pct(row["last3_pct"])
+    ppg = num(row["ppg"])
     rec = row["record"]
-    rs = rec_str(rec)
-    nums = [rank, ap, l3, ppg, rec["w"], rec["l"], rec["t"], 3]
-    if prev:
-        nums += [prev, abs(prev - rank)]
     n = len(lg.season(year).pids)
+    kw = {"rank": rank, "ap": ap, "l3": l3, "ppg": ppg, "rec": rec_str(rec), "n": n}
+    nums = [rank, ap, l3, float(q(row["ppg"])), rec["w"], rec["l"], rec["t"], 3, n]
     groups = []
     if prev and prev - rank >= 2:
-        d = prev - rank
-        groups.append([f"Up {d} spots; a {l3}% all-play over the last 3 weeks says this climb is real.",
-                       f"Climbs {d} spots on the back of a {l3}% all-play mark in the last 3 weeks.",
-                       f"A {d}-spot jump. {ppg} points a game will do that."])
+        kw["d"] = prev - rank
+        groups.append(BLURB_UP)
     if prev and rank - prev >= 2:
-        d = rank - prev
-        groups.append([f"Slides {d} spots as the all-play cooled to {l3}% over the last 3 weeks.",
-                       f"Down {d} spots. The last 3 weeks produced a {l3}% all-play mark.",
-                       f"A {d}-spot drop; {ppg} points a game is starting to look like the ceiling."])
+        kw["d"] = rank - prev
+        groups.append(BLURB_DOWN)
+    if prev:
+        nums += [prev, abs(prev - rank)]
     if rank == 1:
-        groups.append([f"The class of the league: {ap}% all-play and {ppg} points a game.",
-                       f"No. 1 with a bullet. {rs} and a {ap}% all-play mark.",
-                       f"Top spot, earned: {ppg} points a game, {ap}% all-play."])
+        groups.append(BLURB_TOP)
     if rank == n:
-        groups.append([f"{ppg} points a game ranks last; the {ap}% all-play agrees.",
-                       f"Bottom of the board at {rs}. The all-play ({ap}%) offers no defense.",
-                       f"Last in the poll. {ppg} points a game has to climb, fast."])
+        groups.append(BLURB_BOTTOM)
     if win_pct(rec) + 0.15 < row["allplay_pct"]:
-        groups.append([f"The record says {rs}; a {ap}% all-play says this team deserves better.",
-                       f"{rs} undersells it. The all-play is {ap}%."])
+        groups.append(BLURB_UNLUCKY)
     elif win_pct(rec) > row["allplay_pct"] + 0.15:
-        groups.append([f"{rs} with only a {ap}% all-play. Living right, for now.",
-                       f"A {rs} record built on a {ap}% all-play. The schedule has been kind."])
+        groups.append(BLURB_LUCKY)
     if streak and streak[0] in "WL" and int(streak[1:]) >= 3:
-        k = int(streak[1:])
-        nums.append(k)
-        groups.append([f"Won {k} straight; the {ap}% all-play backs it up.", f"{k} wins in a row at {ppg} points a game."]
-                      if streak[0] == "W" else
-                      [f"Lost {k} straight. {ppg} points a game needs another gear.", f"{k} losses in a row; the all-play sits at {ap}%."])
+        kw["k"] = int(streak[1:])
+        nums.append(kw["k"])
+        groups.append(BLURB_HOT if streak[0] == "W" else BLURB_COLD)
     if prev == rank:
-        groups.append([f"{rs}, {ap}% all-play, {ppg} points a game. Steady at No. {rank}.",
-                       f"Holds at No. {rank} on a {ap}% all-play and {ppg} points a game."])
-    groups.append([f"Sits No. {rank} on a {ap}% all-play and {ppg} points a game.",
-                   f"{ppg} points a game and a {ap}% all-play put this team at No. {rank}.",
-                   f"{rs} with a {ap}% all-play; No. {rank} this week."])
-    for opts in groups:
-        opts = [o for o in opts if words(o) <= 20]
-        if opts:
-            return rng.choice(opts), nums
-    return f"No. {rank}.", nums
+        groups.append(BLURB_STEADY)
+    groups.append(BLURB_ANY)
+    out = []
+    for grp in groups:
+        opts = list(grp)
+        rng.shuffle(opts)
+        for o in opts:
+            try:
+                t = o.format(**kw)
+            except KeyError:
+                continue
+            if words(t) <= 20:
+                out.append((re.sub(r"\b([Aa]) (?=8|1[18](?:[.\-%]|\b))", lambda m: m.group(1) + "n ", t), nums))
+    return out or [(f"No. {rank}.", nums)]
+
+
+def power_blurbs(lg, year, week, book=None):
+    """pid -> (blurb, numbers) for every team in a week, no phrasing used twice (a Phrasebook may be shared
+    with the rest of a recap)."""
+    key = ("blurbs", year, week)
+    if book is None and key in lg._cache:
+        return lg._cache[key]
+    sv = lg.season(year)
+    rows = sv.power().get(week, {})
+    own = book is None
+    book = book or Phrasebook()
+    out = {}
+    for pid, row in sorted(rows.items(), key=lambda kv: kv[1]["rank"]):
+        opts = power_blurb_options(lg, year, week, pid, row, streak_of(sv.results_seq(pid, week)))
+        pick = next((o for o in opts if book.claim(o[0])), None)
+        out[pid] = pick or opts[-1]
+    if own:
+        lg._cache[key] = out
+    return out
+
+
+def power_blurb(lg, year, week, pid, row, streak=None):
+    """One team's blurb for a week (unique within that week's set)."""
+    return power_blurbs(lg, year, week).get(pid) or power_blurb_options(lg, year, week, pid, row, streak)[0]
 
 
 # --------------------------------------------------------------------------- insights (/api/insights)
@@ -1150,6 +1365,8 @@ def insights(lg, year, week=None):
                     max([g["week"] for g in sv.upcoming] or [0])])
     seeds = sv.seeds_final() if (sv.finished or sv.weeks_played >= sv.reg_weeks) and week is None else \
         {p: i + 1 for i, p in enumerate(sv.seed_order(week))}
+    # rank = the regular-season standing as of that week (wins + ties/2, then points for), finished seasons too
+    standing = {p: i + 1 for i, p in enumerate(sv.seed_order(None if week is None else min(sv.reg_weeks, last_w or 0)))}
     teams = []
     for pid in sv.pids:
         s, l = st[pid], lt[pid]
@@ -1157,7 +1374,7 @@ def insights(lg, year, week=None):
         p = pw.get(pid)
         o = (odds or {}).get(pid)
         blurb = power_blurb(lg, year, last_w, pid, p, streak_of(seq))[0] if p else None
-        rank = (sv.yahoo_rank.get(pid) if week is None else None) or seeds.get(pid)
+        rank = standing.get(pid)
         person = lg.people.get(pid, {})
         teams.append({
             "pid": pid, "team": sv.team.get(pid), "logo": person.get("logo", ""), "name": lg.name(pid),
@@ -1174,7 +1391,7 @@ def insights(lg, year, week=None):
                      "prev_playoff": r3(prev[pid]["playoff"]) if prev and pid in prev else None,
                      "clinched": o["clinched"], "eliminated": o["eliminated"],
                      "plate_clinched": o.get("plate_clinched", False), "plate_safe": o.get("plate_safe", False),
-                     "seed_dist": [r3(x) for x in o["seed_dist"]]} if o else None,
+                     "seed_dist": [r3(x) for x in o["seed_dist"]], "text": odds_texts(o)} if o else None,
             "elo": r2(elo.get(pid)) if pid in elo else None, "belt": belt == pid,
             "plate_holder": plate["holder"] == pid,
             "playoff_result": sv.playoff_result(pid),
@@ -1220,8 +1437,9 @@ AWARDS = {  # id: (name, kind, data)
 
 
 def _award(aid, pid, value, **info):
+    """value is the display text (same precision as the recap: 1 decimal, 2 for close pairs, signs for +/-)."""
     name, kind, data = AWARDS[aid]
-    return {"id": aid, "name": name, "kind": kind, "pid": pid, "value": f"{value:.2f}" if isinstance(value, float) else str(value),
+    return {"id": aid, "name": name, "kind": kind, "pid": pid, "value": value if isinstance(value, str) else num(value),
             "data": info.pop("data", data), "info": info}
 
 
@@ -1281,26 +1499,35 @@ def week_awards(lg, year, week):
     rank = sv.week_rank(week)
     n = len(sc)
     out = []
+
+    def gdec(p):
+        """Decimals for p's game: 2 in a close pair, else 1."""
+        g = sv.opp[week][p]
+        return pair_dec(g["ap"], g["bp"])
+
+    def shown(p):
+        """A team's score as the recap shows it (2 decimals in a close pair)."""
+        return num(sc[p], gdec(p))
     top = min(sc, key=lambda p: (-sc[p], p))
     low = min(sc, key=lambda p: (sc[p], p))
-    out.append(_award("top_dog", top, sc[top], opp=side(sv.opp[week][top], top)[1], allplay=ap[top]))
-    out.append(_award("sacko_week", low, sc[low], opp=side(sv.opp[week][low], low)[1], allplay=ap[low]))
+    out.append(_award("top_dog", top, shown(top), opp=side(sv.opp[week][top], top)[1], allplay=ap[top]))
+    out.append(_award("sacko_week", low, shown(low), opp=side(sv.opp[week][low], low)[1], allplay=ap[low]))
     decided = [g for g in gs if g["ap"] != g["bp"]]
     win = lambda g: g["a"] if g["ap"] > g["bp"] else g["b"]
     lose = lambda g: g["b"] if g["ap"] > g["bp"] else g["a"]
     margin = lambda g: abs(g["ap"] - g["bp"])
     if decided:
         bg = max(decided, key=lambda g: (margin(g), g["a"]))
-        out.append(_award("blowout", win(bg), round(margin(bg), 2), opp=lose(bg), ws=sc[win(bg)], ls=sc[lose(bg)]))
+        out.append(_award("blowout", win(bg), pair_text(sc[win(bg)], sc[lose(bg)])[2], opp=lose(bg), ws=sc[win(bg)], ls=sc[lose(bg)]))
         ng = min(decided, key=lambda g: (margin(g), g["a"]))
-        out.append(_award("nail_biter", win(ng), round(margin(ng), 2), opp=lose(ng), ws=sc[win(ng)], ls=sc[lose(ng)]))
+        out.append(_award("nail_biter", win(ng), pair_text(sc[win(ng)], sc[lose(ng)])[2], opp=lose(ng), ws=sc[win(ng)], ls=sc[lose(ng)]))
         losers = [lose(g) for g in decided]
         winners = [win(g) for g in decided]
         apv = lambda p: ap[p]["w"] + ap[p]["t"] / 2
         db = max(losers, key=lambda p: (apv(p), sc[p], p))
-        out.append(_award("deserved_better", db, sc[db], allplay=ap[db], opp=side(sv.opp[week][db], db)[1]))
+        out.append(_award("deserved_better", db, shown(db), allplay=ap[db], opp=side(sv.opp[week][db], db)[1]))
         ga = min(winners, key=lambda p: (apv(p), sc[p], p))
-        out.append(_award("got_away", ga, sc[ga], allplay=ap[ga], opp=side(sv.opp[week][ga], ga)[1]))
+        out.append(_award("got_away", ga, shown(ga), allplay=ap[ga], opp=side(sv.opp[week][ga], ga)[1]))
         # situational (M)
         ups = []
         for g in decided:
@@ -1310,18 +1537,18 @@ def week_awards(lg, year, week):
         if ups:
             wp, w_, l_, src = min(ups, key=lambda x: (x[0], x[1]))
             if wp < UPSET_WP:
-                out.append(_award("upset", w_, f"{pct(wp)}%", wp=wp, source=src, opp=l_, ws=sc[w_], ls=sc[l_],
+                out.append(_award("upset", w_, odds_pct(wp)[0], wp=wp, source=src, opp=l_, ws=sc[w_], ls=sc[l_],
                                   data="M+P" if src == "yahoo" else "M"))
         hl = max(losers, key=lambda p: (sc[p], p))
         if rank[hl] <= 3 and n >= 6:
-            out.append(_award("highest_in_loss", hl, sc[hl], rank=rank[hl], opp=side(sv.opp[week][hl], hl)[1]))
+            out.append(_award("highest_in_loss", hl, shown(hl), rank=rank[hl], opp=side(sv.opp[week][hl], hl)[1]))
         lw = min(winners, key=lambda p: (sc[p], p))
         if rank[lw] >= n - 2 and n >= 6:
-            out.append(_award("lowest_in_win", lw, sc[lw], rank=rank[lw], opp=side(sv.opp[week][lw], lw)[1]))
+            out.append(_award("lowest_in_win", lw, shown(lw), rank=rank[lw], opp=side(sv.opp[week][lw], lw)[1]))
         dbl = [(sc[win(g)] / sc[lose(g)], g) for g in decided if sc[lose(g)] > 0 and sc[win(g)] >= 2 * sc[lose(g)]]
         if dbl:
             ratio, g = max(dbl, key=lambda x: (x[0], x[1]["a"]))
-            out.append(_award("double_up", win(g), sc[win(g)], ratio=round(ratio, 2), opp=lose(g), ls=sc[lose(g)]))
+            out.append(_award("double_up", win(g), shown(win(g)), ratio=ratio, opp=lose(g), ls=sc[lose(g)]))
     # projections (P)
     proj = {}
     for g in gs:
@@ -1331,10 +1558,12 @@ def week_awards(lg, year, week):
         d = {p: sc[p] - proj[p] for p in proj}
         hi = max(d, key=lambda p: (d[p], p))
         lo = min(d, key=lambda p: (d[p], p))
-        if d[hi] > 0:
-            out.append(_award("overachiever", hi, round(d[hi], 2), proj=proj[hi], score=sc[hi]))
-        if d[lo] < 0:
-            out.append(_award("underachiever", lo, round(-d[lo], 2), proj=proj[lo], score=sc[lo]))
+        dh = max(gdec(hi), pair_dec(sc[hi], proj[hi]))
+        if dgap(sc[hi], proj[hi], dh) > 0:
+            out.append(_award("overachiever", hi, signed(dgap(sc[hi], proj[hi], dh), dh), proj=proj[hi], score=sc[hi], dec=dh))
+        dl = max(gdec(lo), pair_dec(sc[lo], proj[lo]))
+        if dgap(sc[lo], proj[lo], dl) < 0:
+            out.append(_award("underachiever", lo, signed(dgap(sc[lo], proj[lo], dl), dl), proj=proj[lo], score=sc[lo], dec=dl))
     # rosters (R)
     lu = lg.lineups(year, week)
     if lu:
@@ -1346,8 +1575,9 @@ def week_awards(lg, year, week):
                 cands.append((lu[l_]["optimal"] - opp_s, l_, opp_s))
         if cands:
             by, l_, opp_s = max(cands, key=lambda x: (x[0], x[1]))
-            out.append(_award("self_inflicted", l_, round(by, 2), optimal=lu[l_]["optimal"], left=lu[l_]["left_on_bench"],
-                              opp=side(sv.opp[week][l_], l_)[1], opp_score=opp_s, score=sc[l_]))
+            ds = max(gdec(l_), pair_dec(lu[l_]["optimal"], opp_s))
+            out.append(_award("self_inflicted", l_, num(dgap(lu[l_]["optimal"], opp_s, ds), ds), optimal=lu[l_]["optimal"],
+                              left=lu[l_]["left_on_bench"], opp=side(sv.opp[week][l_], l_)[1], opp_score=opp_s, score=sc[l_], dec=ds))
         bench = [(p["pts"], pid, p) for pid, a in lu.items() for p in a["bench"]]
         if bench:
             pts_, pid, pl = max(bench, key=lambda x: (x[0], x[1]))
@@ -1361,17 +1591,18 @@ def week_awards(lg, year, week):
         if shares:
             sh, pid, pl = max(shares, key=lambda x: (x[0], x[1]))
             if sh >= 0.30:
-                out.append(_award("one_man_show", pid, f"{pct(sh)}%", share=sh, player=pl["name"], pos=pl["pos"], pts=pl["pts"]))
+                out.append(_award("one_man_show", pid, share_pct(sh), share=sh, player=pl["name"], pos=pl["pos"], pts=pl["pts"]))
         bo = [(a["bench_pts"] - a["actual"], pid) for pid, a in lu.items() if a["bench_pts"] > a["actual"]]
         if bo:
             d, pid = max(bo)
-            out.append(_award("bench_outscored", pid, lu[pid]["bench_pts"], starters=lu[pid]["actual"]))
+            out.append(_award("bench_outscored", pid, num(lu[pid]["bench_pts"], gdec(pid)), starters=lu[pid]["actual"],
+                              bench=lu[pid]["bench_pts"], dec=gdec(pid)))
         eff = [(a["efficiency"], sc[pid], pid) for pid, a in lu.items() if a["efficiency"] is not None]
         if eff:
             e, _, pid = max(eff)
-            out.append(_award("most_efficient", pid, f"{pct(e)}%", eff=e, optimal=lu[pid]["optimal"], score=sc[pid]))
+            out.append(_award("most_efficient", pid, share_pct(e), eff=e, optimal=lu[pid]["optimal"], score=sc[pid]))
             e, _, pid = min(eff)
-            out.append(_award("least_efficient", pid, f"{pct(e)}%", eff=e, optimal=lu[pid]["optimal"], score=sc[pid],
+            out.append(_award("least_efficient", pid, share_pct(e), eff=e, optimal=lu[pid]["optimal"], score=sc[pid],
                               left=lu[pid]["left_on_bench"]))
         ww = []
         for pid, a in lu.items():
@@ -1433,8 +1664,8 @@ def elo_report(lg):
         w, l, wr, lr = (g["a"], g["b"], ra, rb) if g["ap"] > g["bp"] else (g["b"], g["a"], rb, ra)
         if lr > wr:
             ups.append({"season": g["season"], "week": g["week"], "winner": w, "loser": l, "elo_gap": r2(lr - wr),
-                        "text": f"{lg.name(w)} ({wr:.0f}) beat {lg.name(l)} ({lr:.0f}) in {g['season']} week {g['week']}, "
-                                f"a {lr - wr:.0f}-point Elo gap."})
+                        "text": f"{lg.name(w)} ({num(wr, 0)}) beat {lg.name(l)} ({num(lr, 0)}) in {g['season']} week {g['week']}, "
+                                f"a {num(dgap(lr, wr, 0), 0)}-point Elo gap."})
     ups.sort(key=lambda x: -x["elo_gap"])
 
     def reign(r):
@@ -1502,13 +1733,14 @@ def _rivals(lg, pid):
             return f"{me} is {rs} against {o} over {r['meetings']} meetings, the worst mark against anyone."
         if kind == "victim":
             return f"{me} is {rs} against {o} over {r['meetings']} meetings, the best mark against anyone."
-        lead = "dead even" if r["record"]["w"] == r["record"]["l"] else (f"{me} leads" if r["record"]["w"] > r["record"]["l"] else f"{o} leads")
-        return f"{r['meetings']} meetings, {lead} at {rs}; current streak {r['streak']}."
+        return f"{me} is {rs} against {o} over {r['meetings']} meetings, the closest series among frequent opponents."
     riv = {"nemesis": None, "victim": None, "rival": None}
     if elig:
         nem = min(elig, key=lambda r: (r["win_pct"], -r["meetings"], r["pf"] - r["pa"]))
         vic = max(elig, key=lambda r: (r["win_pct"], r["meetings"], r["pf"] - r["pa"]))
-        pool = [r for r in elig if r["pid"] not in (nem["pid"], vic["pid"])] or elig
+        most = max(r["meetings"] for r in rows)
+        rest = [r for r in elig if r["pid"] not in (nem["pid"], vic["pid"])] or elig
+        pool = [r for r in rest if r["meetings"] >= max(5, 0.6 * most)] or rest  # a rival is someone you play a lot
         rv = min(pool, key=lambda r: (abs(r["record"]["w"] - r["record"]["l"]) / r["meetings"], -r["meetings"], abs(r["pf"] - r["pa"])))
         riv = {k: {"pid": r["pid"], "record": r["record"], "text": text(r, k), "meetings": r["meetings"]}
                for k, r in (("nemesis", nem), ("victim", vic), ("rival", rv))}
@@ -1522,7 +1754,8 @@ def _signature_games(lg, pid):
         me, opp, op, _, _ = side(g, pid)
         sv = lg.season(g["season"])
         if g["type"] == "playoffs" and me > op and sv.round_label(g) == "Final":
-            cands.append((100, g, f"Won the {g['season']} title game {fmt1(me)}-{fmt1(op)} over {lg.name(opp)}."))
+            a_, b_, _, _ = pair_text(me, op)
+            cands.append((100, g, f"Won the {g['season']} title game {a_}-{b_} over {lg.name(opp)}."))
     if games:
         hi = max(games, key=lambda g: side(g, pid)[0])
         me, opp, op, _, _ = side(hi, pid)
@@ -1531,19 +1764,20 @@ def _signature_games(lg, pid):
         if wins:
             bw = max(wins, key=lambda g: side(g, pid)[0] - side(g, pid)[2])
             me, opp, op, _, _ = side(bw, pid)
-            cands.append((80, bw, f"Beat {lg.name(opp)} by {fmt1(me - op)}, a career-best margin."))
+            cands.append((80, bw, f"Beat {lg.name(opp)} by {pair_text(me, op)[2]}, a career-best margin."))
             pre = lg.elo()["pre"]
             ups = [(pre[(g["season"], g["week"], pid)][1], g) for g in wins if (g["season"], g["week"], pid) in pre]
             if ups:
                 e, ug = min(ups, key=lambda x: x[0])
                 if e < 0.4:
                     me, opp, op, _, _ = side(ug, pid)
-                    cands.append((70, ug, f"Beat {lg.name(opp)} {fmt1(me)}-{fmt1(op)} with a {pct(e)}% Elo win expectancy."))
+                    a_, b_, _, _ = pair_text(me, op)
+                    cands.append((70, ug, f"Beat {lg.name(opp)} {a_}-{b_} with a {odds_pct(e)[0]} Elo win expectancy."))
             po = [g for g in wins if g["type"] == "playoffs"]
             if po:
                 cg = min(po, key=lambda g: side(g, pid)[0] - side(g, pid)[2])
                 me, opp, op, _, _ = side(cg, pid)
-                cands.append((60, cg, f"Survived {lg.name(opp)} by {me - op:.2f} in the {cg['season']} playoffs."))
+                cands.append((60, cg, f"Survived {lg.name(opp)} by {pair_text(me, op)[2]} in the {cg['season']} playoffs."))
     out, seen = [], set()
     for w, g, text in sorted(cands, key=lambda x: (-x[0], -x[1]["season"])):
         k = (g["season"], g["week"])
@@ -1637,13 +1871,28 @@ def manager_trophies(lg, pid):
     out = []
     lore = lg.lore
     names = {"pid": "Champion", "runner_up": "Runner-up", "reg_season_champ": "Regular-season champ",
-             "scoring_title": "Scoring title", "sacko": lg.plate_name(), "toilet_bowl": "Toilet Bowl"}
+             "scoring_title": "Scoring title", "sacko": lg.plate_name(), "toilet_bowl": "Consolation bracket winner"}
     for c in lg.champions():
         for k, nm in names.items():
             if c.get(k) == pid:
                 out.append({"season": c["season"], "name": nm, "id": "plate" if k == "sacko" else k if k != "pid" else "champion",
                             "label": (lore.get("trophy_name") or nm) if k == "pid" else nm, "kind": "shame" if k == "sacko" else "good"})
     return out
+
+
+def held_value(name, v):
+    """A record book value as display text, by the display rules (half-up, real minus, signs for luck)."""
+    if isinstance(v, bool) or v is None:
+        return str(v)
+    if isinstance(v, int):
+        return f"{v:,}"
+    if name in ("Best record", "Worst record", "Best win %"):
+        return num(v, 3, comma=False)
+    if name in ("Luckiest season", "Unluckiest season"):
+        return signed(v, 1)
+    if name == "Closest game":
+        return num(v, 2)
+    return num(v, 1)
 
 
 def manager_detail(lg, pid):
@@ -1659,7 +1908,7 @@ def manager_detail(lg, pid):
     for cat in rb:
         if cat["entries"] and cat["entries"][0]["pid"] == pid:
             e = cat["entries"][0]
-            held.append({"name": cat["name"], "category": cat["category"], "value": str(e["value"]),
+            held.append({"name": cat["name"], "category": cat["category"], "value": held_value(cat["name"], e["value"]),
                          "season": e.get("season"), "week": e.get("week")})
     tally = award_tally(lg).get(pid, {"good": 0, "shame": 0, "by_award": {}})
     bio = ((lg.lore.get("managers") or {}).get(pid) or {})
@@ -1723,15 +1972,15 @@ def record_book(lg):
     cat("Single game", "Lowest score", [_entry(lg, pid, r2(me), g["season"], g["week"], t(g, pid, opp), me / avg * 100 if avg else None)
                                         for g, pid, me, opp, op, avg in sorted(sides, key=lambda x: x[2])], True, True)
     dec = [x for x in sides if x[2] > x[4]]
-    cat("Single game", "Biggest blowout", [_entry(lg, pid, r2(me - op), g["season"], g["week"], t(g, pid, opp) + f", {fmt1(me)}-{fmt1(op)}",
+    cat("Single game", "Biggest blowout", [_entry(lg, pid, r2(me - op), g["season"], g["week"], t(g, pid, opp) + ", {}-{}".format(*pair_text(me, op)[:2]),
                                                   (me - op) / avg * 100 if avg else None) for g, pid, me, opp, op, avg in sorted(dec, key=lambda x: -(x[2] - x[4]))], True)
-    cat("Single game", "Closest game", [_entry(lg, pid, r2(me - op), g["season"], g["week"], t(g, pid, opp) + f", {me:.2f}-{op:.2f}")
+    cat("Single game", "Closest game", [_entry(lg, pid, r2(me - op), g["season"], g["week"], t(g, pid, opp) + f", {num(me, 2)}-{num(op, 2)}")
                                         for g, pid, me, opp, op, avg in sorted(dec, key=lambda x: (x[2] - x[4], x[0]["season"]))])
-    cat("Single game", "Most combined points", [_entry(lg, pid, r2(me + op), g["season"], g["week"], t(g, pid, opp) + f", {fmt1(me)}-{fmt1(op)}",
+    cat("Single game", "Most combined points", [_entry(lg, pid, r2(me + op), g["season"], g["week"], t(g, pid, opp) + ", {}-{}".format(*pair_text(me, op)[:2]),
                                                        (me + op) / (2 * avg) * 100 if avg else None) for g, pid, me, opp, op, avg in sorted(dec, key=lambda x: -(x[2] + x[4]))], True)
-    cat("Single game", "Highest score in a loss", [_entry(lg, pid, r2(me), g["season"], g["week"], t(g, pid, opp) + f", lost by {fmt1(op - me)}",
+    cat("Single game", "Highest score in a loss", [_entry(lg, pid, r2(me), g["season"], g["week"], t(g, pid, opp) + f", lost by {pair_text(op, me)[2]}",
                                                           me / avg * 100 if avg else None) for g, pid, me, opp, op, avg in sorted((x for x in sides if x[2] < x[4]), key=lambda x: -x[2])], True)
-    cat("Single game", "Lowest score in a win", [_entry(lg, pid, r2(me), g["season"], g["week"], t(g, pid, opp) + f", won by {fmt1(me - op)}",
+    cat("Single game", "Lowest score in a win", [_entry(lg, pid, r2(me), g["season"], g["week"], t(g, pid, opp) + f", won by {pair_text(me, op)[2]}",
                                                         me / avg * 100 if avg else None) for g, pid, me, opp, op, avg in sorted(dec, key=lambda x: x[2])], True, True)
     # seasons (finished, regular season)
     srows = []
@@ -1754,9 +2003,9 @@ def record_book(lg):
                                    for y, p, s, l, a in sorted(srows, key=lambda x: (win_pct(x[2]["record"]), x[2]["pf"]))])
     cat("Season", "Most all-play wins", [_entry(lg, p, l["allplay"]["w"], y, None, sname(y, p) + f": {rec_str(l['allplay'])} all-play")
                                          for y, p, s, l, a in sorted(srows, key=lambda x: -x[3]["allplay"]["w"])])
-    cat("Season", "Luckiest season", [_entry(lg, p, r2(l["luck"]), y, None, sname(y, p) + f": {rec_str(s['record'])} with {l['xw']:.1f} expected wins")
+    cat("Season", "Luckiest season", [_entry(lg, p, r2(l["luck"]), y, None, sname(y, p) + f": {rec_str(s['record'])} with {num(l['xw'])} expected wins")
                                       for y, p, s, l, a in sorted(srows, key=lambda x: -x[3]["luck"])])
-    cat("Season", "Unluckiest season", [_entry(lg, p, r2(l["luck"]), y, None, sname(y, p) + f": {rec_str(s['record'])} with {l['xw']:.1f} expected wins")
+    cat("Season", "Unluckiest season", [_entry(lg, p, r2(l["luck"]), y, None, sname(y, p) + f": {rec_str(s['record'])} with {num(l['xw'])} expected wins")
                                         for y, p, s, l, a in sorted(srows, key=lambda x: x[3]["luck"])])
     # careers
     cr = [(p, lg.manager_summary(p)) for p in lg.people]
@@ -1774,7 +2023,7 @@ def record_book(lg):
                                               for g, pid, me, opp, op, avg in sorted(po, key=lambda x: -x[2])], True)
     cat("Playoffs", "Most playoff wins", [_entry(lg, p, s["playoff_record"]["w"], text=f"{lg.name(p)}: {rec_str(s['playoff_record'])} in the playoffs")
                                           for p, s in sorted(cr, key=lambda x: (-x[1]["playoff_record"]["w"], x[1]["playoff_record"]["l"])) if s["playoff_record"]["w"]])
-    cat("Playoffs", "Biggest playoff win", [_entry(lg, pid, r2(me - op), g["season"], g["week"], t(g, pid, opp) + f", {fmt1(me)}-{fmt1(op)}")
+    cat("Playoffs", "Biggest playoff win", [_entry(lg, pid, r2(me - op), g["season"], g["week"], t(g, pid, opp) + ", {}-{}".format(*pair_text(me, op)[:2]))
                                             for g, pid, me, opp, op, avg in sorted((x for x in po if x[2] > x[4]), key=lambda x: -(x[2] - x[4]))])
     # streaks
     wins, losses = [], []
@@ -1825,7 +2074,7 @@ def record_book(lg):
                     starters.append(_entry(lg, pid, pl["pts"], y, w, f"{pl['name']} ({pl['pos']}) for {lg.name(pid)}, {y} week {w}"))
                 for pl in a["bench"]:
                     benched.append(_entry(lg, pid, pl["pts"], y, w, f"{pl['name']} ({pl['pos']}) on {lg.name(pid)}'s bench, {y} week {w}"))
-                left.append(_entry(lg, pid, a["left_on_bench"], y, w, f"{lg.name(pid)}, {y} week {w}: {fmt1(a['actual'])} scored, {fmt1(a['optimal'])} possible"))
+                left.append(_entry(lg, pid, a["left_on_bench"], y, w, f"{lg.name(pid)}, {y} week {w}: {num(a['actual'])} scored, {num(a['optimal'])} possible"))
     if starters:
         cat("Players", "Highest-scoring starter", sorted(starters, key=lambda e: -e["value"]))
         cat("Players", "Highest-scoring benched player", sorted(benched, key=lambda e: -e["value"]))
@@ -1855,16 +2104,36 @@ def hall(lg):
         fame.append({"title": "Most decorated", "pid": e["pid"], "season": None, "kind": "career",
                      "text": f"{lg.name(e['pid'])} owns {e['value']} title{'s' if e['value'] != 1 else ''}, more than anyone."})
     champs = lg.champions()
-    for a, b in zip(champs, champs[1:]):
-        if a["pid"] and a["pid"] == b["pid"]:
-            fame.append({"title": "Back-to-back", "pid": a["pid"], "season": b["season"], "kind": "season",
-                         "text": f"{lg.name(a['pid'])} won consecutive titles in {a['season']} and {b['season']}."})
+
+    def once(dst, title, kind, cands, text):
+        """One plaque per title: the most notable instance (cands sorted best first), the rest in `also`."""
+        if not cands:
+            return
+        best = cands[0]
+        extra = f" One of {len(cands)} in league history." if len(cands) > 1 else ""
+        dst.append({"title": title, "pid": best["pid"], "season": best["season"], "kind": kind, "text": text(best) + extra,
+                    "also": [{"pid": c["pid"], "season": c["season"]} for c in cands[1:]]})
+    runs = []
+    i = 0
+    while i < len(champs):
+        j = i
+        while j + 1 < len(champs) and champs[j + 1]["pid"] and champs[j + 1]["pid"] == champs[i]["pid"] \
+                and champs[j + 1]["season"] == champs[j]["season"] + 1:
+            j += 1
+        if j > i and champs[i]["pid"]:
+            runs.append({"pid": champs[i]["pid"], "season": champs[j]["season"], "from": champs[i]["season"], "n": j - i + 1})
+        i = j + 1
+    runs.sort(key=lambda r: (-r["n"], -r["season"]))
+    once(fame, "Back-to-back", "season", runs,
+         lambda r: f"{lg.name(r['pid'])} won {r['n']} straight titles, {r['from']} through {r['season']}.")
+    cind = []
     for c in champs:
         sv = lg.season(c["season"])
         seed = sv.seeds_final().get(c["pid"]) if c["pid"] else None
         if seed and seed >= max(3, sv.spots - 1):
-            fame.append({"title": "Cinderella", "pid": c["pid"], "season": c["season"], "kind": "season",
-                         "text": f"{lg.name(c['pid'])} won the {c['season']} title as the No. {seed} seed."})
+            cind.append({"pid": c["pid"], "season": c["season"], "seed": seed})
+    cind.sort(key=lambda c: (-c["seed"], -c["season"]))
+    once(fame, "Cinderella", "season", cind, lambda c: f"{lg.name(c['pid'])} won the {c['season']} title as the No. {c['seed']} seed.")
     e = top("Longest winning streak")
     if e:
         fame.append({"title": "The streak", "pid": e["pid"], "season": e["season"], "kind": "career", "text": e["text"] + "."})
@@ -1883,31 +2152,37 @@ def hall(lg):
         p, ys = max(plates.items(), key=lambda kv: (len(kv[1]), kv[1][-1]))
         shame.append({"title": "Frequent flyer", "pid": p, "season": ys[-1], "kind": "career",
                       "text": f"{lg.name(p)} has had {plate_mid(lg.plate_name())} {len(ys)} time{'s' if len(ys) != 1 else ''} ({', '.join(map(str, ys))})."})
-    for p, ys in plates.items():
-        for a, b in zip(ys, ys[1:]):
-            if b == a + 1:
-                shame.append({"title": "Never took it off", "pid": p, "season": b, "kind": "season",
-                              "text": f"{lg.name(p)} finished last in the regular season in {a} and {b}, so {plate_mid(lg.plate_name())} stayed put."})
+    reps = [{"pid": r["pid"], "season": r["seasons"][-1], "seasons": r["seasons"]} for r in plate_report(lg)["repeats"]]
+    reps.sort(key=lambda r: (-len(r["seasons"]), -r["season"]))
+    once(shame, "Never took it off", "season", reps,
+         lambda r: f"{lg.name(r['pid'])} finished last in the regular season in {', '.join(map(str, r['seasons']))}, "
+                   f"so {plate_mid(lg.plate_name())} stayed put.")
     e = top("Unluckiest season")
     if e:
         shame.append({"title": "Snakebitten", "pid": e["pid"], "season": e["season"], "kind": "season",
-                      "text": e["text"] + f": a luck score of {e['value']:+.1f} wins, the cruelest schedule ever."})
+                      "text": e["text"] + f": a luck score of {signed(e['value'])} wins, the cruelest schedule ever."})
     e = top("Longest losing streak")
     if e:
         shame.append({"title": "The skid", "pid": e["pid"], "season": e["season"], "kind": "career", "text": e["text"] + "."})
+    ones = []
     for c in champs:
         sv = lg.season(c["season"])
         sf = sv.seeds_final()
         one = next((p for p, s in sf.items() if s == 1), None)
         first = [g for g in sv.games if g["type"] == "playoffs" and one in (g["a"], g["b"])]
         if one and first and side(first[0], one)[0] < side(first[0], one)[2]:
-            shame.append({"title": "One and done", "pid": one, "season": c["season"], "kind": "season",
-                          "text": f"{lg.name(one)} was the No. 1 seed in {c['season']} and lost the first playoff game."})
+            rec = sv.standings(sv.reg_weeks)[one]["record"]
+            ones.append({"pid": one, "season": c["season"], "rec": rec, "pct": win_pct(rec)})
+    ones.sort(key=lambda o: (-o["pct"], -o["season"]))  # the best regular season that went nowhere
+    once(shame, "One and done", "season", ones,
+         lambda o: f"{lg.name(o['pid'])} went {rec_str(o['rec'])} as the No. 1 seed in {o['season']} and lost the first playoff game.")
     for src, dst in (("hall_of_fame_manual", fame), ("hall_of_shame_manual", shame)):
         for m in lg.lore.get(src) or []:
             if isinstance(m, dict):
                 dst.append({"title": m.get("title", ""), "pid": m.get("pid"), "season": m.get("season"),
                             "text": m.get("text", ""), "kind": m.get("kind", "season"), "manual": True})
+    for x in fame + shame:
+        x.setdefault("also", [])
     return fame, shame
 
 
@@ -1986,13 +2261,14 @@ def plate_report(lg):
             g_, pts_ = wp(above) - wp(loser), st[above]["pf"] - st[loser]["pf"]
             if abs(g_) <= 1 or abs(pts_) <= 25:
                 A, L, P = lg.name(above), lg.name(loser), plate_mid(lg.plate_name())
+                pgap = num(abs(dgap(st[above]["pf"], st[loser]["pf"])))
                 if g_ == 0:
-                    text = f"{A} finished next-to-last in {y}, level with {L} on record and only {abs(pts_):.1f} points for clear of {P}."
+                    text = f"{A} finished next-to-last in {y}, level with {L} on record and only {pgap} points for clear of {P}."
                 elif g_ <= 1:
                     text = f"{A} finished next-to-last in {y}, just {'half a game' if g_ == 0.5 else '1 game'} clear of {L} and {P}."
                 else:
-                    text = (f"{A} finished next-to-last in {y}, {g_:g} games clear of {L} despite scoring {abs(pts_):.1f} fewer points."
-                            if pts_ < 0 else f"{A} finished next-to-last in {y}, {g_:g} games clear of {L} with only {pts_:.1f} more points.")
+                    text = (f"{A} finished next-to-last in {y}, {g_:g} games clear of {L} despite scoring {pgap} fewer points."
+                            if pts_ < 0 else f"{A} finished next-to-last in {y}, {g_:g} games clear of {L} with only {pgap} more points.")
                 close.append({"pid": above, "season": y, "games": g_, "points": r2(pts_), "text": text})
     repeats = []
     for p, ys in counts.items():

@@ -19,8 +19,24 @@ with slots and player points (only after a roster download, see `/api/rosters/*`
 **P** = projections, **D** = draft. Anything that needs R, T, P or D must degrade gracefully: return
 `null` / omit the item and set the relevant `has_*` flag to false, never fail the request.
 
-Numbers: points are floats rounded to 2 decimals; probabilities are floats in [0, 1] (the UI formats them,
-including American odds); records are `{ "w": int, "l": int, "t": int }`.
+Numbers: points are floats rounded to 2 decimals; probabilities are floats in [0, 1] rounded to 3 decimals; records
+are `{ "w": int, "l": int, "t": int }`.
+
+Display rules (one rule for every generated text, and the `*_text` fields give the engine's own text so the UI
+never has to round differently):
+- **Rounding**: half-up from the number's decimal text (`Decimal(str(x))`, so 120.05 shows as 120.1), never Python's
+  `round()`. Points show 1 decimal.
+- **Close pairs**: when two scores would look the same at 1 decimal, or differ by less than 0.1, both scores and the
+  margin show 2 decimals everywhere they appear (scoreboard, paragraphs, Game of the Week, award contexts and values,
+  headline, lede).
+- **Derived numbers** (margins, gaps to a projection, optimal minus actual, bench gaps, points short/clear, distance
+  from the median) are computed from the rounded numbers shown next to them, so the arithmetic always checks out.
+- **Signs**: a real minus sign (U+2212, "−28.2"), and "+38.1" where a sign matters.
+- **Percentages** (playoff, bye, title and Plate odds, pregame win probability): a whole percent, half-up from the
+  3-decimal probability. "<1%" for 0 < p < 0.5%, ">99%" for p ≥ 99.5% unless it is mathematically certain; "100%" (or
+  "clinched") only when clinched, "0%" (or "eliminated") only when mathematically out; a finished season's 1/0 are
+  certain. American odds appear in parentheses only between 1% and 99%, computed from the whole percent shown
+  (half-up; even money is +100).
 
 ---
 
@@ -74,7 +90,8 @@ records, all-play, luck, streaks, power, odds, Elo, the Belt and the Plate are a
     "odds": {"playoff": 0.97, "bye": 0.41, "title": 0.28, "last": 0.0,
              "prev_playoff": 0.91, "clinched": false, "eliminated": false,
              "plate_clinched": false, "plate_safe": true,
-             "seed_dist": [0.41, 0.30, 0.18, 0.08, 0.03]},
+             "seed_dist": [0.41, 0.30, 0.18, 0.08, 0.03],
+             "text": {"playoff": "97%", "bye": "41%", "title": "28%", "last": "<1%"}},
     "elo": 1588.2, "belt": false, "plate_holder": false
   }],
   "plate": {"name": "The Plate", "active": true, "holder": "pid", "holder_season": 2025, "decided": false, "since": 2015, "text": "..."},
@@ -85,6 +102,12 @@ records, all-play, luck, streaks, power, odds, Elo, the Belt and the Plate are a
   "how": {"power": "plain-English formula", "odds": "plain-English model", "xw": "...", "luck": "..."}
 }
 ```
+
+`teams[].rank` is the **regular-season standing** as of that week (or the latest week): wins + ties/2, then points
+for, the same order as the playoff seeding and the Plate. Finished seasons too: their `rank` is the final regular-season
+standing, and `final_rank` (section 13) is the playoff finish (Yahoo's final rank). `teams` is sorted by `rank`.
+`odds.text` is each probability as the UI should print it (the display rules above); The Weekly uses the same odds
+for the same season and week, so its numbers always match this endpoint.
 
 Formulas (show `how` in an info popover in the UI):
 - **All-play / xW**: each week, xW += share of the other teams this team outscored (ties count half). Luck = wins + ties/2 − xW.
@@ -103,27 +126,30 @@ Input `{league, season, week, tone?}` where `tone` is `"broadcast"` (default), `
 ```json
 {
   "season": 2026, "week": 13, "final": true, "has_rosters": false, "tone": "broadcast",
-  "headline": "70 characters or fewer",
+  "headline": "70 characters or fewer, sentence case", "headline_pattern": "top.3",
   "lede": "2-3 sentences.",
-  "scoreboard": [{"a": "pid", "b": "pid", "ap": 127.4, "bp": 118.2, "margin": 9.2,
+  "scoreboard": [{"a": "pid", "b": "pid", "ap": 127.4, "bp": 118.2, "margin": 9.2, "decimals": 1,
+                  "ap_text": "127.4", "bp_text": "118.2", "margin_text": "9.2",
                   "type": "regular", "tags": ["GOTW", "UPSET", "NAIL-BITER", "BLOWOUT", "DOUBLE UP"]}],
-  "gotw": {"a": "pid", "b": "pid", "ap": 127.4, "bp": 118.2, "text": "90-150 words",
+  "gotw": {"a": "pid", "b": "pid", "ap": 127.4, "bp": 118.2, "decimals": 1, "text": "90-150 words",
            "series": {"a_wins": 9, "b_wins": 7, "ties": 0}},
   "awards": [{"id": "top_dog", "name": "Top Dog", "kind": "good|shame", "pid": "pid",
               "value": "148.6", "context": "25 words or fewer", "data": "M"}],
   "power": [{"pid": "pid", "rank": 1, "prev_rank": 3, "blurb": "20 words or fewer"}],
   "playoff_picture": {"clinched": ["pid"], "eliminated": ["pid"], "bubble": ["pid"],
-                      "swings": [{"pid": "pid", "from": 0.48, "to": 0.31}], "text": "..."},
+                      "swings": [{"pid": "pid", "from": 0.48, "to": 0.31, "from_text": "48%", "to_text": "31%"}],
+                      "text": "..."},
   "records_watch": [{"text": "...", "pid": "pid"}],
   "rivalry_notes": [{"a": "pid", "b": "pid", "text": "next week's matchup, series and streak"}],
   "on_this_day": {"season": 2019, "text": "..."},
   "transactions": [{"text": "...", "pid": "pid"}],
   "managers": [{"pid": "pid", "team": "...", "result": "W|L|T", "score": 148.6, "opp": "pid",
-                "opp_score": 101.2, "paragraph": "60-110 words",
+                "opp_score": 101.2, "decimals": 1, "paragraph": "60-110 words",
                 "facts": [{"type": "allplay", "weight": 70, "text": "...", "numbers": [10, 1]}]}],
   "award_tally": [{"pid": "pid", "good": 4, "shame": 2}],
   "facts_check": {"ok": true, "problems": []},
-  "plate_watch": {"teams": [{"pid": "pid", "odds": 0.54, "record": {"w": 4, "l": 9, "t": 0}, "games_back": 0}],
+  "plate_watch": {"teams": [{"pid": "pid", "odds": 0.54, "odds_text": "54%", "record": {"w": 4, "l": 9, "t": 0},
+                             "games_back": 0}],
                   "text": "..."},
   "plate_ceremony": {"pid": "pid", "from": "pid", "text": "40-80 words"},
   "plate": {"name": "The Plate", "active": true, "holder": "pid", "holder_season": 2025, "decided": false, "since": 2015, "text": "..."},
@@ -132,6 +158,12 @@ Input `{league, season, week, tone?}` where `tone` is `"broadcast"` (default), `
 ```
 
 `plate_watch` and `plate_ceremony` are null outside the weeks described in section 10. `purse` is section 11.
+
+Numbers follow the display rules at the top. `scoreboard[]` `decimals` is 2 for a close pair, else 1; `margin` is
+computed from the two scores as shown (`margin_text` = `ap_text` − `bp_text` exactly). `awards[].value` is display
+text with the same precision as the recap ("148.6", "0.04" in a close pair, "+38.1", "−28.2", "34%"); the context
+uses the same numbers. Every score pair in every text puts the winner's score first ("Sam beat Dan 121.4-110.7",
+"Dan was edged by Sam 121.4-110.7"). `managers[]` `decimals` is that manager's game's.
 
 Awards (fixed set; only include an award when its data exists): Top Dog (highest score, M), Plate Material
 (lowest, M; id `sacko_week`), Blowout of the Week (largest margin, M), Nail-Biter (smallest margin, M), Deserved Better (a loser
@@ -154,6 +186,30 @@ Tone rules: roast decisions and results, never people (no jobs, money, family, h
 a number; winners get a "but", losers get a silver lining; nobody is the main roast target more than 2 weeks running;
 respect a per-manager `dont_mention` list from the lore file.
 `facts_check`: every number that appears in any generated text must be traceable to the facts; report problems.
+
+Writing rules (the test suite checks them):
+- **Narrative order**: the weights pick the facts; fixed slots place them: result → why (top performer, dud, bench,
+  pickup, draft) → what it means (streak right after the result, then records, playoff results, the Belt, upsets,
+  all-play and score context, series, standings, odds, the Plate, the purse, power, luck, career, Elo) → the "but" or
+  silver lining → the forward look. Every sentence stands on its own (no "That's…"/"It…" pointing back), so a
+  dropped fact never strands another.
+- **No phrasing twice in one recap**: across paragraphs, the Game of the Week, the lede, the power blurbs (the same
+  blurbs `/api/insights` shows) and award contexts, no sentence repeats once names and numbers are masked.
+- **Forward look**: only next week's actual opponent ("Next up is Rob, and Dan is 9-6 against Rob all-time"), a
+  first-round bye ("a first-round bye, then the semifinals"), a rematch, or the end of the season; never a game after
+  the week that follows the recap. Series are phrased in full ("Tony has won 4 straight against Alex", "Tony is 3-8
+  against Dan all-time"), never as a bare "(3-8)".
+- **Superlatives are earned**: "the week's low", "had the rough afternoon", "bottoms out" only for the week's lowest
+  score; the roast target rotates but never changes who holds a superlative.
+- **Headline**: sentence case (first word capitalized, then only names, team names, the Plate's name and the Belt),
+  70 characters or fewer. Priority: the Plate decided (ceremony, or clinched earlier), the title decided,
+  clinches/eliminations, league records, a big upset (the winner's pregame chance 25% or less), then the top score.
+  An optional second clause after ";" adds the low score, a blowout (40+), a nail-biter (< 2) or the Belt changing
+  hands, about a different manager. Each story has several patterns rotated by week (`headline_pattern` =
+  `<story>.<n>`), so no pattern is used in more than about 30% of a season's weeks.
+- **Plate ceremony**: when the next-to-last team has the same record: "Mike also went 5-9 but escaped on points, by
+  34.2" (the gap from the points for as shown). A Plate name that starts with "The" becomes "the Plate" mid-sentence
+  and "Plate" after another article, never "the the Plate".
 
 ## 4. `/api/managers` and `/api/manager`
 
@@ -187,8 +243,9 @@ respect a per-manager `dont_mention` list from the lore file.
   "bio": {"favorite_team": "", "philosophy": ""}
 }
 ```
-Nemesis = lowest win % vs an opponent with at least 5 meetings; victim = highest; rival = most meetings with the
-closest series. Badges (examples): Century Club (a 150+ week), Heartbreaker (lost by < 1), Comeback Kid, Perfect Week
+Nemesis = lowest win % vs an opponent with at least 5 meetings; victim = highest; rival = among the other opponents
+(not the nemesis or the victim) with at least max(5, 0.6 × the most meetings with anyone), the closest series
+(smallest |wins − losses| per meeting); if nobody qualifies, the closest series among the rest. Badges (examples): Century Club (a 150+ week), Heartbreaker (lost by < 1), Comeback Kid, Perfect Week
 (won the all-play 100%), Iron Man (every season), Dynasty (back-to-back titles), Plate-free (5+ seasons, never got the
 Plate), Escape Artist (last going into the final regular-season week, then escaped). `finishes[].last` = got the
 Plate that season.
@@ -200,8 +257,10 @@ Plate that season.
   "champions": [{"season": 2025, "pid": "pid", "team": "...", "runner_up": "pid", "reg_season_champ": "pid",
                  "scoring_title": "pid", "sacko": "pid", "toilet_bowl": "pid"}],
   "titles_by_manager": [{"pid": "pid", "titles": 3, "seasons": [2016, 2019, 2025]}],
-  "hall_of_fame":  [{"title": "...", "pid": "pid", "season": 2019, "text": "...", "kind": "season|game|career"}],
-  "hall_of_shame": [{"title": "...", "pid": "pid", "season": 2018, "text": "...", "kind": "season|game|career"}],
+  "hall_of_fame":  [{"title": "...", "pid": "pid", "season": 2019, "text": "...", "kind": "season|game|career",
+                     "also": [{"pid": "pid", "season": 2021}]}],
+  "hall_of_shame": [{"title": "...", "pid": "pid", "season": 2018, "text": "...", "kind": "season|game|career",
+                     "also": []}],
   "record_book": [{"category": "Single game|Season|Career|Playoffs|Streaks|Players", "name": "Highest score",
                    "entries": [{"pid": "pid", "value": 182.6, "index": 151.2, "season": 2023, "week": 7, "text": "..."}]}],
   "playoff_history": {"appearances": [{"pid": "pid", "seasons": [2016, 2017]}], "droughts": [{"pid": "pid", "since": 2019}],
@@ -217,8 +276,11 @@ Plate that season.
 }
 ```
 `index` is the era-adjusted value: the score ÷ that week's league average × 100. Top 10 per record, raw by default.
-`champions[].sacko` is that season's Plate loser (section 10; null before the Plate started); `toilet_bowl` is
-unchanged. `lore.trophy_name` is "" unless the owner sets one (there is no physical trophy; the UI says "Champion").
+`champions[].sacko` is that season's Plate loser (section 10; null before the Plate started); `toilet_bowl` keeps
+its key, and its display name everywhere a name is generated (trophy names, manager honors, text) is
+"Consolation bracket winner". Hall of Fame / Shame: at most one plaque per title, the most notable instance (e.g. the
+longest or most recent back-to-back run, the highest-seeded Cinderella); the others are listed in `also`
+(`[]` when there are none, and on manual plaques), and the text ends "One of N in league history." `lore.trophy_name` is "" unless the owner sets one (there is no physical trophy; the UI says "Champion").
 There is no money anywhere in this endpoint (section 11).
 
 ## 6. `/api/elo`
@@ -281,7 +343,7 @@ cover that says "I suck at Fantasy Football". It stays on their car for a year, 
 - `/api/weekly` `plate_watch`: the bottom 3-4 teams by Plate odds (`odds` = chance of finishing last), from 4 weeks
   before the end of the regular season (or earlier once anyone's odds reach 50%) until it is decided (clinched by
   someone, or the regular season is final). `games_back` = wins + ties/2 above the team currently in last place
-  (0 = in last place).
+  (0 = in last place). The percentages follow the display rules: ">99%" unless it is mathematically certain.
 - `/api/weekly` `plate_ceremony`: only in the recap of the final regular-season week once it is final; it has its own
   phrasing for a repeat (same manager two years running, `repeat: true`) and for the first Plate year (`first: true`).
 - Fact types in manager paragraphs: `plate_clinched` 90 (clinched or decided that week), `plate_escape` 85 (last going
@@ -299,7 +361,7 @@ Shapes added for the Plate, by endpoint (the test suite checks these):
  "/api/insights": {"teams": [{"plate_holder": false, "odds": {"last": 0.1, "plate_clinched": false, "plate_safe": true}}],
                    "plate": {"name": "", "active": true, "holder": "pid", "holder_season": 2025, "decided": false, "since": 2015, "text": ""},
                    "purse": {"season": 2026, "buy_in": 100, "teams": 12, "pot": 1200, "payouts": [700], "results": null}},
- "/api/weekly": {"plate_watch": {"teams": [{"pid": "pid", "odds": 0.5, "record": {"w": 0, "l": 0, "t": 0}, "games_back": 0}], "text": ""},
+ "/api/weekly": {"plate_watch": {"teams": [{"pid": "pid", "odds": 0.5, "odds_text": "50%", "record": {"w": 0, "l": 0, "t": 0}, "games_back": 0}], "text": ""},
                  "plate_ceremony": {"pid": "pid", "from": "pid", "text": ""},
                  "purse": {"season": 2026, "buy_in": 100, "teams": 12, "pot": 1200, "payouts": [700], "results": null}},
  "/api/trophies": {"plate": {"name": "", "active": true, "text": "", "since": 2015, "holder": "pid", "holder_season": 2025, "decided": true,
@@ -357,10 +419,12 @@ Nothing above is renamed or removed; these extra fields are also returned and ma
   `schema` (cache schema: 1 = cached before 1.4.0, 2 = full), `roster_weeks`; `people[].teams[].team_key`;
   `finishes[]` `team_key`, `seed` (Yahoo's playoff seed when given); top-level `upcoming` (this season's games not final
   yet, same shape as `games` plus `status`; `ap`/`bp` are live points).
-- `/api/insights`: `playoff_start`, `as_of_week`; `teams[]` `name`, `color`, `initials`, `seed`, `final_rank`,
+- `/api/insights`: `teams[].odds.text`; `playoff_start`, `as_of_week`; `teams[]` `name`, `color`, `initials`, `seed`, `final_rank`,
   `playoff_result` ("Champion", "Lost final", "Missed playoffs", ...); `odds_history[].title`; `how.elo`, `how.belt`,
   `how.plate`.
-- `/api/weekly`: `scoreboard[]` `text` (one-sentence matchup report), `winner`, `at`, `bt`, `ap_proj`, `bp_proj`,
+- `/api/weekly`: `headline_pattern`; `scoreboard[]` `decimals`, `ap_text`, `bp_text`, `margin_text`; `gotw.decimals`;
+  `managers[].decimals`; `playoff_picture.swings[]` `from_text`, `to_text`; `plate_watch.teams[].odds_text`;
+  `scoreboard[]` `text` (one-sentence matchup report), `winner`, `at`, `bt`, `ap_proj`, `bp_proj`,
   `a_wp`, `b_wp`; `gotw` `words`, `yahoo_flag`; `awards[].player`; `power[]` `tier`, `score`; `managers[]` `name`,
   `words`, `facts[]` `kind`, `used`; `playoff_picture.alive` (playoff weeks); `roast_target`, `commissioner_note`,
   `data` ({M, R, T, P, D} availability). A week that isn't final returns a preview (`final: false`, no awards).
