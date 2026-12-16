@@ -33,13 +33,15 @@
     <span class="lg" id="lgName"></span>
     <button class="search-btn" id="searchBtn" aria-label="Search pages and managers (Ctrl K)"></button>
     <span class="spacer"></span>
-    <span id="demoPill" class="pill demo hidden tb-hide-m">Demo league, fake data</span>
+    <button class="conn" id="connBtn" type="button" aria-haspopup="dialog" data-tone="idle"></button>
+    <span id="demoPill" class="pill demo hidden tb-hide-m tb-hide-l" title="A made-up league for trying the app">Demo league</span>
     <label class="picker">Season <select id="season" aria-label="Season"></select></label>
     <label class="picker">Week <select id="week" aria-label="Week"></select></label>
     <button class="btn ghost" id="goBtn" title="Load this page again (new games only)"></button>
     <button class="icon-btn tb-hide-m" id="presentBtn" aria-label="Present this page: hide the menu and enlarge everything for screen-sharing" title="Present this page"></button>
     <button class="btn primary" id="bcastBtn" title="Slideshow of the selected week for the stream"></button>
   </header>
+  <div id="connBanner" class="conn-banner hidden" role="status"></div>
 
   <main id="main" tabindex="-1">
     <div id="page"></div>
@@ -167,6 +169,14 @@
   <div class="pal-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> to move</span><span><kbd>Enter</kbd> to open</span><span><kbd>Esc</kbd> to close</span></div>
 </dialog>
 
+<dialog id="connDlg" aria-labelledby="connTitle">
+  <h2 id="connTitle">Yahoo</h2>
+  <p id="connText" class="muted"></p>
+  <p id="connYahoo" class="conn-quote hidden"></p>
+  <dl id="connMeta" class="conn-meta"></dl>
+  <div class="row"><button class="ghost" id="connClose" style="margin-right:auto">Close</button><button class="ghost hidden" id="connAction"></button><button id="connCheck">Check now</button></div>
+</dialog>
+
 <dialog id="confirmDlg">
   <h2 id="confirmTitle">Are you sure?</h2>
   <p id="confirmText" class="muted"></p>
@@ -215,5 +225,6 @@
 <script src="js/pages-league.js"></script>
 <script src="js/broadcast.js"></script>
 <script src="js/router.js"></script>
+<script src="js/conn.js"></script>
 <script src="js/nav.js"></script>
 </body></html>

@@ -89,6 +89,39 @@ kbd { font:600 11px/1 var(--body); color:var(--text-2); border:1px solid var(--h
 .pill.ok { background:rgba(52,195,143,.14); color:#7FE0B9; }
 .pill.demo { background:rgba(245,184,46,.14); color:var(--gold-2); }
 
+/* Yahoo status button (top bar), its banner and its details box. Each state has its own icon and words,
+   so the color is never the only signal. */
+.conn { display:inline-flex; align-items:center; gap:7px; min-height:34px; padding:0 12px 0 9px; border-radius:var(--r-pill);
+        border:1px solid var(--hairline-2); background:transparent; color:var(--text-2); font:600 13px/1 var(--body);
+        white-space:nowrap; cursor:pointer; }
+.conn svg { width:17px; height:17px; flex:none; }
+.conn:hover { background:var(--surface-3); color:var(--text-1); }
+.conn[data-tone="ok"] { color:#7FE0B9; border-color:rgba(52,195,143,.42); background:rgba(52,195,143,.08); }
+.conn[data-tone="warn"] { color:var(--gold-2); border-color:rgba(245,184,46,.45); background:rgba(245,184,46,.08); }
+.conn[data-tone="bad"] { color:var(--loss-ink); border-color:rgba(240,80,110,.5); background:rgba(240,80,110,.08); }
+.conn.checking svg { animation:connPulse 1.2s ease-in-out infinite; }
+@keyframes connPulse { 50% { opacity:.35; } }
+.conn-banner { display:flex; align-items:center; gap:12px; padding:10px 24px; font:500 14px/1.45 var(--body); color:var(--text-1);
+               background:rgba(245,184,46,.08); border-bottom:1px solid rgba(245,184,46,.32); }
+.conn-banner[data-tone="bad"] { background:rgba(240,80,110,.08); border-bottom-color:rgba(240,80,110,.36); }
+.conn-banner svg { width:18px; height:18px; flex:none; color:var(--gold-2); }
+.conn-banner[data-tone="bad"] svg { color:var(--loss-ink); }
+.conn-banner[data-tone="idle"] svg { color:var(--text-3); }
+.conn-banner .q { color:var(--text-2); }
+.conn-banner .btn { margin-left:auto; flex:none; }
+#connDlg { max-width:520px; }
+#connTitle { display:flex; align-items:center; gap:10px; }
+.conn-ic { display:inline-flex; }
+.conn-ic svg { width:26px; height:26px; }
+.conn-ic[data-tone="ok"] { color:var(--win); } .conn-ic[data-tone="warn"] { color:var(--gold); }
+.conn-ic[data-tone="bad"] { color:var(--loss-ink); } .conn-ic[data-tone="idle"] { color:var(--text-3); }
+.conn-quote { margin:14px 0 4px; padding:10px 14px; border-left:3px solid var(--gold); border-radius:6px; background:var(--surface-1);
+              font:500 14px/1.45 var(--body); color:var(--text-1); }
+.conn-meta { display:grid; grid-template-columns:max-content 1fr; gap:6px 16px; margin:16px 0 18px; font-size:13px; }
+.conn-meta dt { color:var(--text-3); } .conn-meta dd { margin:0; color:var(--text-1); }
+@media (max-width:1023px) { .conn { padding:0 8px; } .conn .lbl, #bcastBtn span { display:none; } }
+@media (max-width:820px) { .conn-banner { padding:10px 12px; } }
+
 /* ============================================================ app shell */
 .shell { display:grid; grid-template-columns:var(--side-w) minmax(0, 1fr); min-height:100vh; }
 body.rail { --side-w:64px; }
@@ -280,7 +313,8 @@ body.present .tape { max-width:none; font-size:20px; }
 #presentExit { position:fixed; right:20px; bottom:20px; z-index:60; }
 
 @media (max-width: 1560px) { .topbar .lg { display:none; } }
-@media (max-width: 1180px) { .search-btn { min-width:0; } .search-btn .lbl { display:none; } .tb-hide-l { display:none !important; } }
+@media (max-width: 1500px) { .search-btn { min-width:0; } .search-btn .lbl { display:none; } .tb-hide-xl { display:none !important; } }
+@media (max-width: 1180px) { .tb-hide-l { display:none !important; } }
 
 /* ============================================================ mobile */
 .scrim { display:none; }

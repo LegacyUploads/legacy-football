@@ -5,7 +5,7 @@
 function decorate() {
   $("railBtn").innerHTML = icon("rail");
   $("searchBtn").innerHTML = `${icon("search")}<span class="lbl">Search pages and managers</span><kbd>Ctrl K</kbd>`;
-  $("goBtn").innerHTML = `${icon("refresh")}<span class="tb-hide-m">Refresh</span>`;
+  $("goBtn").innerHTML = `${icon("refresh")}<span class="tb-hide-m tb-hide-xl">Refresh</span>`;
   $("goBtn").setAttribute("aria-label", "Refresh");
   $("presentBtn").innerHTML = icon("expand");
   $("bcastBtn").innerHTML = `${icon("cast")}<span class="tb-hide-m">Broadcast</span>`;
@@ -30,6 +30,7 @@ async function init() {
   setAuth(STATUS.signed_in);
   toggleFields();
   if (STATUS.signed_in) { await loadLeagues(); await loadLore(); }
+  checkConnection();   // the top bar's Yahoo status; uses what the league list just learned when it can
   route();
 }
 function setAuth(ok) {
@@ -59,7 +60,7 @@ async function loadLeagues() {
     if (match) $("league").value = match.league_key;
     setLgName();
     loadTeams();
-  } catch (e) { opts($("league"), [["", "Couldn't load leagues"]]); showErr($("err"), e); }
+  } catch (e) { opts($("league"), [["", "Couldn't load leagues"]]); showErr($("err"), e); checkConnection(); }
 }
 const anchorSeason = () => +((LEAGUES.find(r => r.league_key === anchorLeague()) || {}).season) || null;
 // Yahoo gives every season its own league key; reports for a past season use that season's key (from history).
@@ -102,7 +103,7 @@ $("openYahoo").onclick = async () => {
 $("finishAuth").onclick = async () => {
   showErr($("authErr"), null);
   try { await call("/api/auth/finish", {code: $("code").value});
-        $("authDlg").close(); STATUS.signed_in = true; setAuth(true); await loadLeagues(); route(); }
+        $("authDlg").close(); STATUS.signed_in = true; setAuth(true); await loadLeagues(); checkConnection(); route(); }
   catch (e) { showErr($("authErr"), e); }
 };
 

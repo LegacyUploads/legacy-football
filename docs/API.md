@@ -441,3 +441,30 @@ Nothing above is renamed or removed; these extra fields are also returned and ma
 - `/api/export/week`: the JSON file adds `facts` ({league, managers, names}) and `exported_by`.
 - Every `plate` object also has `active`; `/api/trophies` `plate.history[].override`; `/api/weekly` `plate_ceremony`
   `season`, `repeat`, `first`, `name`; `plate_watch.teams[].pf`, `plate_watch.as_of_week`; `/api/lore` `path_note`.
+
+## 14. `/api/connection`: is Yahoo answering? (1.5.0)
+
+Input `{refresh?: bool}`. Says whether Yahoo answers with the saved keys, for the status button in the top bar.
+It works in demo mode too (it always uses the real keys, never the demo league).
+
+```json
+{"state": "waiting", "http_status": 403, "yahoo_message": "This application is not authorized to perform this action",
+ "leagues": null, "checked_at": 1797450000, "app_key": "…Q7xZ", "demo": true, "cached": false}
+```
+
+| `state` | Meaning |
+|---|---|
+| `connected` | Yahoo answered. `leagues` = how many leagues Yahoo lists for you (when known). |
+| `waiting` | Yahoo said 403 "not authorized": signed in, but Yahoo hasn't turned on Fantasy Sports access yet. |
+| `signed_out` | No Client ID or no sign-in saved. Yahoo isn't asked. |
+| `expired` | Yahoo rejected the saved sign-in (401, or the token refresh failed): re-connect. |
+| `busy` | Yahoo is rate-limiting (999 or 429). |
+| `down` | Yahoo answered with a 5xx error. |
+| `offline` | Yahoo couldn't be reached (no network, DNS, timeout). `yahoo_message` holds the error. |
+| `error` | Anything else. |
+
+Yahoo traffic: the server learns the state from every real Yahoo request the app makes (any 401, 403, 429, 999,
+5xx or network failure, and any success; a 400 or 404 for one page doesn't count). `/api/connection` asks Yahoo
+itself (one request: the league list) only when nothing was learned in the last 10 minutes, or when `refresh` is
+true and the last answer is more than 10 seconds old. `app_key` is only the last 4 characters of the Client ID;
+the status never contains keys or tokens.

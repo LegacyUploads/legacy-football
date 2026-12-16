@@ -7,6 +7,13 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.5.0 (2026-12-16)
+
+- **Yahoo status button** in the top bar: green when Yahoo is answering, amber while you wait for Yahoo to turn on access, gray when you're not signed in, red when Yahoo can't be reached. Click it for Yahoo's exact message, when it was last checked, and a Check now button. It works in demo mode too, so you can see the day access turns on without leaving the demo.
+- When demo mode is off and Yahoo refuses, a message at the top of every page shows why (1.4.0 hid that error on the new pages).
+- The check is light on Yahoo: one small request when the app opens or when you click Check now, and the answer is reused for 10 minutes.
+- The top bar fits on smaller screens: some buttons show just their icon below 1500 and 1024 pixels wide.
+
 ## 1.4.0 (2026-12-16)
 
 - **New look and navigation**: the menu is grouped into This week, Season, History and League, and collapses to icons. The Season and Week pickers stay put as you move between pages. Ctrl K jumps to any page or manager, and every page has its own address, so refresh and back work. Home is the new start page, and it all works on a phone.

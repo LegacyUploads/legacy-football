@@ -14,10 +14,13 @@ security token filled in.
 import argparse
 import json
 import os
+import re
 import secrets
 import sys
 import threading
+import time
 import traceback
+import urllib.error
 import webbrowser
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -51,8 +54,109 @@ CONTENT_TYPES = {
 # --------------------------------------------------------------------------- demo mode
 
 DEMO = {"on": False}
-_REAL_GET_RAW = yff.Yahoo.get_raw
+_UNTRACKED_GET_RAW = yff.Yahoo.get_raw
 _REAL_CACHE = yff.HISTORY_CACHE
+
+
+# --------------------------------------------------------------------------- Yahoo connection status
+# The status button in the top bar says whether Yahoo answers with your keys. It learns from every real
+# Yahoo request the app makes, and makes one small request of its own (your league list) only when it knows
+# nothing from the last 10 minutes or you click "Check now". It works in demo mode too, with your real keys.
+
+CONN = {"result": None, "at": 0.0}
+CONN_LOCK = threading.Lock()
+CONN_TTL = 600        # reuse an answer for 10 minutes
+CONN_MIN_GAP = 10     # "Check now" asks Yahoo at most once every 10 seconds
+
+
+def _yahoo_words(body):
+    """Yahoo's own explanation from an error body (JSON or XML), else its first 300 characters."""
+    body = (body or "").strip()
+    try:
+        j = json.loads(body)
+        err = j.get("error")
+        d = (err.get("description") if isinstance(err, dict) else None) or j.get("error_description") \
+            or (err if isinstance(err, str) else None) or j.get("description")
+        if d:
+            return str(d)[:300]
+    except (ValueError, AttributeError):
+        pass
+    m = re.search(r"<description>(.*?)</description>", body, re.S)
+    return (m.group(1).strip() if m else body)[:300]
+
+
+def classify_yahoo_error(err):
+    """A failed Yahoo request as a status for the top bar, or None when it says nothing about the connection
+    (for example a page asking for something that doesn't exist)."""
+    text = str(err)
+    if isinstance(err, yff.YffError):
+        m = re.match(r"Yahoo API (\d{3})[^\n]*\n?(.*)", text, re.S)
+        if m:
+            code, words = int(m.group(1)), _yahoo_words(m.group(2))
+            if code == 403:
+                return {"state": "waiting", "http_status": 403, "yahoo_message": words}
+            if code == 401:
+                return {"state": "expired", "http_status": 401, "yahoo_message": words}
+            if code in (429, 999):
+                return {"state": "busy", "http_status": code, "yahoo_message": words}
+            if code >= 500:
+                return {"state": "down", "http_status": code, "yahoo_message": words}
+            return None
+        m = re.match(r"token request failed \((\d{3})\): ?(.*)", text, re.S)
+        if m:
+            return {"state": "expired", "http_status": int(m.group(1)), "yahoo_message": _yahoo_words(m.group(2))}
+        if text.startswith("not signed in"):
+            return {"state": "signed_out", "http_status": None, "yahoo_message": None}
+        return None
+    if isinstance(err, OSError):  # urllib.error.URLError, timeouts, no network
+        return {"state": "offline", "http_status": None, "yahoo_message": str(getattr(err, "reason", err))[:300]}
+    return None
+
+
+def _note_connection(result):
+    prev = CONN["result"] or {}
+    if result.get("state") == "connected" and "leagues" not in result and prev.get("state") == "connected":
+        result = dict(result, leagues=prev.get("leagues"))
+    CONN["result"], CONN["at"] = dict(result, checked_at=int(time.time())), time.time()
+
+
+def _tracked_get_raw(self, path):
+    """The real Yahoo request, noting what Yahoo's answer says about the connection."""
+    try:
+        out = _UNTRACKED_GET_RAW(self, path)
+    except Exception as e:
+        c = classify_yahoo_error(e)
+        if c:
+            _note_connection(c)
+        raise
+    _note_connection({"state": "connected", "http_status": 200, "yahoo_message": None})
+    return out
+
+
+_REAL_GET_RAW = _tracked_get_raw
+
+
+def connection_status(refresh=False):
+    """What the top bar shows. One small Yahoo request at most, and only when nothing recent is known."""
+    cfg = yff.load_config()
+    base = {"demo": DEMO["on"], "app_key": ("…" + cfg["client_id"][-4:]) if cfg.get("client_id") else None}
+    if not cfg.get("client_id") or not cfg.get("refresh_token"):
+        return dict(base, state="signed_out", http_status=None, yahoo_message=None, checked_at=int(time.time()),
+                    cached=False)
+    with CONN_LOCK:
+        age = time.time() - CONN["at"]
+        if CONN["result"] and (age < CONN_MIN_GAP or (not refresh and age < CONN_TTL)):
+            return dict(base, **CONN["result"], cached=True)
+        before = CONN["at"]
+        try:
+            data = _tracked_get_raw(yff.Yahoo(cfg), "users;use_login=1/games;game_keys=nfl/leagues")
+            _note_connection({"state": "connected", "http_status": 200, "yahoo_message": None,
+                              "leagues": json.dumps(data).count('"league_key"')})
+        except Exception as e:  # noqa: BLE001 - every failure becomes a status, never a crash
+            if CONN["at"] == before:  # the request itself didn't say what went wrong
+                _note_connection(classify_yahoo_error(e) or
+                                 {"state": "error", "http_status": None, "yahoo_message": str(e)[:300]})
+        return dict(base, **CONN["result"], cached=False)
 
 
 def set_demo(on):
@@ -264,6 +368,8 @@ def api(path, body):
         return run_command("leagues", season=body.get("season"))
     if path == "/api/teams":
         return run_command("teams", league=body.get("league"), season=body.get("season"))
+    if path == "/api/connection":
+        return connection_status(bool(body.get("refresh")))
     if path == "/api/demo":
         set_demo(body.get("on"))
         cfg["demo"] = DEMO["on"]  # remember across restarts
