@@ -6,57 +6,50 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0A1120">
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/pages.css">
+<link rel="stylesheet" href="css/broadcast.css">
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <div class="shell">
-<nav class="side" aria-label="Sections">
-  <div class="brand"><span class="mark"></span>Legacy Football</div>
-  <div class="navgrp">This season</div>
-  <button class="nav" data-go="r:standings">Standings</button>
-  <button class="nav" data-go="r:scoreboard">Scoreboard</button>
-  <button class="nav" data-go="r:weekly-points">Weekly scoring</button>
-  <button class="nav" data-go="r:versus">Team vs Team</button>
-  <button class="nav" data-go="r:roster">Rosters</button>
-  <button class="nav" data-go="r:matchups">Team schedule</button>
-  <button class="nav" data-go="r:players">Players</button>
-  <button class="nav" data-go="r:transactions">Transactions</button>
-  <button class="nav" data-go="r:draft">Draft</button>
-  <div class="navgrp">League history</div>
-  <button class="nav" data-go="h:h2h">Head-to-head</button>
-  <button class="nav" data-go="h:standings">All-time standings</button>
-  <button class="nav" data-go="h:grid">Rivalry grid</button>
-  <button class="nav" data-go="h:records">Records</button>
-  <button class="nav" data-go="h:median">Median scoring</button>
-  <button class="nav" data-go="h:swap">Schedule swap</button>
-  <div class="navgrp">League</div>
-  <button class="nav" data-go="r:teams">Teams and managers</button>
-  <button class="nav" data-go="r:settings">Scoring settings</button>
+<aside class="side" id="side" aria-label="Main menu">
+  <a class="brand" href="#/home" aria-label="Legacy Football home"><span class="mark" aria-hidden="true"></span><span class="brand-name">Legacy Football</span></a>
+  <nav class="navlist" id="navList" aria-label="Pages"></nav>
   <div class="sidefoot">
     <label>League <select id="league"><option value="">Sign in first</option></select></label>
-    <label>Season <select id="season"></select></label>
-    <div class="small" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span id="authPill" class="pill">Not signed in</span><span id="appVer"></span></div>
+    <div class="row2"><span id="authPill" class="pill">Not signed in</span><span id="appVer" class="ver" title="App version"></span></div>
+    <button class="btn ghost sm" id="demoBtn" title="Try the app with a made-up league">Demo mode: OFF</button>
+    <button class="btn ghost sm" id="signinBtn">Sign in to Yahoo</button>
   </div>
-</nav>
-<div class="content">
-  <div class="topbar">
-    <div style="flex:1 1 260px;min-width:0">
-      <div class="small" id="lgName"></div>
-      <h1 id="pageTitle">Standings</h1>
-    </div>
-    <span id="demoPill" class="pill hidden" style="background:rgba(255,166,0,.18);color:#ffb340">Demo league, fake data</span>
-    <button class="ghost" id="goBtn" title="Load this report again">Refresh</button>
-    <button class="ghost" id="streamBtn" title="Hide the menu and enlarge everything for screen-sharing">Stream mode</button>
-    <button class="ghost" id="demoBtn" title="Try the app with a made-up league">Demo mode: OFF</button>
-    <button class="ghost" id="signinBtn">Sign in to Yahoo</button>
-  </div>
-<section id="tab-reports">
+</aside>
+<div class="scrim" id="scrim" aria-hidden="true"></div>
+
+<div class="main-col">
+  <header class="topbar">
+    <button class="icon-btn" id="railBtn" aria-label="Collapse menu to icons" aria-expanded="true" aria-controls="side"></button>
+    <span class="lg" id="lgName"></span>
+    <button class="search-btn" id="searchBtn" aria-label="Search pages and managers (Ctrl K)"></button>
+    <span class="spacer"></span>
+    <span id="demoPill" class="pill demo hidden tb-hide-m">Demo league, fake data</span>
+    <label class="picker">Season <select id="season" aria-label="Season"></select></label>
+    <label class="picker">Week <select id="week" aria-label="Week"></select></label>
+    <button class="btn ghost" id="goBtn" title="Load this page again (new games only)"></button>
+    <button class="icon-btn tb-hide-m" id="presentBtn" aria-label="Present this page: hide the menu and enlarge everything for screen-sharing" title="Present this page"></button>
+    <button class="btn primary" id="bcastBtn" title="Slideshow of the selected week for the stream"></button>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <div id="page"></div>
+
+<section id="tab-reports" class="hidden">
   <div class="bar" id="repBar">
     <label class="hidden">Report <select id="report"></select></label>
     <label data-f="team">Team <select id="team"></select></label>
     <label data-f="team2">vs Team <select id="team2"></select></label>
     <label data-f="vsyear">Year <select id="vsyear"></select></label>
-    <label data-f="week">Week <select id="week"></select></label>
     <label data-f="position">Position <select id="position">
       <option value="">All</option><option>QB</option><option>RB</option><option>WR</option><option>TE</option>
       <option value="W/R/T">FLEX (W/R/T)</option><option>K</option><option>DEF</option></select></label>
@@ -77,18 +70,18 @@
   <div id="summary" class="summary hidden"></div>
   <div class="tools">
     <span class="count" id="countLbl"></span>
-    <input id="filter" placeholder="Filter rows…" style="min-width:200px">
+    <input id="filter" placeholder="Filter rows" aria-label="Filter rows">
     <button class="ghost" id="csvBtn" disabled>Download CSV</button>
   </div>
-  <div class="tablewrap"><div class="msg" id="msg">Sign in, pick your league and a report, then hit <b>Get stats</b>.</div>
+  <div class="tablewrap"><div class="msg" id="msg">Pick a page in the menu.</div>
     <table id="tbl" class="hidden"><thead></thead><tbody></tbody></table></div>
 </section>
 
 <section id="tab-history" class="hidden">
-  <div class="bar" id="histBar">
-    <button id="histLoad">Load league history</button>
-    <button class="ghost" id="histRefresh" title="Re-download every season from Yahoo">Re-download all seasons</button>
+  <div class="histinfo" id="histBar">
+    <button class="ghost" id="histLoad">Load league history</button>
     <span class="small" id="histInfo">Pulls every season of your league (follows it back year to year) and matches people by Yahoo account, so team names don't matter. First load can take a minute; after that it's fast.</span>
+    <button class="ghost btn sm" id="histRefresh" title="Re-download every season from Yahoo">Re-download all seasons</button>
   </div>
   <div id="histErr" class="err hidden"></div>
   <div id="histBody" class="hidden">
@@ -98,15 +91,14 @@
       <button data-v="grid">Rivalry Grid</button>
       <button data-v="records">League Records</button>
       <button data-v="median">Median Scoring</button>
-      <span style="flex:1"></span>
-      <label id="hFiltWrap" style="flex-direction:row;align-items:center;gap:8px">Games
+      <label id="hFiltWrap">Games
         <select id="hFilter"><option value="all">All games</option><option value="regular">Regular season only</option><option value="playoffs">Playoffs only</option></select></label>
-      <label id="hRangeWrap" style="flex-direction:row;align-items:center;gap:8px">Seasons
-        <select id="hFrom"></select> to <select id="hTo"></select></label>
+      <label id="hRangeWrap">Seasons
+        <span style="display:flex;gap:8px;align-items:center"><select id="hFrom" aria-label="From season"></select><span>to</span><select id="hTo" aria-label="To season"></select></span></label>
     </div>
 
     <div data-view="h2h">
-      <div class="bar" style="margin-top:10px">
+      <div class="bar" style="margin-top:14px">
         <label style="min-width:240px">Manager <select id="hA"></select></label>
         <span class="vs">vs</span>
         <label style="min-width:240px">Manager <select id="hB"></select></label>
@@ -114,6 +106,7 @@
         <span style="flex:1"></span>
         <button class="ghost" id="hCopy">Copy summary for the group chat</button>
       </div>
+      <div id="hHead"></div>
       <div class="cards" id="hCards"></div>
       <div id="hViz"></div>
       <h3>Every game</h3>
@@ -128,14 +121,14 @@
       <div class="tablewrap"><table id="hGrid"><thead></thead><tbody></tbody></table></div>
     </div>
     <div data-view="swap" class="hidden">
-      <div class="bar" style="margin-top:10px">
+      <div class="bar" style="margin-top:14px">
         <label>Season <select id="sSeason"></select></label>
         <span class="small" style="align-self:center;max-width:72ch">Each row keeps that team's own weekly scores and plays the schedule of the team in each column. When the schedule would make a team play itself, it plays the schedule's owner instead. Regular season only.</span>
       </div>
       <div id="sBody"></div>
     </div>
     <div data-view="median" class="hidden">
-      <div class="bar" style="margin-top:10px">
+      <div class="bar" style="margin-top:14px">
         <label>Season <select id="mSeason"></select></label>
         <span class="small" style="align-self:center;max-width:70ch">Every week, each team also plays the league median: score above it for an extra win, below it for an extra loss. Seeds go by record, then points scored.</span>
       </div>
@@ -146,10 +139,39 @@
     </div>
   </div>
 </section>
+  </main>
 </div>
 </div>
-<div id="tip"></div>
-<button id="streamExit" class="hidden">Exit stream mode (Esc)</button>
+
+<div id="tip" role="tooltip"></div>
+<div id="popover" class="hidden" role="dialog" aria-label="Explanation"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<button id="presentExit" class="btn ghost hidden">Exit presenting (Esc)</button>
+
+<!-- broadcast mode: a 1920x1080 slideshow of the selected week -->
+<div id="bcast" class="hidden" role="dialog" aria-modal="true" aria-label="Broadcast">
+  <div class="bc-stage" id="bcStage"></div>
+  <div class="bc-progress" aria-hidden="true"><i id="bcBar"></i></div>
+  <div class="bc-ctl" id="bcCtl">
+    <button class="icon-btn" id="bcPrev" aria-label="Previous slide"></button>
+    <button class="icon-btn" id="bcPlay" aria-label="Pause"></button>
+    <button class="icon-btn" id="bcNext" aria-label="Next slide"></button>
+    <span id="bcCount" class="bc-count" aria-live="polite"></span>
+    <button class="icon-btn" id="bcExit" aria-label="Exit broadcast (Esc)"></button>
+  </div>
+</div>
+
+<dialog id="palette" aria-label="Quick search">
+  <div class="pal-in"><span id="palIcon"></span><input id="palQ" placeholder="Search pages and managers" aria-label="Search pages and managers" role="combobox" aria-controls="palList" aria-expanded="true" autocomplete="off"></div>
+  <ul id="palList" role="listbox" aria-label="Results"></ul>
+  <div class="pal-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> to move</span><span><kbd>Enter</kbd> to open</span><span><kbd>Esc</kbd> to close</span></div>
+</dialog>
+
+<dialog id="confirmDlg">
+  <h2 id="confirmTitle">Are you sure?</h2>
+  <p id="confirmText" class="muted"></p>
+  <div class="row"><button class="ghost" id="confirmNo">Cancel</button><button id="confirmYes">Continue</button></div>
+</dialog>
 
 <dialog id="authDlg">
   <h2>Connect your Yahoo account</h2>
@@ -179,10 +201,18 @@
 <!-- Plain scripts sharing one global scope. Order matters: helpers first, init() runs at the end of nav.js. -->
 <script src="js/core.js"></script>
 <script src="js/charts.js"></script>
+<script src="js/components.js"></script>
+<script src="js/data.js"></script>
 <script src="js/reports.js"></script>
 <script src="js/versus.js"></script>
 <script src="js/history.js"></script>
 <script src="js/median.js"></script>
 <script src="js/swap.js"></script>
+<script src="js/pages-home.js"></script>
+<script src="js/pages-weekly.js"></script>
+<script src="js/pages-season.js"></script>
+<script src="js/pages-history.js"></script>
+<script src="js/broadcast.js"></script>
+<script src="js/router.js"></script>
 <script src="js/nav.js"></script>
 </body></html>

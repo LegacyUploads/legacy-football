@@ -50,13 +50,10 @@ function renderVersus(wp, st) {
     tape + box("Weekly score race", legendHtml([[C.s1, A], [C.s2, B]]) + lines(series, wk.map(w => "Wk " + w), {mark: markIdx})) +
     `<div class="row" style="justify-content:flex-start"><button class="ghost" id="vsAllTime">See their all-time head-to-head</button></div>`);
   $("vsAllTime").onclick = async () => {
-    navMark("h:h2h");
-    showSection("history");
-    if (!H) await loadHistory(false);
-    if (!H) return;
+    if (!H) { try { await ensureHistory(); } catch (e) { return; } }
     const pick = name => (H.people.find(p => p.latest_team === name) || {}).id;
     const a = pick(A), b = pick(B);
-    if (a && b) { $("hA").value = a; $("hB").value = b; setView("h2h"); }
+    go2(a && b ? `#/h2h/${encodeURIComponent(a)}/${encodeURIComponent(b)}` : "#/h2h");
   };
 }
 

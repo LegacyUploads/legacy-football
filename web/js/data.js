@@ -1,0 +1,162 @@
+// data.js - the data layer: league history (people, games, finishes), the 1.4 analytics endpoints
+// (docs/API.md) with a small cache, and helpers derived from history that several pages share.
+
+// ============================================================ endpoint cache
+const API_CACHE = new Map();
+function apiGet(name, body = {}, o = {}) {
+  const k = name + JSON.stringify(body);
+  if (!o.force && API_CACHE.has(k)) return API_CACHE.get(k);
+  const p = call("/api/" + name, body).catch(e => { API_CACHE.delete(k); throw e; });
+  API_CACHE.set(k, p);
+  return p;
+}
+function clearApiCache() { API_CACHE.clear(); }
+// The league key picked in the sidebar. The server follows Yahoo's "renew" links back from it, so history
+// and insights cover every season of that league; `season` picks which one.
+const anchorLeague = () => $("league").value;
+const getInsights = season => apiGet("insights", {league: anchorLeague(), season: +season});
+const getWeekly = (season, week, tone) => apiGet("weekly", {league: anchorLeague(), season: +season, week: +week, tone: tone || "broadcast"});
+const getManagers = () => apiGet("managers", {league: anchorLeague()});
+const getManager = pid => apiGet("manager", {league: anchorLeague(), pid});
+const getTrophies = () => apiGet("trophies", {league: anchorLeague()});
+const getElo = () => apiGet("elo", {league: anchorLeague()});
+const rosterStatus = () => call("/api/rosters/status", {league: anchorLeague()});
+const rosterDownload = scope => call("/api/rosters/download", {league: anchorLeague(), scope});
+const exportWeek = (season, week) => call("/api/export/week", {league: anchorLeague(), season: +season, week: +week});
+// settle(): {ok, v} or {ok:false, e} so a page can render whatever arrived
+const settle = p => p.then(v => ({ok: true, v}), e => ({ok: false, e}));
+
+// ============================================================ history
+let LEAGUES = [];     // rows from /api/leagues for the anchor season
+let HIST_KEY = null;  // which league key H belongs to
+async function ensureHistory() {
+  if (H && HIST_KEY === anchorLeague()) return H;
+  if (!anchorLeague()) throw new Error("Pick your league in the menu first.");
+  if (!ensureHistory._p) ensureHistory._p = loadHistory(false).finally(() => { ensureHistory._p = null; });
+  await ensureHistory._p;
+  if (!H) throw new Error($("histErr").textContent || "Couldn't load league history.");
+  return H;
+}
+// called by history.js every time H is (re)loaded
+function onHistoryLoaded() {
+  HIST_KEY = anchorLeague();
+  registerPeople(H.people);
+  const champs = champions();
+  const last = champs[champs.length - 1];
+  ROLES.champ = last ? last.pid : null; ROLES.champSeason = last ? last.season : null;
+  fillSeasonPicker();
+}
+
+// ============================================================ derived from history
+const seasonNums = () => H ? H.seasons.map(s => +s.season).sort((a, b) => a - b) : [];
+const seasonInfo = season => H ? H.seasons.find(s => +s.season === +season) || null : null;
+const gamesOf = season => H ? H.games.filter(g => g.season === +season) : [];
+const weekGames = (season, week) => gamesOf(season).filter(g => g.week === +week);
+function lastFinalWeek(season) {
+  const ws = gamesOf(season).map(g => g.week);
+  return ws.length ? Math.max(...ws) : null;
+}
+function regWeeks(season) {
+  const si = seasonInfo(season);
+  if (si && si.reg_weeks) return +si.reg_weeks;
+  const ws = gamesOf(season).filter(g => g.type === "regular").map(g => g.week);
+  return ws.length ? Math.max(...ws) : 14;
+}
+function playoffSpotsFor(season) {
+  const si = seasonInfo(season);
+  if (si && si.playoff_spots) return +si.playoff_spots;
+  return typeof playoffSpots === "function" && H ? playoffSpots(+season) : 4;
+}
+// weeks the picker offers for a season: finished seasons = every played week; current = through Yahoo's current week
+function weeksFor(season) {
+  const si = seasonInfo(season), lw = lastFinalWeek(season) || 0;
+  let cur = si && si.current_week ? +si.current_week : 0;
+  const lg = LEAGUES.find(r => +r.season === +season);
+  if (!cur && lg && lg.current_week) cur = +lg.current_week;
+  const fin = si ? si.finished : false;
+  const n = fin ? lw : Math.max(lw, cur);
+  return Array.from({length: n || 17}, (_, i) => i + 1);
+}
+// the week a page should show: the picker's week, or the latest week with final scores
+function resolveWeek(season) {
+  const w = +STATE.week;
+  if (w) return w;
+  return lastFinalWeek(season) || 1;
+}
+function champions() {
+  if (!H) return [];
+  return H.finishes.filter(f => f.finished && f.rank === 1).map(f => ({season: +f.season, pid: f.pid, team: f.team})).sort((a, b) => a.season - b.season);
+}
+function lastPlace(season) {
+  const fs = H.finishes.filter(f => +f.season === +season && f.finished && f.rank);
+  return fs.length ? fs.reduce((a, b) => b.rank > a.rank ? b : a).pid : null;
+}
+// regular-season table from scores (fallback when /api/insights isn't there)
+function tableFromGames(season, upto) {
+  const T = {};
+  const P = pid => T[pid] || (T[pid] = {pid, w: 0, l: 0, t: 0, pf: 0, pa: 0, seq: [], pfw: []});
+  gamesOf(season).filter(g => g.type === "regular" && (!upto || g.week <= upto)).sort((a, b) => a.week - b.week).forEach(g => {
+    for (const [me, op, ms, os] of [[g.a, g.b, g.ap, g.bp], [g.b, g.a, g.bp, g.ap]]) {
+      const p = P(me), r = ms > os ? "W" : ms < os ? "L" : "T";
+      p[r.toLowerCase()]++; p.pf += ms; p.pa += os; p.seq.push(r); p.pfw.push(ms);
+    }
+  });
+  const rows = Object.values(T);
+  rows.forEach(p => {
+    let n = 0; const last = p.seq[p.seq.length - 1];
+    for (let i = p.seq.length - 1; i >= 0 && p.seq[i] === last; i--) n++;
+    p.streak = last ? last + n : "—"; p.last5 = p.seq.slice(-5);
+    p.pct = (p.w + p.t / 2) / Math.max(1, p.w + p.l + p.t);
+  });
+  rows.sort((a, b) => b.pct - a.pct || b.pf - a.pf).forEach((p, i) => p.rank = i + 1);
+  return rows;
+}
+const median = v => { const s = [...v].sort((a, b) => a - b), n = s.length; return !n ? null : n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2; };
+// The engine's people[]/insights teams carry identity; merge whatever arrives so avatars pick it up.
+function absorbInsights(ins) {
+  if (!ins || !ins.teams) return ins;
+  registerPeople(ins.teams.map(t => ({id: t.pid, logo: t.logo || undefined})));
+  const holder = ins.teams.find(t => t.belt);
+  if (holder) ROLES.belt = holder.pid;
+  return ins;
+}
+// All-play and expected wins (xW) from scores, the formula in docs/API.md: each week a team earns the share of
+// the other teams it outscored (ties count half). Luck = wins + ties/2 - xW. Regular season only.
+function allPlayFor(season, upto) {
+  const T = {}, weeks = {};
+  gamesOf(season).filter(g => g.type === "regular" && (!upto || g.week <= upto)).forEach(g => {
+    (weeks[g.week] ||= []).push([g.a, g.ap, g.bp], [g.b, g.bp, g.ap]);
+  });
+  for (const list of Object.values(weeks)) {
+    const n = list.length, med = median(list.map(x => x[1]));
+    for (const [pid, pts, opp] of list) {
+      const t = T[pid] || (T[pid] = {pid, w: 0, l: 0, t: 0, apw: 0, apl: 0, apt: 0, xw: 0, lucky: 0, unlucky: 0, pf: 0, games: 0});
+      const beat = list.filter(x => x[0] !== pid && x[1] < pts).length, tie = list.filter(x => x[0] !== pid && x[1] === pts).length;
+      t.apw += beat; t.apt += tie; t.apl += n - 1 - beat - tie; t.xw += (beat + tie / 2) / Math.max(1, n - 1);
+      const r = pts > opp ? "w" : pts < opp ? "l" : "t"; t[r]++; t.pf += pts; t.games++;
+      if (r === "w" && pts < med) t.lucky++; if (r === "l" && pts > med) t.unlucky++;
+    }
+  }
+  Object.values(T).forEach(t => { t.luck = t.w + t.t / 2 - t.xw; t.appct = (t.apw + t.apt / 2) / Math.max(1, t.apw + t.apl + t.apt); });
+  return T;
+}
+// which manager ran a team (by name) in a season; null when history doesn't know it
+function pidForTeam(season, team) {
+  if (!H) return null;
+  const p = H.people.find(p => (p.teams || []).some(t => String(t.season) === String(season) && t.team === team));
+  return p ? p.id : null;
+}
+// The week's games, best source first: the Weekly's scoreboard (has tags), history (final scores), Yahoo's live scoreboard.
+async function weekScoreboard(season, week, weekly) {
+  if (weekly && weekly.scoreboard && weekly.scoreboard.length)
+    return weekly.scoreboard.map(g => ({...g, season: +season, week: +week, final: weekly.final !== false}));
+  const hg = weekGames(season, week);
+  if (hg.length) return hg.map(g => ({...g, final: true}));
+  try {
+    const d = await call("/api/report", {report: "scoreboard", league: await leagueFor(season), week});
+    const pidOf = team => pidForTeam(season, team) || team;
+    return d.rows.map(r => ({season: +season, week: +week, a: pidOf(r.team1), b: pidOf(r.team2), ap: N(r.pts1), bp: N(r.pts2), at: r.team1, bt: r.team2,
+      ap_proj: r.proj1 !== "" ? N(r.proj1) : null, bp_proj: r.proj2 !== "" ? N(r.proj2) : null,
+      type: r.consolation === "1" ? "consolation" : r.playoffs === "1" ? "playoffs" : "regular", final: r.status === "postevent"}));
+  } catch (e) { return []; }
+}
