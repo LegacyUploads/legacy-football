@@ -5,81 +5,64 @@ How it works (docs/RESEARCH.md 3.2-3.9):
 1. Compute facts per week and per manager (each fact has a type, an interest weight and the numbers it
    rests on). Matchup scores (M) always; rosters (R), transactions (T), projections (P) and the draft (D)
    add facts only when that data exists for the week.
-2. Render with templates: several phrasings per fact type and tone, the margin verb ladder, and a
-   generator seeded by (season, week, tone, manager), so a re-run gives the same words.
-3. Check: every number in every generated sentence must trace back to the facts (facts_check).
+2. Pick the facts by weight, then place them in narrative order: the result, why it happened, what it
+   means, a "but" or a silver lining, and the next game. Every fact is a self-contained sentence, so
+   dropping or moving one never strands another.
+3. Write them with templates: several phrasings per fact type and tone, the margin verb ladder, and a
+   generator seeded by (season, week, tone, manager), so a re-run gives the same words. A phrasebook makes
+   sure no phrasing appears twice in one recap (paragraphs, Game of the Week, lede, power blurbs, awards).
+4. Check: every number in every generated sentence must trace back to the facts (facts_check). Numbers are
+   shown by one rule (half-up rounding, 1 decimal for points, 2 for close pairs) and anything derived
+   (a margin, a gap) is computed from the rounded numbers shown next to it.
 
 Tone rules: roast results and decisions, never people; every jab carries a number; winners get a "but",
-losers a silver lining; the week's main roast target rotates (never the same manager two weeks running);
-a manager's dont_mention list in the lore file keeps those words out of anything written about him.
+losers a silver lining; the week's main roast target rotates (never the same manager two weeks running) but
+superlatives always go to whoever earned them; a manager's dont_mention list in the lore file keeps those
+words out of anything written about him.
 
 Standard library only.
 """
 
-import math
 import random
 import re
 from collections import defaultdict
+from decimal import Decimal
 
 import yff_stats as S
+from yff_stats import dgap, num, odds_pct, pair_dec, q, signed
 
 TONES = ("broadcast", "hype", "analyst", "roast")
 FACT_CAP = 4                # no optional fact type in more than this many paragraphs a week
 MIN_WORDS, MAX_WORDS = 60, 110
 
-WEIGHTS = {"record": 100, "playoff": 95, "optimal": 80, "allplay": 70, "odds": 60, "belt": 55, "upset": 52,
-           "streak": 50, "h2h": 45, "dud": 40, "waiver": 35, "power": 33, "projection": 30, "luck": 28, "standing": 26,
-           "plate_clinched": 90, "plate_escape": 85, "plate_odds": 60, "plate_holder": 20, "purse": 55,
-           "draft": 25, "outlook": 24, "margin": 22, "trend": 18, "median": 16, "opp": 15, "elo": 15, "projected": 14, "career": 13,
-           "season_rank": 12, "league": 11,
-           "pregame": 12}
+WEIGHTS = {"record": 100, "playoff": 95, "plate_clinched": 90, "plate_escape": 85, "optimal": 80, "allplay": 70,
+           "odds": 60, "plate_odds": 60, "belt": 55, "purse": 55, "upset": 52, "streak": 50, "h2h": 45, "dud": 40,
+           "waiver": 35, "power": 33, "projection": 30, "luck": 28, "standing": 26, "draft": 25, "outlook": 24,
+           "margin": 22, "plate_holder": 20, "trend": 18, "median": 16, "opp": 15, "elo": 15, "projected": 14,
+           "career": 13, "season_rank": 12, "pregame": 12, "league": 11}
+
+# Narrative order: result, why (players, lineup), what it means for the result itself, how the score stacks up,
+# what it means for the season, then the "but" / silver lining and the next game.
+SLOT = {"result": 0, "why": 10, "dud": 12, "optimal": 13, "waiver": 14, "draft": 15,
+        "streak": 20, "record": 21, "playoff": 22, "belt": 23, "upset": 24, "pregame": 25,
+        "allplay": 30, "opp": 31, "margin": 32, "median": 33, "league": 34, "projection": 35, "projected": 36,
+        "season_rank": 37, "trend": 38, "h2h": 39,
+        "standing": 40, "odds": 41, "outlook": 42, "plate_clinched": 43, "plate_escape": 44, "plate_odds": 45,
+        "plate_holder": 46, "purse": 47, "power": 48, "luck": 49, "career": 50, "elo": 51,
+        "season": 60, "closer": 70, "contrast": 80, "forward": 90}
+
+NUMWORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine"}
 
 
-# --------------------------------------------------------------------------- number formatting
+# --------------------------------------------------------------------------- small helpers
 
 def pts(x, d=1):
-    return f"{x:,.{d}f}"
+    return num(x, d)
 
 
-def margin_str(m):
-    return f"{m:.2f}" if m < 1 else f"{m:.1f}"
-
-
-def pct_str(p):
-    v = int(round(100 * p))
-    if 0 < p < 1:
-        v = min(99, max(1, v))
-    return f"{v}%", v
-
-
-def odds_str(p):
-    """American odds for prose; left out (empty) when the probability rounds to 0% or 100%-ish."""
-    a = S.american(p)
-    if a is None:
-        return None
-    if p < 0.015 or p > 0.985:
-        return ""
-    return f"+{a}" if a > 0 else "\u2212" + str(abs(a))
-
-
-_AN = re.compile(r"\b([Aa]) (?=8|1[18](?:[.\-%]|\b))")
-
-
-def an_fix(text):
-    """'a 8-game skid' -> 'an 8-game skid' (8, 11, 18, 80-89 ... are read with a vowel sound)."""
-    return _AN.sub(lambda m: m.group(1) + "n ", text) if isinstance(text, str) else text
-
-
-TEXT_KEYS = {"headline", "lede", "text", "paragraph", "context", "blurb"}
-
-
-def polish(o):
-    """Grammar touch-ups on every generated text field."""
-    if isinstance(o, dict):
-        return {k: (an_fix(v) if k in TEXT_KEYS else polish(v)) for k, v in o.items()}
-    if isinstance(o, list):
-        return [polish(x) for x in o]
-    return o
+def fl(x):
+    """A display Decimal as a float for the facts list."""
+    return float(x)
 
 
 def rec_str(r):
@@ -118,9 +101,14 @@ def verb_loss(m):
     return ["was demolished by"]
 
 
+def margin_band(m):
+    return "close" if m < 3 else "tight" if m < 10 else "solid" if m < 25 else "big" if m < 50 else "huge"
+
+
 def money(x):
     """$700, $1,200 or $12.50."""
-    return f"${x:,.0f}" if float(x).is_integer() else f"${x:,.2f}"
+    v = q(x, 2)
+    return f"${v:,.0f}" if v == v.to_integral_value() else f"${v:,.2f}"
 
 
 def posf(pos):
@@ -132,461 +120,633 @@ def wc(text):
     return len(text.split())
 
 
+def cap1(text):
+    return text[:1].upper() + text[1:] if text else text
+
+
+def odds_bits(p, yes=False, no=False):
+    """('54%', 54, '−117' or '') with the UI's rules; American odds derived from the shown percent."""
+    t, v, show = odds_pct(p, yes, no)
+    return t, v, (S.american_pct(v) if show else "")
+
+
+_AN = re.compile(r"\b([Aa]) (?=8|1[18](?:[.\-%]|\b))")
+
+
+def an_fix(text):
+    """'a 8-game skid' -> 'an 8-game skid' (8, 11, 18, 80-89 ... are read with a vowel sound)."""
+    return _AN.sub(lambda m: m.group(1) + "n ", text) if isinstance(text, str) else text
+
+
+TEXT_KEYS = {"headline", "lede", "text", "paragraph", "context", "blurb"}
+
+
+def polish(o):
+    """Grammar touch-ups on every generated text field."""
+    if isinstance(o, dict):
+        return {k: (an_fix(v) if k in TEXT_KEYS else polish(v)) for k, v in o.items()}
+    if isinstance(o, list):
+        return [polish(x) for x in o]
+    return o
+
+
+def _fmt(template, **kw):
+    try:
+        return template.format(**kw).replace(" ()", "")
+    except (KeyError, IndexError, ValueError):
+        return ""
+
+
 # --------------------------------------------------------------------------- phrasing
 
 class Voice:
-    """Picks template variants: seeded by (season, week, tone, family, pid) and rotated within the week so
-    neighbouring paragraphs don't share phrasing. Deterministic given the same inputs and order."""
+    """Picks template variants: seeded by (season, week, tone, family, key), and only phrasings that the
+    recap hasn't used yet (the phrasebook compares sentences with names and numbers blanked out)."""
 
-    def __init__(self, season, week, tone):
+    def __init__(self, season, week, tone, book):
         self.base = f"{season}-{week}-{tone}"
         self.tone = tone
-        self.recent = defaultdict(list)
+        self.book = book
 
-    def pick(self, family, options, key=""):
+    def options(self, options):
         if isinstance(options, dict):
-            options = options.get(self.tone) or options.get("broadcast") or []
-        if not options:
-            return ""
-        rng = random.Random(f"{self.base}-{family}-{key}")
-        used = self.recent[family]
-        keep = max(0, len(options) - 1)
-        fresh = [i for i in range(len(options)) if i not in used[-keep:]] if keep else [0]
-        i = rng.choice(fresh or list(range(len(options))))
-        used.append(i)
-        return options[i]
+            return options.get(self.tone) or options.get("broadcast") or []
+        return list(options or [])
 
+    def fallback(self, options):
+        """Other tones' phrasings, for when this tone's are used up: the plain ones first."""
+        if not isinstance(options, dict):
+            return []
+        own = self.options(options)
+        out = []
+        for t in ("broadcast", "analyst"):
+            if t != self.tone or not options.get(self.tone):
+                out += [x for x in options.get(t, []) if x not in own and x not in out]
+        return out
+
+    def pick(self, family, options, key="", render=None):
+        """The first unused rendering, in a seeded order (this tone's phrasings first); None when every
+        variant is used up."""
+        rng = random.Random(f"{self.base}-{family}-{key}")
+        for opts in (self.options(options), self.fallback(options)):
+            order = list(range(len(opts)))
+            rng.shuffle(order)
+            for i in order:
+                text = render(opts[i]) if render else opts[i]
+                if text and self.book.claim(an_fix(text)):
+                    return text
+        return None
+
+    def release(self, text):
+        """Give a phrasing back (its fact was dropped)."""
+        for x in S.split_sentences(an_fix(text or "")):
+            self.book.used.discard(S.mask(x, self.book.names))
+
+
+# Every template below is a self-contained sentence (or a unit composed together), so the composer can
+# drop or reorder facts freely. Score pairs always put the winner's score first.
 
 LEAD_W = {
     "broadcast": ["{n} ({t}) {v} {o} {s}-{os}.",
                   "{n}'s {t} {v} {o} by {m}, {s} to {os}.",
-                  "It finished {s}-{os}, and {n} ({t}) {v} {o}.",
+                  "The final read {s}-{os} as {n} ({t}) {v} {o}.",
                   "{n} ({t}) {v} {o}'s {ot} {s}-{os}.",
-                  "Final: {t} {s}, {ot} {os}. {n} {v} {o} by {m}."],
+                  "Final: {t} {s}, {ot} {os}. {n} {v} {o} by {m}.",
+                  "{n} ({t}) came away with a {s}-{os} win over {o}.",
+                  "{n} ({t}) {v} {o}, and the {m}-point margin tells the story: {s}-{os}.",
+                  "On the scoreboard, {n} ({t}) {v} {o} {s}-{os}."],
     "hype": ["{n} ({t}) {v} {o} {s}-{os}!",
              "Big week for {t}: {n} {v} {o} by {m}, {s}-{os}!",
              "{n} came to play! {t} {v} {o} {s}-{os}.",
              "Put it on the board: {n} ({t}) {v} {o}, {s}-{os}!",
-             "{s} points and a W: {n} ({t}) {v} {o}!"],
+             "W for {n} ({t}), who {v} {o} with {s} points!",
+             "What a showing from {t}! {n} {v} {o}, {s}-{os}.",
+             "{n} ({t}) brought the heat and {v} {o} {s}-{os}!",
+             "Victory for {t}: {n} {v} {o} {s}-{os}!"],
     "analyst": ["{n} ({t}) beat {o} {s}-{os}, a margin of {m}.",
                 "{t} {s}, {ot} {os}: {n} {v} {o} by {m} points.",
                 "Result: {n} ({t}) over {o}, {s}-{os} (+{m}).",
-                "{n} ({t}) won by {m} against {o}, {s} to {os}."],
+                "{n} ({t}) won by {m} against {o}, {s} to {os}.",
+                "{n} ({t}) {v} {o}; the final was {s}-{os}.",
+                "The matchup went to {n} ({t}), {s}-{os} over {o}.",
+                "{n} ({t}) finished {m} ahead of {o}, {s} to {os}.",
+                "Outcome: {n} ({t}) {s}, {o} {os}."],
     "roast": ["{n} ({t}) {v} {o} {s}-{os}.",
               "{n}'s {t} {v} {o} {s}-{os}.",
-              "{o} ran into {n} ({t}) and lost by {m}, {os}-{s}.",
+              "{n} ({t}) got past {o} by {m}, {s}-{os}.",
               "{n} ({t}) {v} {o} by {m}, {s}-{os}.",
-              "Scoreboard: {n} ({t}) {s}, {o} {os}."],
+              "Scoreboard: {n} ({t}) {s}, {o} {os}.",
+              "{n} ({t}) {v} {o} {s}-{os}, and nobody was surprised.",
+              "{n} ({t}) {v} {o}, {s}-{os}, and would like everyone to know it.",
+              "Credit where due: {n} ({t}) {v} {o} {s}-{os}."],
 }
 LEAD_L = {
-    "broadcast": ["{n} ({t}) {v} {o}, {s}-{os}.",
-                  "A {m}-point loss for {n} ({t}), who {v} {o} {s}-{os}.",
-                  "{n}'s {t} {v} {o}'s {ot}, {s}-{os}.",
+    "broadcast": ["{n} ({t}) {v} {o}, {os}-{s}.",
+                  "A {m}-point loss for {n} ({t}), who {v} {o} {os}-{s}.",
+                  "{n}'s {t} {v} {o}'s {ot}, {os}-{s}.",
                   "{o} beat {n} ({t}) {os}-{s}.",
-                  "{n} ({t}) came up {m} short against {o}, {s}-{os}."],
-    "hype": ["Tough one for {n}: {t} {v} {o}, {s}-{os}.",
-             "{n} ({t}) {v} {o} {s}-{os}. It happens to the best of them.",
-             "Not {n}'s week: {t} {v} {o}, {s}-{os}.",
-             "{n} ({t}) fought, but {o} took it {os}-{s}."],
-    "analyst": ["{n} ({t}) lost to {o} {s}-{os}, a {m}-point margin.",
-                "{t} {s}, {ot} {os}: a {m}-point loss for {n}.",
-                "Result: {o} over {n} ({t}), {os}-{s} (\u2212{m}).",
-                "{n} ({t}) finished {m} behind {o}, {s} to {os}."],
-    "roast": ["{n} ({t}) {v} {o}, {s}-{os}, and the box score is not kind.",
-              "{s} points. That's what {n} ({t}) brought to a {os}-point fight with {o}.",
-              "{n} ({t}) {v} {o} by {m}.",
-              "{n}'s {t} {v} {o} {s}-{os}.",
-              "{o} {os}, {n} ({t}) {s}. Do the math."],
+                  "{n} ({t}) came up {m} short against {o}, {os}-{s}.",
+                  "The final read {os}-{s} as {n} ({t}) {v} {o}.",
+                  "{o} ({ot}) took this one from {n} ({t}), {os}-{s}.",
+                  "{n} ({t}) {v} {o} by {m}, {os}-{s}."],
+    "hype": ["Tough one for {n}: {t} {v} {o}, {os}-{s}.",
+             "{n} ({t}) {v} {o} {os}-{s}. Happens to the best of them.",
+             "Not {n}'s week: {t} {v} {o}, {os}-{s}.",
+             "{n} ({t}) fought, but {o} took it {os}-{s}.",
+             "{o} got the better of {n} ({t}) this time, {os}-{s}.",
+             "Close but no cigar for {t}: {n} {v} {o} {os}-{s}.",
+             "{n} ({t}) {v} {o}, {os}-{s}, but the fight's not over.",
+             "A {m}-point setback for {n} ({t}) against {o}, {os}-{s}."],
+    "analyst": ["{n} ({t}) lost to {o} {os}-{s}, a {m}-point margin.",
+                "{ot} {os}, {t} {s}: a {m}-point loss for {n}.",
+                "Result: {o} over {n} ({t}), {os}-{s} (−{m}).",
+                "{n} ({t}) finished {m} behind {o}, {os} to {s}.",
+                "{n} ({t}) {v} {o}; the final was {os}-{s}.",
+                "The matchup went to {o}, {os}-{s} over {n} ({t}).",
+                "Outcome: {o} {os}, {n} ({t}) {s}.",
+                "{n} ({t}) dropped the game to {o} by {m}, {os}-{s}."],
+    "roast": ["{n} ({t}) {v} {o}, {os}-{s}, and the box score is not kind.",
+              "{n} ({t}) brought {s} points to a {os}-point fight with {o}.",
+              "{n} ({t}) {v} {o} by {m}, {os}-{s}.",
+              "{n}'s {t} {v} {o} {os}-{s}.",
+              "{o} {os}, {n} ({t}) {s}. Do the math.",
+              "{n} ({t}) {v} {o}, {os}-{s}, and the replay won't help.",
+              "Scoreboard: {o} {os}, {n} ({t}) {s}.",
+              "{o} ({ot}) sent {n} ({t}) home with a {m}-point loss, {os}-{s}."],
 }
-LEAD_PO_W = {"broadcast": ["{n} ({t}) {v} {o} {s}-{os} in the {label}.", "In the {label}, {n} ({t}) {v} {o} {s}-{os}."],
-             "hype": ["{n} ({t}) {v} {o} {s}-{os} in the {label}!", "{label_cap} glory: {n} ({t}) {v} {o}, {s}-{os}!"],
-             "analyst": ["{label_cap}: {n} ({t}) beat {o} {s}-{os}, a margin of {m}."],
-             "roast": ["{n} ({t}) {v} {o} {s}-{os} in the {label}.", "In the {label}, {n} ({t}) {v} {o} by {m}."]}
-LEAD_PO_L = {"broadcast": ["{n} ({t}) {v} {o} {s}-{os} in the {label}.", "In the {label}, {o} beat {n} ({t}) {os}-{s}."],
-             "hype": ["{n} ({t}) {v} {o} {s}-{os} in the {label}. What a run, though."],
-             "analyst": ["{label_cap}: {n} ({t}) lost to {o} {s}-{os}, a {m}-point margin."],
-             "roast": ["{n} ({t}) {v} {o} {s}-{os} in the {label}.", "In the {label}, {n} ({t}) {v} {o} by {m}."]}
+LEAD_PO_W = {"broadcast": ["{n} ({t}) {v} {o} {s}-{os} in the {label}.", "In the {label}, {n} ({t}) {v} {o} {s}-{os}.",
+                           "{n} ({t}) won the {label}, {s}-{os} over {o}.", "The {label} went to {n} ({t}), {s}-{os} over {o}.",
+                           "{n} ({t}) {v} {o} by {m} in the {label}, {s}-{os}.", "{n} ({t}) took the {label} from {o}, {s}-{os}."],
+             "hype": ["{n} ({t}) {v} {o} {s}-{os} in the {label}!", "{label_cap} glory: {n} ({t}) {v} {o}, {s}-{os}!",
+                      "{n} ({t}) took the {label}, {s}-{os}!", "Huge {label} win for {n} ({t}): {s}-{os} over {o}!",
+                      "{n} ({t}) owned the {label}, {s}-{os}!", "The {label} belongs to {n} ({t}): {s}-{os} over {o}!"],
+             "analyst": ["{label_cap}: {n} ({t}) beat {o} {s}-{os}, a margin of {m}.", "{n} ({t}) won the {label} by {m}, {s}-{os}.",
+                         "{label_cap} result: {n} ({t}) {s}, {o} {os}.", "{n} ({t}) took the {label} from {o}, {s}-{os}.",
+                         "In the {label}, {n} ({t}) finished {m} ahead of {o}, {s}-{os}.", "{label_cap} outcome: {n} ({t}) over {o}, {s}-{os}."],
+             "roast": ["{n} ({t}) {v} {o} {s}-{os} in the {label}.", "In the {label}, {n} ({t}) {v} {o} by {m}.",
+                       "{o} ran into {n} ({t}) in the {label} and lost {s}-{os}.", "{n} ({t}) won the {label}, {s}-{os}, and won't let it go.",
+                       "The {label} went to {n} ({t}), {s}-{os}.", "{label_cap} scoreboard: {n} ({t}) {s}, {o} {os}."]}
+LEAD_PO_L = {"broadcast": ["{n} ({t}) {v} {o} {os}-{s} in the {label}.", "In the {label}, {o} beat {n} ({t}) {os}-{s}.",
+                           "{n} ({t}) lost the {label} to {o}, {os}-{s}.", "The {label} went to {o}, {os}-{s} over {n} ({t}).",
+                           "{n} ({t}) came up {m} short in the {label}, {os}-{s}.", "{o} took the {label} from {n} ({t}), {os}-{s}."],
+             "hype": ["{n} ({t}) {v} {o} {os}-{s} in the {label}. What a run, though.", "{n} ({t}) fell in the {label}, {os}-{s}.",
+                      "Heartbreak in the {label}: {o} {os}, {n} ({t}) {s}.", "{n} ({t}) gave the {label} everything and lost {os}-{s}.",
+                      "The {label} slipped away from {n} ({t}), {os}-{s}.", "{o} edged out {n} ({t}) in the {label}, {os}-{s}."],
+             "analyst": ["{label_cap}: {n} ({t}) lost to {o} {os}-{s}, a {m}-point margin.", "{n} ({t}) lost the {label} by {m}, {os}-{s}.",
+                         "{label_cap} result: {o} {os}, {n} ({t}) {s}.", "{n} ({t}) finished {m} behind {o} in the {label}, {os}-{s}.",
+                         "In the {label}, {o} beat {n} ({t}) {os}-{s}.", "{label_cap} outcome: {o} over {n} ({t}), {os}-{s}."],
+             "roast": ["{n} ({t}) {v} {o} {os}-{s} in the {label}.", "In the {label}, {n} ({t}) {v} {o} by {m}.",
+                       "{n} ({t}) lost the {label}, {os}-{s}, and the season with it.", "The {label} went to {o}, {os}-{s}. {n} ({t}) watched.",
+                       "{label_cap} scoreboard: {o} {os}, {n} ({t}) {s}.", "{o} sent {n} ({t}) packing in the {label}, {os}-{s}."]}
 LEAD_T = {"broadcast": ["{n} ({t}) and {o} tied at {s}. Nobody blinked.", "A tie: {n} ({t}) {s}, {o} {os}."],
-          "hype": ["Dead even! {n} ({t}) and {o} both finished at {s}."],
-          "analyst": ["{n} ({t}) and {o} tied, {s}-{os}."],
-          "roast": ["{n} ({t}) and {o} tied at {s}, so neither of them gets to brag."]}
-# hype and roast add a short kicker after the result, matched to the margin
+          "hype": ["Dead even! {n} ({t}) and {o} both finished at {s}.", "Neither side blinked: {n} ({t}) and {o} tied at {s}."],
+          "analyst": ["{n} ({t}) and {o} tied, {s}-{os}.", "The matchup between {n} ({t}) and {o} ended level at {s}."],
+          "roast": ["{n} ({t}) and {o} tied at {s}, so neither of them gets to brag.", "A tie at {s}: {n} ({t}) and {o} split the difference."]}
+# hype and roast add a short kicker after the result, matched to the margin (optional, never repeated)
 KICK_W = {
-    "hype": {"close": ["What a finish!", "Clutch!", "Heart rates: elevated."], "tight": ["Gutsy win!", "Big-time finish.", "Got it done!"],
-             "solid": ["Business handled!", "Clean and professional.", "Never in doubt!"],
-             "big": ["Statement made!", "That's a message to the league.", "Dominant!", "Total control!"],
-             "huge": ["Total domination!", "Call off the dogs!"]},
-    "roast": {"close": ["Somebody had to win it.", "Both teams will want the tape burned.", "A win is a win, apparently."],
-              "tight": ["Nothing to write home about, but here we are.", "Not pretty. Counts anyway."],
+    "hype": {"close": ["What a finish!", "Clutch!", "Heart rates: elevated.", "Down to the wire!"],
+             "tight": ["Gutsy win!", "Big-time finish.", "Got it done!", "Gritty."],
+             "solid": ["Business handled!", "Clean and professional.", "Never in doubt!", "Textbook."],
+             "big": ["Statement made!", "A message to the league.", "Dominant!", "Total control!"],
+             "huge": ["Total domination!", "Call off the dogs!", "Unreal!", "Absolute clinic!"]},
+    "roast": {"close": ["Somebody had to win it.", "Both teams will want the tape burned.", "A win is a win, apparently.",
+                        "Barely counts, but it counts."],
+              "tight": ["Nothing to write home about, but here we are.", "Not pretty. Counts anyway.", "Ugly, but in the books."],
               "solid": ["Never really in doubt.", "Clean enough.", "Routine, if not exactly pretty.", "No drama required."],
-              "big": ["It was over before the late games kicked off.", "Mercy rule territory.", "Not a fair fight.",
+              "big": ["Over before the late games kicked off.", "Mercy rule territory.", "Not a fair fight.",
                       "The other side checked out early."],
-              "huge": ["Someone call the authorities.", "That one should come with a warning label."]},
+              "huge": ["Someone call the authorities.", "Box scores like this need a warning label.", "A crime scene, frankly."]},
 }
 KICK_L = {
-    "hype": {"close": ["So close!", "Agonizing!"], "tight": ["Right there, just short."], "solid": ["They'll be back."],
-             "big": ["Chin up!"], "huge": ["Shake it off!"]},
-    "roast": {"close": ["So close, and still an L.", "Agonizing, and fully deserved."], "tight": ["Close-ish. Still an L."],
-              "solid": ["Not a great look.", "Outplayed, plain and simple.", "That one stings a little."],
+    "hype": {"close": ["So close!", "Agonizing!", "Gut punch!", "Heartbreaker!"],
+             "tight": ["Right there, just short.", "Next time!", "Almost had it!", "Nearly!"],
+             "solid": ["The comeback starts now.", "Regroup and reload.", "On to the next!", "New week, new chance!", "Short memory!"],
+             "big": ["Chin up!", "Brush it off!", "Bounce-back week incoming!", "Onward!", "Keep swinging!"],
+             "huge": ["Shake it off!", "Forget this one!", "Delete the tape!", "Tomorrow's a new day!"]},
+    "roast": {"close": ["So close, and still an L.", "Agonizing, and fully deserved."], "tight": ["Close-ish. Still an L.", "Almost, which counts for nothing."],
+              "solid": ["Not a great look.", "Outplayed, plain and simple.", "Stings a little."],
               "big": ["The film session will be short and painful.", "Rough watch.", "Never had a chance.", "Ouch."],
-              "huge": ["Thoughts and prayers.", "That box score needs a parental advisory."]},
+              "huge": ["Thoughts and prayers.", "The box score needs a parental advisory.", "Burn the tape."]},
 }
-
-
-def margin_band(m):
-    return "close" if m < 3 else "tight" if m < 10 else "solid" if m < 25 else "big" if m < 50 else "huge"
-
 
 WHY_TOP_R = {
     "broadcast": ["{p} ({pos}) led the way with {pp}.", "{p} carried the load at {pos} with {pp}.",
                   "The headliner was {p}, who put up {pp} at {pos}.", "{pos} {p} set the tone with {pp}.",
-                  "{p} ({pos}) was the difference-maker with {pp}.", "Most of the damage came from {p} ({pos}), who scored {pp}."],
+                  "{p} ({pos}) was the difference-maker with {pp}.", "Most of the damage came from {p} ({pos}), who scored {pp}.",
+                  "{p} ({pos}) delivered the big game, {pp} points."],
     "hype": ["{p} ({pos}) went off for {pp}!", "{pp} from {p} at {pos}. Sheesh.", "{p} ({pos}) brought the fireworks: {pp}.",
-             "{p} ({pos}) was unstoppable: {pp}!", "MVP of the week: {p} ({pos}) with {pp}!"],
+             "{p} ({pos}) was unstoppable: {pp}!", "MVP of the week: {p} ({pos}) with {pp}!", "{p} ({pos}) caught fire for {pp}!"],
     "analyst": ["Top contributor: {p} ({pos}), {pp}.", "{p} ({pos}) supplied {pp} of the {s}.",
                 "The biggest share came from {p} ({pos}) with {pp}.", "{p} ({pos}) led all starters on the team with {pp}.",
-                "Leading scorer: {p} ({pos}), {pp}."],
+                "Leading scorer: {p} ({pos}), {pp}.", "{p} ({pos}) accounted for {pp} of the total."],
     "roast": ["{p} ({pos}) scored {pp}, which did most of the work.", "{p} ({pos}) delivered {pp} and deserves a cut of the credit.",
               "{p} ({pos}) put up {pp}, so the lineup can thank him later.", "The real story is {p} ({pos}) and his {pp}.",
               "{pp} from {p} ({pos}) covered for a lot of sins.", "{p} ({pos}) dragged this one over the line with {pp}."],
 }
 WHY_LOSER_R = {
     "broadcast": ["{p}'s {pp} at {pos} wasn't enough.", "{p} ({pos}) did his part with {pp}.", "Even {pp} from {p} ({pos}) couldn't save it.",
-                  "{p} ({pos}) scored {pp} in a losing effort.", "The bright spot was {p} ({pos}) with {pp}."],
+                  "{p} ({pos}) scored {pp} in a losing effort.", "The bright spot was {p} ({pos}) with {pp}.",
+                  "{p} ({pos}) kept it respectable with {pp}."],
     "hype": ["{p} ({pos}) dropped {pp}, but the help never came.", "{pp} from {p} at {pos} deserved a better ending.",
-             "{p} ({pos}) went for {pp} and still came up short!", "Big game from {p} ({pos}): {pp}. Not enough, though."],
+             "{p} ({pos}) went for {pp} and still came up short!", "Big game from {p} ({pos}): {pp}. Not enough, though.",
+             "{p} ({pos}) left it all out there with {pp}."],
     "analyst": ["Top contributor in the loss: {p} ({pos}), {pp}.", "{p} ({pos}) led the team with {pp}.",
-                "The leading scorer was {p} ({pos}) with {pp}.", "{p} ({pos}) accounted for {pp} of the {s}."],
+                "The leading scorer was {p} ({pos}) with {pp}.", "{p} ({pos}) accounted for {pp} of the {s}.",
+                "{p} ({pos}) topped the lineup at {pp}."],
     "roast": ["{p} ({pos}) scored {pp}; the rest of the lineup did not get the memo.", "{p} put up {pp} at {pos} and got no backup.",
               "{p} ({pos}) scored {pp} and spent the rest of the game waiting for help.",
               "Credit {p} ({pos}) with {pp}. Credit nobody else.", "{p} ({pos}) brought {pp}; the other starters brought excuses."],
 }
 WHY_RANK = {
-    "top": {"broadcast": ["Nobody scored more this week.", "It was the top score in the league this week.", "That was the highest score of the week."],
-            "hype": ["Nobody in the league touched that number!", "Top score of the week. Take a bow."],
-            "analyst": ["It was the week's highest score, 1st of {N}.", "That ranked 1st of {N} this week."],
-            "roast": ["It was the top score of the week, and the rest of the league noticed.", "Nobody scored more, so the trash talk is earned this time."]},
-    "high": {"broadcast": ["{s} was the {rk}-best score in the league this week.", "Only {k} team{ks} scored more.", "That {s} ranked {rk} of {N}.",
-                           "{s} ranked {rk} in the league this week."],
-             "hype": ["{s} was the {rk}-best score in the league. Big number!", "Only {k} team{ks} topped that {s}.", "{s} points, {rk} in the league!"],
-             "analyst": ["{s} ranked {rk} of {N}.", "Week rank: {rk} of {N}.", "Only {k} team{ks} scored more than {s}."],
-             "roast": ["{s} ranked {rk}, which is good enough for bragging rights in the group chat.", "Only {k} team{ks} scored more than {s}.",
-                       "{s} was {rk} in the league, and the group chat will hear about it."]},
-    "mid": {"broadcast": ["{s} ranked {rk} of {N} this week.", "The {s} was the {rk}-best score of the week.", "That {s} landed {rk} in the league.",
-                          "{s} sat right in the middle, {rk} of {N}."],
-            "hype": ["{s} sat {rk} in the league this week.", "A {rk}-place score of {s}.", "{s} points, good for {rk}."],
-            "analyst": ["{s} ranked {rk} of {N}.", "Week rank: {rk} of {N} ({s}).", "{s} placed {rk} of {N} this week."],
-            "roast": ["{s} ranked {rk} of {N}, the definition of fine.", "A {rk}-of-{N} score: {s}. Thrilling.", "{s} was {rk} of {N}. Riveting stuff."]},
-    "low": {"broadcast": ["{s} ranked {rk} of {N} this week.", "Only {k} team{ks} scored less.", "{s} was the {rk}-best score of the week.",
-                          "That {s} sat {rk} of {N}."],
-            "hype": ["{s} ranked {rk} of {N}. Shake it off.", "A {rk}-of-{N} score. Next week has to be better!"],
-            "analyst": ["{s} ranked {rk} of {N}.", "Week rank: {rk} of {N}.", "{s} placed {rk} of {N}."],
-            "roast": ["{s} ranked {rk} of {N}, ahead of only {k} team{ks}.", "{s} was the {rk}-best score of {N}, which is not the compliment it sounds like.",
-                      "{s}, {rk} of {N}. Nobody is framing that one."]},
-    "bottom": {"broadcast": ["{s} was the lowest score of the week.", "Nobody scored less than {s} this week."],
-               "hype": ["{s} was the week's low. Shake it off!"],
-               "analyst": ["{s} ranked {N} of {N}, the week's low."],
-               "roast": ["{s} was the lowest score in the league. Every one of the other {k} teams scored more.",
-                         "Nobody scored less than {s}. Not one team."]},
+    "top": {"broadcast": ["Nobody scored more than {n} this week.", "{n}'s {s} was the top score in the league this week.",
+                          "No team topped {n}'s {s} this week."],
+            "hype": ["Nobody in the league touched {n}'s {s}!", "{n} posted the top score of the week. Take a bow."],
+            "analyst": ["{n}'s {s} was the week's highest score, 1st of {N}.", "{n}'s {s} ranked 1st of {N} this week."],
+            "roast": ["{n} had the top score of the week, and the rest of the league noticed.",
+                      "Nobody scored more than {n}, so the trash talk is earned this time."]},
+    "high": {"broadcast": ["{n}'s {s} was the {rk}-best score in the league this week.", "Only {kw} team{ks} outscored {n} this week.",
+                           "{n}'s {s} ranked {rk} of {N}.", "With {s}, {n} finished {rk} in the league this week.",
+                           "{n} posted the week's {rk}-highest total."],
+             "hype": ["{n}'s {s} was the {rk}-best score in the league. Big number!", "Only {kw} team{ks} topped {n}'s {s}.",
+                      "{n} put up {s} points, {rk} in the league!", "{n} put up the week's {rk}-best number!"],
+             "analyst": ["{n}'s {s} ranked {rk} of {N}.", "Week rank for {n}: {rk} of {N}.", "Only {kw} team{ks} scored more than {n}'s {s}.",
+                         "{n}'s total placed {rk} of {N} this week."],
+             "roast": ["{n}'s {s} ranked {rk}, which is good enough for bragging rights in the group chat.", "Only {kw} team{ks} scored more than {n}.",
+                       "{n}'s {s} was {rk} in the league, and the group chat will hear about it.",
+                       "{n} had the {rk}-best score, a fact {n} will mention unprompted."]},
+    "mid": {"broadcast": ["{n}'s {s} ranked {rk} of {N} this week.", "{n}'s {s} was the {rk}-best score of the week.",
+                          "{n}'s {s} landed {rk} in the league.", "{n}'s {s} sat right in the middle, {rk} of {N}.",
+                          "In the weekly scoring table, {n} came in {rk}."],
+            "hype": ["{n}'s {s} sat {rk} in the league this week.", "{n} posted a {rk}-place score of {s}.",
+                     "{n} scored {s}, good for {rk}.", "{n} landed {rk} in the scoring race with {s}."],
+            "analyst": ["{n}'s {s} ranked {rk} of {N}.", "Week rank for {n}: {rk} of {N} ({s}).", "{n}'s {s} placed {rk} of {N} this week.",
+                        "{n} finished {rk} of {N} in weekly scoring.", "By weekly scoring, {n} was {rk} of {N}."],
+            "roast": ["{n}'s {s} ranked {rk} of {N}, the definition of fine.", "{n} posted a {rk}-of-{N} score: {s}. Thrilling.",
+                      "{n}'s {s} was {rk} of {N}. Riveting stuff.", "{n} scored {s}, {rk} of {N}, which is to say: fine.",
+                      "{n}'s {s} ranked {rk}, aggressively average."]},
+    "low": {"broadcast": ["{n}'s {s} ranked {rk} of {N} this week.", "Only {kw} team{ks} scored less than {n}.",
+                          "{n}'s {s} was only the {rk}-best score of the week.", "{n}'s {s} sat {rk} of {N}.",
+                          "In the weekly scoring table, {n} came in {rk}."],
+            "hype": ["{n}'s {s} ranked {rk} of {N}. Shake it off.", "{n} posted a {rk}-of-{N} score. Next week has to be better!",
+                     "{n} landed {rk} with {s}, but there's more in the tank."],
+            "analyst": ["{n}'s {s} ranked {rk} of {N}.", "Week rank for {n}: {rk} of {N}.", "{n}'s {s} placed {rk} of {N}.",
+                        "{n} finished {rk} of {N} in weekly scoring."],
+            "roast": ["{n}'s {s} ranked {rk} of {N}, ahead of only {kw} team{ks}.", "{n}'s {s} was the {rk}-best score of {N}, which is not the compliment it sounds like.",
+                      "{n} scored {s}, {rk} of {N}. Nobody is framing that one.", "{n}'s {s} ranked {rk}; the bar was low and it was barely cleared."]},
+    "bottom": {"broadcast": ["{n}'s {s} was the lowest score of the week.", "Nobody scored less than {n}'s {s} this week."],
+               "hype": ["{n}'s {s} was the week's low. Shake it off!", "{n} had the week's low score, {s}, but bounce-backs are coming."],
+               "analyst": ["{n}'s {s} ranked {N} of {N}, the week's low.", "{n} posted the week's lowest score, {s}."],
+               "roast": ["{n}'s {s} was the lowest score in the league. Every one of the other {kw} teams scored more.",
+                         "Nobody scored less than {n}'s {s}. Not one team."]},
 }
+WHY_ANY = ["{n} scored {s}, {rk} of {N} this week.", "{n}'s week ended at {s}, {rk} in the league.",
+           "{n}'s total of {s} points ranked {rk} of {N}.", "With {s}, {n} ranked {rk} of {N}.",
+           "{n} put up {s} points, good for {rk} of {N}.", "{n}'s {s} placed {rk} among {N} teams."]
 
 ALLPLAY = {
-    "perfect": {"broadcast": ["It was a perfect {w}-0 week in the all-play.", "Against the whole league, {n} would have gone {w}-0."],
-                "hype": ["{w}-0 in the all-play! Nobody was touching {t}.", "A perfect {w}-0 all-play week!"],
-                "analyst": ["In the all-play the score went {w}-0, a perfect week.", "That score beats all {w} other teams: a {w}-0 all-play week."],
-                "roast": ["{w}-0 in the all-play, which makes everyone else look silly.", "A {w}-0 all-play week. The rest of the league was just there."]},
-    "deserved": {"broadcast": ["Against the full league, {n} would have gone {w}-{l}. That loss deserved better.",
-                               "{n} would have beaten {w} of the {N1} other teams. Wrong opponent, wrong week."],
-                 "hype": ["{w}-{l} in the all-play and still a loss. Unreal.", "That score beats {w} teams in the all-play. Brutal draw."],
-                 "analyst": ["All-play: {w}-{l}. The result says more about the schedule than the team.",
-                             "A {w}-{l} all-play mark makes this one of the unluckier losses of the week."],
-                 "roast": ["{w}-{l} in the all-play and still an L. The schedule makers owe {n} a fruit basket.",
+    "perfect": {"broadcast": ["{n} went a perfect {w}-0 in the all-play.", "Against the whole league, {n} would have gone {w}-0."],
+                "hype": ["A perfect {w}-0 in the all-play! Nobody was touching {t}.", "{n} posted a perfect {w}-0 all-play week!"],
+                "analyst": ["{n}'s score beat all {w} other teams: a {w}-0 all-play week.", "In the all-play, {n} went a perfect {w}-0."],
+                "roast": ["{n} went {w}-0 in the all-play, which makes everyone else look silly.", "{n}'s {w}-0 all-play week: the rest of the league was just there."]},
+    "deserved": {"broadcast": ["Against the full league, {n} would have gone {w}-{l}; that loss deserved better.",
+                               "{n} would have beaten {w} of the {N1} other teams. Wrong opponent, wrong week.",
+                               "{n}'s score beat {w} teams in the all-play and still lost."],
+                 "hype": ["{n} went {w}-{l} in the all-play and still took a loss. Unreal.", "{n}'s score beats {w} teams in the all-play. Brutal draw."],
+                 "analyst": ["{n} went {w}-{l} in the all-play; the result says more about the schedule than the team.",
+                             "A {w}-{l} all-play mark makes {n}'s loss one of the unluckier ones of the week."],
+                 "roast": ["{n} went {w}-{l} in the all-play and still took an L. The schedule makers owe {n} a fruit basket.",
                            "{n} would have beaten {w} teams this week and drew the one that mattered. Classic."]},
-    "gotaway": {"broadcast": ["Against the full league, {n} would have gone just {w}-{l}.", "The all-play says {w}-{l}; a win is a win."],
-                "hype": ["A {w}-{l} all-play week, but the W counts the same!"],
-                "analyst": ["All-play: {w}-{l}. This win came from the matchup, not the score."],
-                "roast": ["A {w}-{l} all-play week, so let's call this a win with an asterisk.",
-                          "The all-play has it at {w}-{l}. Lucky draw, and everyone knows it."]},
-    "winless": {"broadcast": ["Against the field, {n} went 0-{l}.", "There was no right opponent: 0-{l} in the all-play."],
-                "hype": ["0-{l} in the all-play. Shake it off and reload."],
-                "analyst": ["All-play: 0-{l}."],
-                "roast": ["0-{l} in the all-play. There was no right opponent this week.", "The all-play went 0-{l}. Every matchup was a bad matchup."]},
-    "normal": {"broadcast": ["That's a {w}-{l}{tt} mark in the all-play.", "In the all-play, {n} went {w}-{l}{tt}."],
-               "hype": ["{w}-{l}{tt} in the all-play this week."],
-               "analyst": ["Against the full league, that score goes {w}-{l}{tt}.", "The all-play record for the week was {w}-{l}{tt}."],
-               "roast": ["The all-play came out {w}-{l}{tt}. Middle of the road.", "{w}-{l}{tt} in the all-play, which is as average as it sounds."]},
+    "gotaway": {"broadcast": ["Against the full league, {n} would have gone just {w}-{l}.", "{n} went only {w}-{l} in the all-play; a win is a win."],
+                "hype": ["{n} went {w}-{l} in the all-play, but the W counts the same!"],
+                "analyst": ["{n} went {w}-{l} in the all-play, so this win came from the matchup, not the score."],
+                "roast": ["{n} went {w}-{l} in the all-play, so call this a win with an asterisk.",
+                          "The all-play has {n} at {w}-{l}. Lucky draw, and everyone knows it."]},
+    "winless": {"broadcast": ["Against the field, {n} went 0-{l}.", "There was no right opponent for {n}: 0-{l} in the all-play."],
+                "hype": ["{n} went 0-{l} in the all-play. Shake it off and reload."],
+                "analyst": ["{n}'s all-play record for the week: 0-{l}."],
+                "roast": ["{n} went 0-{l} in the all-play. There was no right opponent this week.",
+                          "The all-play went 0-{l} for {n}. Every matchup was a bad matchup."]},
+    "normal": {"broadcast": ["{n} went {w}-{l}{tt} in the all-play.", "In the all-play, {n} went {w}-{l}{tt}.",
+                             "Against all {N1} other teams, {n} would have gone {w}-{l}{tt}."],
+               "hype": ["{n} went {w}-{l}{tt} in the all-play this week.", "All-play check for {n}: {w}-{l}{tt}!"],
+               "analyst": ["Against the full league, {n}'s score goes {w}-{l}{tt}.", "{n}'s all-play record for the week was {w}-{l}{tt}.",
+                           "The all-play puts {n} at {w}-{l}{tt}."],
+               "roast": ["{n}'s all-play came out {w}-{l}{tt}. Middle of the road.", "{n} went {w}-{l}{tt} in the all-play, which is as average as it sounds."]},
 }
 ODDS = {
-    "clinched_l": {"broadcast": ["Results elsewhere still clinched {n} a playoff spot.", "Despite the loss, {t} has clinched a playoff spot."],
-                   "hype": ["Loss or not, {n} has CLINCHED a playoff spot!"], "analyst": ["Status change: playoff spot clinched despite the loss."],
-                   "roast": ["Somehow, that loss came with a clinched playoff spot. The rest of the league helped."]},
-    "clinched": {"broadcast": ["{n} has clinched a playoff spot.", "And with that, {t} is in: playoff spot clinched."],
-                 "hype": ["Punch the ticket: {n} has clinched a playoff spot!"],
-                 "analyst": ["Status change: playoff spot clinched."],
+    "clinched_l": {"broadcast": ["Results elsewhere still clinched {n} a playoff spot.", "Despite the loss, {t} has clinched a playoff spot.",
+                                 "{n} lost but still clinched a playoff spot.", "Other results clinched a playoff spot for {n} anyway."],
+                   "hype": ["Loss or not, {n} has CLINCHED a playoff spot!"], "analyst": ["Despite the loss, {n} has mathematically clinched a playoff spot."],
+                   "roast": ["Somehow {n}'s loss came with a clinched playoff spot. The rest of the league helped."]},
+    "clinched": {"broadcast": ["{n} has clinched a playoff spot.", "{t} is in: {n} has clinched a playoff spot.",
+                               "{n} has locked up a playoff berth.", "A playoff spot is now guaranteed for {n}.",
+                               "{n} is mathematically in the playoffs."],
+                 "hype": ["Punch the ticket: {n} has clinched a playoff spot!", "{n} is IN! Playoff spot clinched!"],
+                 "analyst": ["{n} has mathematically clinched a playoff spot."],
                  "roast": ["{n} has clinched a playoff spot, so the rest of us have to hear about it."]},
-    "eliminated": {"broadcast": ["At {rec}, {n} is mathematically eliminated from playoff contention.", "That officially ends {n}'s playoff hopes at {rec}."],
-                   "hype": ["The playoff push ends here, but there's pride to play for."],
-                   "analyst": ["Status change: mathematically eliminated from the playoffs."],
-                   "roast": ["At {rec}, the playoff dream is officially over; mock draft season starts early.", "Eliminated at {rec}. The offseason has a head start."]},
-    "up": {"broadcast": ["{n}'s playoff odds jumped from {p0} to {p1} ({am}).", "The playoff odds climb from {p0} to {p1} ({am})."],
-           "hype": ["Playoff odds rocket from {p0} to {p1} ({am})!", "Up, up and away: playoff odds {p0} to {p1} ({am})."],
-           "analyst": ["Playoff odds: {p0} to {p1} ({am}).", "The simulation moves {n} from {p0} to {p1} to make the playoffs ({am})."],
-           "roast": ["The playoff odds went from {p0} to {p1} ({am}). Don't print the shirts yet."]},
-    "down": {"broadcast": ["{n}'s playoff odds fell from {p0} to {p1} ({am}).", "The playoff odds slide from {p0} to {p1} ({am})."],
-             "hype": ["Playoff odds dip from {p0} to {p1} ({am}), but it's not over!"],
-             "analyst": ["Playoff odds: {p0} to {p1} ({am}).", "The simulation drops {n} from {p0} to {p1} to make the playoffs ({am})."],
-             "roast": ["The playoff odds dropped from {p0} to {p1} ({am}). The bubble is getting thin."]},
+    "eliminated": {"broadcast": ["At {rec}, {n} is mathematically eliminated from playoff contention.", "{n}'s playoff hopes are officially over at {rec}.",
+                                 "{n} is out of the playoff race at {rec}.", "The playoffs are off the table for {n} at {rec}.",
+                                 "A {rec} record ends {n}'s playoff chances, mathematically."],
+                   "hype": ["{n}'s playoff push ends at {rec}, but there's pride to play for."],
+                   "analyst": ["At {rec}, {n} can no longer reach the playoffs."],
+                   "roast": ["At {rec}, {n}'s playoff dream is officially over; mock draft season starts early.", "{n} is eliminated at {rec}. The offseason has a head start."]},
+    "up": {"broadcast": ["{n}'s playoff odds jumped from {p0} to {p1} ({am}).", "{n}'s playoff odds climbed from {p0} to {p1} ({am})."],
+           "hype": ["{n}'s playoff odds rocket from {p0} to {p1} ({am})!", "Up, up and away: {n}'s playoff odds went from {p0} to {p1} ({am})."],
+           "analyst": ["{n}'s playoff odds moved from {p0} to {p1} ({am}).", "The simulation moves {n} from {p0} to {p1} to make the playoffs ({am})."],
+           "roast": ["{n}'s playoff odds went from {p0} to {p1} ({am}). Don't print the shirts yet."]},
+    "down": {"broadcast": ["{n}'s playoff odds fell from {p0} to {p1} ({am}).", "{n}'s playoff odds slid from {p0} to {p1} ({am})."],
+             "hype": ["{n}'s playoff odds dipped from {p0} to {p1} ({am}), but it's not over!"],
+             "analyst": ["{n}'s playoff odds moved from {p0} to {p1} ({am}).", "The simulation drops {n} from {p0} to {p1} to make the playoffs ({am})."],
+             "roast": ["{n}'s playoff odds dropped from {p0} to {p1} ({am}). The bubble is getting thin."]},
 }
+OUTLOOK = {"broadcast": ["{n}'s playoff odds stand at {p1} ({am}).", "{n}'s playoff odds sit at {p1} ({am}).", "The simulation gives {n} a {p1} shot at the playoffs ({am})."],
+           "hype": ["{n}'s playoff odds: {p1} ({am}). Let's ride!", "{n} has a {p1} shot at the playoffs ({am})!"],
+           "analyst": ["The simulation puts {n}'s playoff odds at {p1} ({am}).", "{n}'s playoff probability is {p1} ({am})."],
+           "roast": ["The model gives {n} a {p1} shot at the playoffs ({am}). The model is being generous.",
+                     "{n}'s playoff odds: {p1} ({am}). Make of that what you will."]}
 STREAK = {
-    "win": {"broadcast": ["That's {k} straight wins.", "The win streak is up to {k}."],
-            "hype": ["{k} in a row and counting!", "Make it {k} straight!"],
-            "analyst": ["That makes it {k} straight wins."],
-            "roast": ["{k} straight wins, and the rest of the league is running out of excuses."]},
-    "loss": {"broadcast": ["The losing streak hits {k}.", "That's {k} losses in a row."],
-             "hype": ["{k} straight losses, but streaks are made to be broken!"],
-             "analyst": ["That makes it {k} straight losses."],
-             "roast": ["{k} straight losses. At some point it's a trend.", "Make it {k} in a row on the wrong side of the scoreboard."]},
-    "snap_w": {"broadcast": ["It snaps a {k}-game win streak."], "hype": ["The {k}-game heater ends here."],
-               "analyst": ["It ends a {k}-game winning streak."], "roast": ["So much for the {k}-game win streak."]},
-    "snap_l": {"broadcast": ["It ends a {k}-game skid.", "That snaps a {k}-game losing streak."],
-               "hype": ["Skid over! {k} straight losses are in the rearview!"], "analyst": ["It ends a {k}-game losing streak."],
-               "roast": ["The {k}-game losing streak is finally over. Took a while."]},
+    "win": {"broadcast": ["{n} has now won {k} straight.", "{n}'s win streak is up to {k}."],
+            "hype": ["{n} has won {k} in a row and counting!", "Make it {k} straight for {n}!"],
+            "analyst": ["{n} has won {k} straight.", "{n}'s current streak: {k} wins."],
+            "roast": ["{n} has won {k} straight, and the rest of the league is running out of excuses."]},
+    "loss": {"broadcast": ["{n}'s losing streak hits {k}.", "{n} has now lost {k} in a row."],
+             "hype": ["{n} has dropped {k} straight, but streaks are made to be broken!"],
+             "analyst": ["{n} has lost {k} straight.", "{n}'s current streak: {k} losses."],
+             "roast": ["{n} has lost {k} straight. At some point it's a trend.", "Make it {k} in a row on the wrong side of the scoreboard for {n}."]},
+    "snap_w": {"broadcast": ["The loss snaps {n}'s {k}-game win streak.", "{n}'s {k}-game win streak ends here."],
+               "hype": ["{n}'s {k}-game heater ends here."], "analyst": ["{n}'s {k}-game winning streak is over."],
+               "roast": ["So much for {n}'s {k}-game win streak."]},
+    "snap_l": {"broadcast": ["The win snaps {n}'s {k}-game losing streak.", "{n} ended a {k}-game skid."],
+               "hype": ["Skid over! {n} put {k} straight losses in the rearview!"], "analyst": ["{n}'s {k}-game losing streak is over."],
+               "roast": ["{n}'s {k}-game losing streak is finally over. Took a while."]},
 }
-H2H = {
-    "broadcast": ["{n} {series}.", "The series with {o} stands at {w}-{l}{tt} from {n}'s side{run2}.",
-                  "All-time, {n} is {w}-{l}{tt} against {o}{run}."],
-    "hype": ["{n} is {w}-{l}{tt} all-time against {o}{run}!", "{n} {series}!"],
-    "analyst": ["The all-time series with {o} stands at {w}-{l}{tt}{run}.", "Head to head, {n} is {w}-{l}{tt} against {o} all-time."],
-    "roast": ["{n} is {w}-{l}{tt} all-time against {o}{run}{jab}.", "The all-time series with {o}: {w}-{l}{tt}{run}{jab}."],
-}
-STANDING = {"broadcast": ["At {rec}, {n} sits {pos} in the standings.", "{rec} has {n} {pos} in the standings."],
-            "hype": ["{rec} and {pos} in the standings!"], "analyst": ["In the standings, {n} is {pos} at {rec}."],
-            "roast": ["{rec} is good for {pos} in the standings, for whatever that's worth."]}
-OUTLOOK = {"broadcast": ["The playoff odds stand at {p1} ({am}).", "{n}'s playoff odds sit at {p1} ({am})."],
-           "hype": ["Playoff odds: {p1} ({am}). Let's ride!"], "analyst": ["The simulation puts the playoff odds at {p1} ({am})."],
-           "roast": ["The model gives {n} a {p1} shot at the playoffs ({am}). The model is being generous."]}
-LUCK = {"lucky": {"broadcast": ["{n}'s luck index of +{lk} wins is the league's {lrp}.", "The schedule has been kind: +{lk} wins of luck, the league's {lrp}."],
-                  "hype": ["Luck index: +{lk} wins, the league's {lrp}. Fortune favors the bold!"],
-                  "analyst": ["The luck index (wins minus expected wins) reads +{lk}, the league's {lrp}."],
-                  "roast": ["A luck index of +{lk} wins, the league's {lrp}. Horseshoes confirmed."]},
-        "unlucky": {"broadcast": ["{n}'s luck index of \u2212{lk} wins is the league's {lrp}.", "The schedule hasn't helped: \u2212{lk} wins of luck, the league's {lrp}."],
-                    "hype": ["A luck index of \u2212{lk} wins, the league's {lrp}. The breaks are coming!"],
-                    "analyst": ["The luck index (wins minus expected wins) reads \u2212{lk}, the league's {lrp}."],
-                    "roast": ["A luck index of \u2212{lk} wins, the league's {lrp}. Somebody check the schedule for rigging."]}}
-MARGIN = {"broadcast": ["The {m}-point margin was the week's {mrp}."], "hype": ["A {m}-point beatdown, the week's {mrp}!"],
-          "analyst": ["The {m}-point margin was the {mrp} of the week."], "roast": ["A {m}-point margin, the {mrp} of the week. Not close."]}
-MEDIAN = {"above": {"broadcast": ["That was {d} points above the week's median of {med}.", "{s} cleared the weekly median ({med}) by {d}."],
-                    "hype": ["{d} points above the weekly median of {med}!"],
-                    "analyst": ["Versus the weekly median ({med}): +{d}."],
-                    "roast": ["{s} beat the weekly median of {med} by {d}, so the bar was cleared."]},
-          "below": {"broadcast": ["That was {d} points below the week's median of {med}.", "{s} fell {d} short of the weekly median ({med})."],
-                    "hype": ["{d} under the weekly median of {med}, but plenty of season left!"],
-                    "analyst": ["Versus the weekly median ({med}): \u2212{d}."],
-                    "roast": ["{s} missed the weekly median of {med} by {d}. The bar was right there."]}}
-OPP = {"high": {"broadcast": ["{o}'s {os} was the {orkp} score of the week, a tough draw.", "{o} brought the week's {orkp} score, {os}."],
-                "hype": ["{o} dropped {os}, the {orkp} score of the week. Tough draw!"],
-                "analyst": ["Opponent's score: {os}, {ork} of {N} this week."],
-                "roast": ["{o} picked this week to post the {orkp} score, {os}. Unlucky, or just outclassed."]},
-       "low": {"broadcast": ["{o} managed just {os}, {ork} of {N} this week.", "It helped that {o} scored only {os}, {ork} of {N}."],
-               "hype": ["{o} was held to {os}, {ork} of {N}!"],
-               "analyst": ["Opponent's score: {os}, {ork} of {N} this week."],
-               "roast": ["It helped that {o} scored {os}, {ork} of {N}. Took advantage, at least."]}}
-CAREER = {"broadcast": ["{n} is now {cw}-{cl}{ct} all-time in this league.", "The career record moves to {cw}-{cl}{ct}."],
-          "hype": ["Career record: {cw}-{cl}{ct} and climbing!"],
-          "analyst": ["The career record now stands at {cw}-{cl}{ct}."],
-          "roast": ["The career record is {cw}-{cl}{ct}, for anyone keeping receipts."]}
-PROJECTED = {"broadcast": ["Yahoo had projected {proj}, so that landed {d} {ab} the forecast.", "The projection was {proj}; the result came in {d} {ab} it."],
-             "hype": ["Projected {proj}, delivered {s}!"], "analyst": ["Projection {proj}, actual {s}: {sign}{d}."],
-             "roast": ["Yahoo projected {proj}, which was {d} {ab} reality. Close enough for government work."]}
-SEASON_RANK = {"broadcast": ["It's {n}'s {srk} score of the season.", "That ranks as {n}'s {srk} score this season."],
-               "hype": ["{n}'s {srk} score of the year!"], "analyst": ["Season context: {n}'s {srk} score in {g} games."],
-               "roast": ["It's {n}'s {srk} score this season, for the scrapbook."]}
-LEAGUE = {"broadcast": ["The league averaged {avg} this week, so {s} came in {d} {ab} average."],
-          "hype": ["League average this week: {avg}. {s} was {d} {ab} it!"],
-          "analyst": ["The league average this week was {avg}; this score was {d} {ab} it."],
-          "roast": ["The league averaged {avg}, and {s} was {d} {ab} that, for the record."]}
-PREGAME = {"broadcast": ["The pregame win probability was {wp}.", "Going in, {n} had a {wp} chance to win."],
-           "hype": ["Pregame odds: {wp}!"], "analyst": ["Pregame win probability: {wp}."],
-           "roast": ["The pregame odds said {wp}, for whatever the pregame odds are worth."]}
-TREND = {"up": {"broadcast": ["{n} has averaged {l3} over the last 3 weeks, up from {avg} on the season."],
-                "hype": ["Heating up: {l3} a week over the last 3!"], "analyst": ["Over the last 3 weeks the average is {l3} per game, against {avg} for the season."],
-                "roast": ["{l3} a week over the last 3, so somebody finally read the waiver wire."]},
-         "down": {"broadcast": ["{n} has averaged {l3} over the last 3 weeks, down from {avg} on the season."],
-                  "hype": ["The last 3 weeks ({l3} a game) have been quieter, but the talent is there."],
-                  "analyst": ["Over the last 3 weeks the average is {l3} per game, against {avg} for the season."],
-                  "roast": ["{l3} a week over the last 3 weeks. The trend line is pointing at the floor."]}}
-ELO = {"broadcast": ["{n}'s Elo rating sits at {elo}, {er} in the league."], "hype": ["Elo rating: {elo}, {er} in the league!"],
-       "analyst": ["{n}'s Elo rating is {elo}, which ranks {er} in the league."], "roast": ["An Elo of {elo}, {er} in the league, for those keeping score at home."]}
+STANDING = {"broadcast": ["At {rec}, {n} sits {pos} in the standings.", "{n}'s {rec} record is good for {pos} in the standings.",
+                          "{n} is {pos} in the standings at {rec}."],
+            "hype": ["{n} is {rec} and {pos} in the standings!", "{pos} in the standings for {n} at {rec}!"],
+            "analyst": ["In the standings, {n} is {pos} at {rec}.", "{n}'s record of {rec} ranks {pos} in the standings."],
+            "roast": ["{n}'s {rec} is good for {pos} in the standings, for whatever that's worth.", "{n} sits {pos} at {rec}. The standings don't lie."]}
+LUCK = {"lucky": {"broadcast": ["{n}'s luck index of +{lk} wins is the league's {lrp}.", "The schedule has been kind to {n}: +{lk} wins of luck, the league's {lrp}."],
+                  "hype": ["{n}'s luck index: +{lk} wins, the league's {lrp}. Fortune favors the bold!"],
+                  "analyst": ["{n}'s luck index (wins minus expected wins) reads +{lk}, the league's {lrp}."],
+                  "roast": ["{n}'s luck index is +{lk} wins, the league's {lrp}. Horseshoes confirmed."]},
+        "unlucky": {"broadcast": ["{n}'s luck index of −{lk} wins is the league's {lrp}.", "The schedule hasn't helped {n}: −{lk} wins of luck, the league's {lrp}."],
+                    "hype": ["{n}'s luck index is −{lk} wins, the league's {lrp}. The breaks are coming!"],
+                    "analyst": ["{n}'s luck index (wins minus expected wins) reads −{lk}, the league's {lrp}."],
+                    "roast": ["{n}'s luck index is −{lk} wins, the league's {lrp}. Somebody check the schedule for rigging."]}}
+MARGIN = {"broadcast": ["{n}'s {m}-point margin was the week's {mrp}.", "No game this week was more lopsided than {n}'s {m}-point win." ],
+          "hype": ["{n}'s {m}-point beatdown was the week's {mrp}!"],
+          "analyst": ["{n}'s {m}-point margin was the {mrp} of the week."],
+          "roast": ["{n}'s {m}-point margin was the {mrp} of the week. Not close."]}
+MEDIAN = {"above": {"broadcast": ["{n}'s {s} was {d} points above the week's median of {med}.", "{n} cleared the weekly median ({med}) by {d}."],
+                    "hype": ["{n} beat the weekly median of {med} by {d}!"],
+                    "analyst": ["Versus the weekly median of {med}, {n} finished {d} ahead.", "{n}'s score sat {d} above the weekly median ({med})."],
+                    "roast": ["{n} beat the weekly median of {med} by {d}, so the bar was cleared."]},
+          "below": {"broadcast": ["{n}'s {s} was {d} points below the week's median of {med}.", "{n} fell {d} short of the weekly median ({med})."],
+                    "hype": ["{n} finished {d} under the weekly median of {med}, with plenty of season left!"],
+                    "analyst": ["Versus the weekly median of {med}, {n} finished {d} behind.", "{n}'s score sat {d} below the weekly median ({med})."],
+                    "roast": ["{n} missed the weekly median of {med} by {d}. The bar was right there."]}}
+OPP = {"high": {"broadcast": ["{o}'s {os} was the {orkp} score of the week, a tough draw for {n}.", "{n} ran into the week's {orkp} score, {o}'s {os}."],
+                "hype": ["{o} dropped {os} on {n}, the {orkp} score of the week. Tough draw!"],
+                "analyst": ["{n}'s opponent, {o}, scored {os}, {ork} of {N} this week."],
+                "roast": ["{o} picked this week to post the {orkp} score, {os}. Unlucky for {n}, or just outclassed."]},
+       "low": {"broadcast": ["{n} faced {o}'s {os}, only {ork} of {N} this week.", "{n} caught a break: {o} scored only {os}, {ork} of {N}."],
+               "hype": ["{n} held {o} to {os}, {ork} of {N}!"],
+               "analyst": ["{n}'s opponent, {o}, scored {os}, {ork} of {N} this week."],
+               "roast": ["{n} drew {o} on an off week ({os}, {ork} of {N}) and took advantage, at least."]}}
+CAREER = {"broadcast": ["{n} is now {cw}-{cl}{ct} all-time in this league.", "{n}'s career record moves to {cw}-{cl}{ct}."],
+          "hype": ["{n}'s career record: {cw}-{cl}{ct} and climbing!"],
+          "analyst": ["{n}'s career record now stands at {cw}-{cl}{ct}."],
+          "roast": ["{n}'s career record is {cw}-{cl}{ct}, for anyone keeping receipts."]}
+PROJECTED = {"broadcast": ["Yahoo had projected {proj} for {n}, who landed {d} {ab} the forecast.", "{n}'s projection was {proj}; the result came in {d} {ab} it."],
+             "hype": ["{n} was projected for {proj} and delivered {s}!"], "analyst": ["{n}: projection {proj}, actual {s}, a difference of {sd}."],
+             "roast": ["Yahoo projected {proj} for {n}, and reality came in {d} {ab} it. Close enough for government work."]}
+SEASON_RANK = {"broadcast": ["Among {n}'s scores this season, {s} is the {srk}.", "{n}'s {s} ranks as the {srk} score of {n}'s season."],
+               "hype": ["{n}'s {s} is the {srk} score of the year!"], "analyst": ["{n}'s {s} is the {srk} of {g} scores this season."],
+               "roast": ["{n}'s {s} is the {srk} score of the season, for the scrapbook."]}
+LEAGUE = {"broadcast": ["The league averaged {avg} this week, so {n}'s {s} came in {d} {ab} average."],
+          "hype": ["League average this week: {avg}. {n} was {d} {ab} it!"],
+          "analyst": ["The league average this week was {avg}; {n} finished {d} {ab} it."],
+          "roast": ["The league averaged {avg}, and {n} was {d} {ab} that, for the record."]}
+PREGAME = {"broadcast": ["{n}'s pregame win probability was {wp}.", "Going in, {n} had a {wp} chance to win.",
+                         "Before the games, {n}'s win probability stood at {wp}.", "Yahoo's pregame number for {n} was {wp}.",
+                         "{n} started the week with a {wp} win probability."],
+           "hype": ["{n}'s pregame odds: {wp}!"], "analyst": ["{n}'s pregame win probability: {wp}."],
+           "roast": ["The pregame odds gave {n} {wp}, for whatever the pregame odds are worth."]}
+TREND = {"up": {"broadcast": ["{n} has averaged {l3} over the last 3 weeks, up from {avg} on the season.",
+                              "Over the last 3 weeks {n} is scoring {l3} a game, well above the season's {avg}.",
+                              "{n}'s last 3 games average {l3}, against {avg} for the season.", "{n} is trending up: {l3} a game lately, {avg} overall."],
+                "hype": ["{n} is heating up: {l3} a week over the last 3!"], "analyst": ["Over the last 3 weeks {n} has averaged {l3} per game, against {avg} for the season."],
+                "roast": ["{n} has averaged {l3} a week over the last 3, so somebody finally read the waiver wire."]},
+         "down": {"broadcast": ["{n} has averaged {l3} over the last 3 weeks, down from {avg} on the season.",
+                                "Over the last 3 weeks {n} is scoring {l3} a game, below the season's {avg}.",
+                                "{n}'s last 3 games average {l3}, under the {avg} {n} has posted all season.",
+                                "{n} is trending down: {l3} a game lately, {avg} overall."],
+                  "hype": ["{n}'s last 3 weeks ({l3} a game) have been quieter, but the talent is there."],
+                  "analyst": ["Over the last 3 weeks {n} has averaged {l3} per game, against {avg} for the season."],
+                  "roast": ["{n} has averaged {l3} a week over the last 3 weeks. The trend line is pointing at the floor."]}}
+ELO = {"broadcast": ["{n}'s Elo rating sits at {elo}, {er} in the league.", "{n}'s Elo rating of {elo} ranks {er} in the league.",
+                     "{n} carries a {elo} Elo rating, {er} in the league.", "By Elo, {n} rates {er} in the league at {elo}.",
+                     "Elo has {n} at {elo}, {er} among the active teams.", "{n} sits {er} in Elo with a rating of {elo}."], "hype": ["{n}'s Elo rating: {elo}, {er} in the league!"],
+       "analyst": ["{n}'s Elo rating is {elo}, which ranks {er} in the league."], "roast": ["{n}'s Elo is {elo}, {er} in the league, for those keeping score at home."]}
 RECORD = {
-    "league_high": {"broadcast": ["The {s} is the highest score in league history.", "{s} sets a new league record for points in a week."],
-                    "hype": ["{s} is a NEW LEAGUE RECORD!", "History! {s} is the most points anyone has ever scored here."],
-                    "analyst": ["{s} is a league record, topping the old mark of {prev}."],
-                    "roast": ["{s} is a new league record, and {n} will be bringing it up for years."]},
-    "league_low": {"broadcast": ["The {s} is the lowest score in league history.", "{s} sets a new league low."],
-                   "hype": ["{s} is a new league low. It can only go up from here!"],
-                   "analyst": ["{s} is a league record low, under the old mark of {prev}."],
-                   "roast": ["{s} is the lowest score in league history, a record nobody wanted."]},
-    "league_margin": {"broadcast": ["The {m}-point margin is the biggest in league history."],
-                      "hype": ["A {m}-point margin, the biggest blowout this league has ever seen!"],
-                      "analyst": ["{m} points is the largest margin on record (old mark {prev})."],
-                      "roast": ["A {m}-point margin, the biggest beating in league history."]},
-    "all_time_top": {"broadcast": ["The {s} ranks {rk} all-time.", "That's the {rk}-highest score in league history."],
-                     "hype": ["{s} is the {rk}-highest score ever posted in this league!"],
-                     "analyst": ["All-time rank of the score: {rk}."],
-                     "roast": ["{s} is the {rk}-best score ever, so frame the box score."]},
-    "personal_best": {"broadcast": ["It's a career high for {n}, topping the {prev} from {ps}.", "No {n} team had ever scored more; the old best was {prev} in {ps}."],
+    "league_high": {"broadcast": ["{n}'s {s} is the highest score in league history.", "{n}'s {s} sets a new league record for points in a week."],
+                    "hype": ["{n}'s {s} is a NEW LEAGUE RECORD!", "History! Nobody has ever scored more than {n}'s {s} here."],
+                    "analyst": ["{n}'s {s} is a league record, topping the old mark of {prev}."],
+                    "roast": ["{n}'s {s} is a new league record, and {n} will be bringing it up for years."]},
+    "league_low": {"broadcast": ["{n}'s {s} is the lowest score in league history.", "{n}'s {s} sets a new league low."],
+                   "hype": ["{n}'s {s} is a new league low. Only up from here!"],
+                   "analyst": ["{n}'s {s} is a league record low, under the old mark of {prev}."],
+                   "roast": ["{n}'s {s} is the lowest score in league history, a record nobody wanted."]},
+    "league_margin": {"broadcast": ["{n}'s {m}-point margin is the biggest in league history."],
+                      "hype": ["{n} won by {m}, the biggest blowout this league has ever seen!"],
+                      "analyst": ["{n}'s {m}-point margin is the largest on record (old mark {prev})."],
+                      "roast": ["{n}'s {m}-point margin is the biggest beating in league history."]},
+    "all_time_top": {"broadcast": ["{n}'s {s} ranks {rk} all-time.", "{n}'s {s} is the {rk}-highest score in league history."],
+                     "hype": ["{n}'s {s} is the {rk}-highest score ever posted in this league!"],
+                     "analyst": ["{n}'s {s} ranks {rk} on the all-time scoring list."],
+                     "roast": ["{n}'s {s} is the {rk}-best score ever, so frame the box score."]},
+    "personal_best": {"broadcast": ["{n}'s {s} is a career high, topping the {prev} from {ps}.", "No {n} team had ever scored more; the old best was {prev} in {ps}."],
                       "hype": ["CAREER HIGH! {n} beats the old best of {prev} from {ps}!"],
-                      "analyst": ["Career high (previous: {prev}, {ps})."],
-                      "roast": ["A career high for {n}, beating the {prev} from {ps}. Took long enough."]},
-    "personal_low": {"broadcast": ["It's the lowest score of {n}'s career, under the {prev} from {ps}."],
-                     "hype": ["A career low, under the {prev} from {ps}. Rock bottom has a basement."],
-                     "analyst": ["Career low (previous: {prev}, {ps})."],
-                     "roast": ["A new career low for {n}, under the {prev} from {ps}."]},
-    "season_high": {"broadcast": ["It's the highest score of the {season} season.", "Nobody has scored more this season."],
-                    "hype": ["Highest score of the {season} season!"],
-                    "analyst": ["{season} season high."],
-                    "roast": ["The highest score of {season}, and {n} made sure everyone saw it."]},
-    "milestone": {"broadcast": ["That's career win No. {k} for {n}.", "{n} reaches {k} career wins."],
-                  "hype": ["Career win No. {k}! Milestone unlocked!"],
-                  "analyst": ["Milestone: career win {k}."],
-                  "roast": ["Career win No. {k} for {n}. Somebody order a cake."]},
-    "first_since": {"broadcast": ["It's {n}'s first win over {o} since {fs}.", "{n} hadn't beaten {o} since {fs}."],
-                    "hype": ["First win over {o} since {fs}! Monkey, meet back."],
-                    "analyst": ["First win against {o} since {fs}."],
+                      "analyst": ["{n}'s {s} is a career high (previous: {prev}, {ps})."],
+                      "roast": ["{n}'s {s} is a career high, beating the {prev} from {ps}. Took long enough."]},
+    "personal_low": {"broadcast": ["{n}'s {s} is the lowest score of {n}'s career, under the {prev} from {ps}."],
+                     "hype": ["{n}'s {s} is a career low, under the {prev} from {ps}. Rock bottom has a basement."],
+                     "analyst": ["{n}'s {s} is a career low (previous: {prev}, {ps})."],
+                     "roast": ["{n}'s {s} is a new career low, under the {prev} from {ps}."]},
+    "season_high": {"broadcast": ["{n}'s {s} is the highest score of the {season} season.", "Nobody has scored more than {n}'s {s} this season."],
+                    "hype": ["{n}'s {s} is the highest score of the {season} season!"],
+                    "analyst": ["{n}'s {s} is the {season} season high."],
+                    "roast": ["{n}'s {s} is the highest score of {season}, and {n} made sure everyone saw it."]},
+    "milestone": {"broadcast": ["{n} picked up career win No. {k}.", "{n} reached {k} career wins."],
+                  "hype": ["Career win No. {k} for {n}! Milestone unlocked!"],
+                  "analyst": ["{n} reached a milestone: career win {k}."],
+                  "roast": ["{n} picked up career win No. {k}. Somebody order a cake."]},
+    "first_since": {"broadcast": ["{n} hadn't beaten {o} since {fs}.", "{n} beat {o} for the first time since {fs}.",
+                                  "{n} snapped a drought against {o} dating to {fs}.", "{n}'s last win over {o} before this one came in {fs}."],
+                    "hype": ["{n} beat {o} for the first time since {fs}! Monkey, meet back."],
+                    "analyst": ["{n}'s first win against {o} since {fs}."],
                     "roast": ["{n} finally beat {o}, for the first time since {fs}."]},
-    "first_ever": {"broadcast": ["It's {n}'s first-ever win over {o} in {k} tries."],
-                   "hype": ["First win EVER over {o}, after {k} tries!"],
-                   "analyst": ["First win against {o} in {k} meetings."],
-                   "roast": ["{k} tries, and {n} has finally beaten {o}."]},
+    "first_ever": {"broadcast": ["{n} beat {o} for the first time in {k} tries."],
+                   "hype": ["First win EVER for {n} over {o}, after {k} tries!"],
+                   "analyst": ["{n}'s first win against {o} in {k} meetings."],
+                   "roast": ["After {k} tries, {n} has finally beaten {o}."]},
 }
 PLAYOFF = {
-    "champion": {"broadcast": ["And that makes {n} the {season} champion."], "hype": ["{n} IS YOUR {season} CHAMPION!"],
-                 "analyst": ["Outcome: {season} league title."], "roast": ["{n} is the {season} champion, and the speech has been ready since August."]},
-    "advance": {"broadcast": ["{n} moves on to the {next}."], "hype": ["On to the {next}!"], "analyst": ["Advances to the {next}."],
+    "champion": {"broadcast": ["{n} is the {season} champion."], "hype": ["{n} IS YOUR {season} CHAMPION!"],
+                 "analyst": ["{n} wins the {season} league title."], "roast": ["{n} is the {season} champion, and the speech has been ready since August."]},
+    "advance": {"broadcast": ["{n} moves on to the {next}.", "{n} is headed to the {next}.", "Next stop for {n}: the {next}.",
+                              "{n} punches a ticket to the {next}.", "{n} books a spot in the {next}."], "hype": ["{n} is on to the {next}!"], "analyst": ["{n} advances to the {next}."],
                 "roast": ["{n} survives and advances to the {next}."]},
-    "out": {"broadcast": ["{n}'s season ends in the {round}."], "hype": ["The run ends in the {round}, but what a ride."],
-            "analyst": ["Eliminated in the {round}."], "roast": ["The run ends in the {round}. Wait till next year."]},
-    "runner_up": {"broadcast": ["{n} finishes as the {season} runner-up."], "hype": ["So close: {season} runner-up!"],
-                  "analyst": ["Outcome: {season} runner-up."], "roast": ["Runner-up in {season}, the first loser."]},
-    "consolation": {"broadcast": ["It was a consolation game, so bragging rights were the prize."],
-                    "hype": ["Consolation game, but a W is a W!"], "analyst": ["Consolation bracket game."],
-                    "roast": ["A consolation game, played for pride and very little else."]},
+    "out": {"broadcast": ["{n}'s season ends in the {round}.", "The {round} is where {n}'s run stops.", "{n} bows out in the {round}.",
+                          "{n} is knocked out in the {round}.", "{n}'s playoff run is over after the {round}."], "hype": ["{n}'s run ends in the {round}, but what a ride."],
+            "analyst": ["{n} is eliminated in the {round}."], "roast": ["{n}'s run ends in the {round}. Wait till next year."]},
+    "runner_up": {"broadcast": ["{n} finishes as the {season} runner-up."], "hype": ["So close: {n} is the {season} runner-up!"],
+                  "analyst": ["{n} finishes the {season} season as runner-up."], "roast": ["{n} is the {season} runner-up, the first loser."]},
+    "consolation": {"broadcast": ["{n}'s game was a consolation game, played for bragging rights."],
+                    "hype": ["{n} played in the consolation bracket, but a W is a W!"], "analyst": ["{n} played a consolation bracket game."],
+                    "roast": ["{n} played a consolation game, for pride and very little else."]},
 }
 BELT = {
     "won": {"broadcast": ["{n} takes the Belt from {o}.", "The Belt changes hands: {n} has it now."],
-            "hype": ["AND NEW! {n} takes the Belt from {o}!"], "analyst": ["The Belt moves from {o} to {n} with the result."],
+            "hype": ["AND NEW! {n} takes the Belt from {o}!"], "analyst": ["The Belt moves from {o} to {n}."],
             "roast": ["{n} takes the Belt from {o}, who was getting comfortable."]},
-    "defended": {"broadcast": ["{n} keeps the Belt; that's defense No. {k} of this reign.", "Belt defended, for the {kth} time in this reign."],
-                 "hype": ["Belt defended! Defense No. {k} of this reign!"], "analyst": ["The Belt stays put: defense {k} of the current reign."],
-                 "roast": ["The Belt stays put for defense No. {k}. Somebody take it already."]},
-    "lost": {"broadcast": ["The loss also costs {n} the Belt after {k} week{ks}."], "hype": ["The Belt is gone after {k} week{ks}. Go get it back!"],
-             "analyst": ["The loss ends a Belt reign of {k} week{ks}."], "roast": ["And the Belt is gone after {k} week{ks}. Easy come, easy go."]},
+    "defended": {"broadcast": ["{n} keeps the Belt: defense No. {k} of this reign.", "{n} defended the Belt for the {kth} time this reign."],
+                 "hype": ["{n} defends the Belt! Defense No. {k} of this reign!"], "analyst": ["{n} keeps the Belt with defense {k} of the current reign."],
+                 "roast": ["The Belt stays with {n} for defense No. {k}. Somebody take it already."]},
+    "lost": {"broadcast": ["The loss also costs {n} the Belt after {k} week{ks}."], "hype": ["{n} loses the Belt after {k} week{ks}. Go get it back!"],
+             "analyst": ["{n}'s Belt reign ends after {k} week{ks}."], "roast": ["{n} loses the Belt after {k} week{ks}. Easy come, easy go."]},
 }
-UPSET = {"broadcast": ["Yahoo gave {n} a {wp} chance before kickoff.", "It came as a {wp} underdog, per the pregame odds."],
-         "hype": ["Pregame win chance: {wp}. Believe!", "A {wp} chance going in. Underdogs bite!"],
-         "analyst": ["Pregame win probability: {wp} ({src})."],
+UPSET = {"broadcast": ["Yahoo gave {n} a {wp} chance before kickoff.", "{n} won as a {wp} underdog, per the pregame odds."],
+         "hype": ["{n} had a {wp} chance going in. Underdogs bite!", "{n} won with a {wp} pregame chance. Believe!"],
+         "analyst": ["{n}'s pregame win probability was {wp} ({src})."],
          "roast": ["The pregame odds gave {n} {wp}. The odds were wrong, and so was everyone who believed them."]}
 OPTIMAL = {
-    "would_have_won": {"broadcast": ["The optimal lineup scored {opt}, enough to beat {o}'s {os}; {bp} sat on the bench with {bpp}.",
-                                     "The best possible lineup had {opt}, which wins this game. {bp} ({bpp}) watched from the bench."],
-                       "hype": ["The bench had the answer: {bp} put up {bpp} there, and the optimal {opt} wins it."],
-                       "analyst": ["Optimal lineup: {opt} vs {o}'s {os}. Points left on the bench: {left}."],
-                       "roast": ["{n} left {left} on the bench, including {bp}'s {bpp}. The optimal lineup wins by {by}. Ouch.",
-                                 "Benching {bp} ({bpp}) cost this game: the optimal lineup's {opt} beats {os}."]},
+    "would_have_won": {"broadcast": ["{n}'s optimal lineup scored {opt}, enough to beat {o}'s {os}; {bp} sat on the bench with {bpp}.",
+                                     "The best lineup {n} could have set had {opt}, which wins this game. {bp} ({bpp}) watched from the bench."],
+                       "hype": ["The answer was on {n}'s bench: {bp} put up {bpp} there, and the optimal {opt} wins it."],
+                       "analyst": ["{n}'s optimal lineup: {opt} against {o}'s {os}, with {left} left on the bench."],
+                       "roast": ["{n} left {left} on the bench, including {bp}'s {bpp}; the optimal lineup wins by {by}. Ouch.",
+                                 "Benching {bp} ({bpp}) cost {n} this game: the optimal lineup's {opt} beats {os}."]},
     "left_lots": {"broadcast": ["{n} left {left} points on the bench, led by {bp}'s {bpp}."],
-                  "hype": ["Even with {left} left on the bench!"],
-                  "analyst": ["Lineup efficiency: {eff} ({left} left on the bench)."],
+                  "hype": ["{n} won with {left} still left on the bench!"],
+                  "analyst": ["{n}'s lineup efficiency was {eff}, with {left} left on the bench."],
                   "roast": ["{n} also left {left} on the bench, starting with {bp}'s {bpp}. Lineup decisions remain optional."]},
-    "perfect": {"broadcast": ["{n} also set the optimal lineup, every slot right."], "hype": ["And the lineup was PERFECT: 100% efficiency!"],
-                "analyst": ["Lineup efficiency: 100%."], "roast": ["Even the lineup was perfect, so there's nothing to roast here."]},
+    "perfect": {"broadcast": ["{n} also set the optimal lineup, every slot right."], "hype": ["{n}'s lineup was PERFECT: 100% efficiency!"],
+                "analyst": ["{n}'s lineup efficiency was 100%."], "roast": ["Even {n}'s lineup was perfect, so there's nothing to roast here."]},
 }
-DUD = {"broadcast": ["{dp} ({dpos}) managed just {dpp}.", "{dp} gave the lineup only {dpp} at {dpos}."],
-       "hype": ["{dp} ({dpos}) had an off day with {dpp}."],
-       "analyst": ["The weakest starter was {dp} ({dpos}) with {dpp}."],
-       "roast": ["Starting {dp} ({dpp}) was a decision.", "{dp} ({dpos}) scored {dpp}, which is technically a number."]}
-WAIVER = {"broadcast": ["Week {fw} {how} {wp} chipped in {wpp}.", "The Week {fw} {how} of {wp} paid off with {wpp}."],
-          "hype": ["Week {fw} {how} {wp} went for {wpp}! Front office genius!"],
-          "analyst": ["The Week {fw} {how}, {wp}, scored {wpp} as a starter."],
-          "roast": ["Even the Week {fw} {how}, {wp}, chipped in {wpp}. Annoyingly good move."]}
-PROJ = {"broadcast": ["That's {d} {ab} Yahoo's projection of {proj}.", "Projected for {proj}, {n} {pv} {s}."],
-        "hype": ["{d} {ab} projection! Yahoo had {proj}."],
-        "analyst": ["Against a projection of {proj}, the result was {sign}{d}."],
-        "roast": ["Yahoo projected {proj}; {n} {pv} {s}. Somebody check the model."]}
-DRAFT = {"boom": {"broadcast": ["Round {r} pick {dp2} delivered {dpp2}."], "hype": ["Round {r} steal {dp2} went for {dpp2}!"],
-                  "analyst": ["Draft value: round {r} pick {dp2}, {dpp2}."], "roast": ["Round {r} pick {dp2} scored {dpp2}, and nobody else saw it coming."]},
-         "bust": {"broadcast": ["Round {r} pick {dp2} managed just {dpp2}."], "hype": ["Round {r} pick {dp2} owes the team one after {dpp2}."],
-                  "analyst": ["Draft value: round {r} pick {dp2}, {dpp2}."], "roast": ["Round {r} pick {dp2} scored {dpp2}. Draft day feels long ago."]}}
-POWER = {"up": {"broadcast": ["{n} climbs from {pr0} to {pr1} in the power rankings."], "hype": ["Power rankings: up from {pr0} to {pr1}!"],
-                "analyst": ["Power rank: {pr0} to {pr1}."], "roast": ["Up from {pr0} to {pr1} in the power rankings. Don't get used to it."]},
-         "down": {"broadcast": ["{n} slides from {pr0} to {pr1} in the power rankings."], "hype": ["Power rankings: {pr0} to {pr1}, time to bounce back."],
-                  "analyst": ["Power rank: {pr0} to {pr1}."], "roast": ["The power rankings drop {n} from {pr0} to {pr1}. Deserved."]}}
+DUD = {"low": {"broadcast": ["{dp} ({dpos}) managed just {dpp} for {n}.", "{dp} gave {n} only {dpp} at {dpos}."],
+               "hype": ["{dp} ({dpos}) had an off day for {n} with {dpp}."],
+               "analyst": ["{n}'s weakest starter was {dp} ({dpos}) with {dpp}."],
+               "roast": ["Starting {dp} ({dpp}) was a decision {n} made.", "{dp} ({dpos}) scored {dpp} for {n}, which is technically a number."]},
+       "zero": {"broadcast": ["{dp} ({dpos}) didn't score a point for {n}.", "{n} got nothing from {dp} ({dpos}): a zero."],
+                "hype": ["{dp} ({dpos}) put up a goose egg for {n}."], "analyst": ["{n}'s {dp} ({dpos}) scored zero points."],
+                "roast": ["{dp} ({dpos}) scored zero points for {n}. A bold strategy."]},
+       "neg": {"broadcast": ["{dp} ({dpos}) actually cost {n} points, finishing at {dpp}."],
+               "hype": ["{dp} ({dpos}) went negative for {n}, {dpp}!"], "analyst": ["{n}'s {dp} ({dpos}) finished at {dpp}, a negative week."],
+               "roast": ["{dp} ({dpos}) finished at {dpp} for {n}. Negative points: a choice."]}}
+WAIVER = {"broadcast": ["{n}'s Week {fw} {how}, {wp}, chipped in {wpp}.", "The Week {fw} {how} of {wp} paid off for {n} with {wpp}."],
+          "hype": ["{n}'s Week {fw} {how} {wp} went for {wpp}! Front office genius!"],
+          "analyst": ["{n}'s Week {fw} {how}, {wp}, scored {wpp} as a starter."],
+          "roast": ["Even {n}'s Week {fw} {how}, {wp}, chipped in {wpp}. Annoyingly good move."]}
+PROJ = {"broadcast": ["{n}'s {s} came in {d} {ab} Yahoo's projection of {proj}.", "Projected for {proj}, {n} {pv} {s}.",
+                 "{n} finished {d} points {ab} a {proj} projection.", "The projection said {proj} for {n}; the scoreboard said {s}.",
+                 "Yahoo's forecast for {n} was {proj}, and the result landed {d} {ab} it."],
+        "hype": ["{n} finished {d} {ab} projection! Yahoo had {proj}."],
+        "analyst": ["Against a projection of {proj}, {n} finished {sd}."],
+        "roast": ["Yahoo projected {proj} for {n}, who {pv} {s}. Somebody check the model."]}
+DRAFT = {"boom": {"broadcast": ["{n}'s round {r} pick {dp2} delivered {dpp2}."], "hype": ["{n}'s round {r} steal {dp2} went for {dpp2}!"],
+                  "analyst": ["Draft value for {n}: round {r} pick {dp2}, {dpp2}."], "roast": ["{n}'s round {r} pick {dp2} scored {dpp2}, and nobody else saw it coming."]},
+         "bust": {"broadcast": ["{n}'s round {r} pick {dp2} managed just {dpp2}."], "hype": ["{n}'s round {r} pick {dp2} owes the team one after {dpp2}."],
+                  "analyst": ["Draft value for {n}: round {r} pick {dp2}, {dpp2}."], "roast": ["{n}'s round {r} pick {dp2} scored {dpp2}. Draft day feels long ago."]}}
+POWER = {"up": {"broadcast": ["{n} climbs from {pr0} to {pr1} in the power rankings.", "{n} moves up from {pr0} to {pr1} in the power rankings.",
+                              "The power rankings lift {n} from {pr0} to {pr1}.", "{n} jumps to {pr1} in the power rankings, from {pr0}."], "hype": ["{n} rises from {pr0} to {pr1} in the power rankings!"],
+                "analyst": ["{n}'s power rank moves from {pr0} to {pr1}."], "roast": ["{n} is up from {pr0} to {pr1} in the power rankings. Don't get used to it."]},
+         "down": {"broadcast": ["{n} slides from {pr0} to {pr1} in the power rankings.", "{n} drops from {pr0} to {pr1} in the power rankings.",
+                                "The power rankings move {n} down from {pr0} to {pr1}.", "{n} falls to {pr1} in the power rankings, from {pr0}."], "hype": ["{n} slips from {pr0} to {pr1} in the power rankings, time to bounce back."],
+                  "analyst": ["{n}'s power rank moves from {pr0} to {pr1}."], "roast": ["The power rankings drop {n} from {pr0} to {pr1}. Deserved."]}}
 
-BUT = {  # winners: a "but", always with a number
-    "rank": ["But {s} ranked only {rk} this week.", "Still, {s} was just the {rk}-best score of the week."],
-    "gotaway": ["But the all-play says {w}-{l}.", "But against the full league it was only {w}-{l}."],
-    "left": ["But {left} points stayed on the bench.", "But the bench held {left} more points."],
-    "record": ["But at {rec}, there's work left.", "Still, {rec} isn't where {n} wants to be."],
-    "odds": ["But the playoff odds sit at just {p1}.", "Still, the playoff odds are only {p1}."],
-    "close": ["But a {m}-point margin is no cushion.", "But {m} points is a thin margin."],
-    "more": ["But {k} team{ks} still scored more this week.", "Still, {k} team{ks} outscored that {s}."],
-    "ahead": ["But {k} team{ks} still {kv} ahead in the standings.", "Still, there {be} {k} team{ks} ahead of {n} in the standings."],
-    "one": ["But it still counts as just 1 win.", "But the standings only give it 1 win, same as any other."],
-    "cons": ["But consolation wins are worth 0 in the standings.", "But a consolation win adds 0 to the record."],
-    "po": ["But the title is still {k} win{ks} away.", "But there's still {k} more win{ks} to get."],
+BUT = {  # winners: a "but", always with a number (or a count spelled out)
+    "gotaway": ["But the all-play says {w}-{l}.", "But against the full league, {n} was only {w}-{l}."],
+    "left": ["But {left} points stayed on {n}'s bench.", "But {n}'s bench held {left} more points."],
+    "rank": ["But {n}'s {s} ranked only {rk} this week.", "Still, {s} was just the {rk}-best score of the week."],
+    "record": ["But at {rec}, there's work left for {n}.", "Still, {rec} isn't where {n} wants to be.", "But {n} is still only {rec}."],
+    "odds": ["But {n}'s playoff odds sit at just {p1}.", "Still, {n}'s playoff odds are only {p1}."],
+    "close": ["But a {m}-point margin is no cushion.", "But {m} points is a thin margin for {n}.", "But {n} won by just {m}."],
+    "ahead": ["But only one team sits ahead of {n} in the standings.", "Still, one team remains ahead of {n} in the standings.",
+              "But {kw} teams still sit ahead of {n} in the standings.", "Still, {kw} teams remain ahead of {n} in the standings."],
+    "more": ["But {kw} team{ks} still scored more than {n} this week.", "Still, {kw} team{ks} outscored {n}'s {s}."],
+    "cons": ["But consolation wins are worth 0 in the standings.", "But a consolation win adds 0 to {n}'s record.",
+             "But the consolation bracket hands out 0 titles.", "But consolation wins add 0 to {n}'s title count.",
+             "But {n} plays for pride now, and pride counts for 0 in the standings."],
+    "po": ["But the title is still {kw} win{ks} away for {n}.", "But {n} still needs {kw} more win{ks} for the title."],
+    "one": ["But a win by {m} counts the same as a win by 1.", "But the standings award no style points: every win counts as 1.",
+            "Still, a win is 1 win in the standings, whatever the margin.", "But {n} gets 1 win in the standings, same as any winner.",
+            "Still, the standings only record that {n} won: 1 win.", "But no win counts for more than 1 in the standings."],
 }
 LINING = {  # losers: a silver lining
-    "allplay": ["The silver lining: {s} would have beaten {w} teams.", "On the bright side, the score beat {w} teams in the all-play."],
-    "rank": ["The silver lining: {s} ranked {rk} this week.", "On the bright side, {s} was the {rk}-best score of the week."],
-    "odds": ["The silver lining: the playoff odds are still {p1}.", "Good news: the playoff odds remain {p1}."],
-    "record": ["At {rec}, there's no reason to panic.", "The silver lining: {rec} still looks good."],
-    "slate": ["Short memory required.", "Flush it and move on.", "The good news: it's only one week."],
+    "allplay": ["The silver lining: {n}'s {s} would have beaten {w} teams.", "On the bright side, {n}'s score beat {w} teams in the all-play."],
+    "rank": ["The silver lining: {n}'s {s} ranked {rk} this week.", "On the bright side, {n}'s {s} was the {rk}-best score of the week."],
+    "odds": ["The silver lining: {n}'s playoff odds are still {p1}.", "Good news for {n}: the playoff odds remain {p1}."],
+    "record": ["At {rec}, there's no reason for {n} to panic.", "The silver lining: {n} is still {rec}."],
+    "slate": ["Short memory required.", "Flush it and move on.", "The good news: it's only one week.", "On to the next one.",
+              "One bad week doesn't make a season.", "Tomorrow brings a fresh waiver run.", "There's always next week.",
+              "The scoreboard resets on Thursday.", "Plenty of football left.", "Regroup, reset, reload."],
 }
-FORWARD = {
-    "next": {"broadcast": ["Next up is {o2} ({t2}); {n} {sr}.", "Week {nw} brings {o2}, and {n} {sr}.", "{o2} awaits in Week {nw}; {n} {sr}.",
-                           "Coming up: {o2} in Week {nw}. {n} {sr}.", "Next is {o2}, and {n} {sr}."],
-             "hype": ["Next up: {o2}! {n} {sr}.", "Week {nw} brings {o2}. {n} {sr}. Let's go!", "{o2} is next, and {n} {sr}!",
-                      "Circle Week {nw}: {o2}. {n} {sr}."],
-             "analyst": ["Next: {o2} in Week {nw} (series: {srec}).", "Week {nw} opponent: {o2}; {n} {sr}.", "Upcoming: {o2}, series {srec}.",
-                         "Next matchup: {o2}. Series: {srec}."],
-             "roast": ["Next up is {o2}; {n} {sr}. Adjust expectations accordingly.", "Week {nw}: {o2}. {n} {sr}.",
-                       "{o2} is next, and {n} {sr}. Plan accordingly.", "Next is {o2}; {n} {sr}, for whatever history is worth.",
-                       "Week {nw} brings {o2}, and {n} {sr}. Somebody alert the group chat."]},
-    "first": {"broadcast": ["Next up is {o2} ({t2}), a first-ever meeting.", "Week {nw} brings {o2} for the first time."],
-              "hype": ["Next up: a first-ever showdown with {o2}!"], "analyst": ["Next: {o2} in Week {nw} (first meeting)."],
-              "roast": ["Next up is {o2}, a first meeting, so no excuses."]},
-    "playoff_next": {"broadcast": ["Next: the {round} against {o2}; {n} {sr}."], "hype": ["Next stop: the {round} against {o2}!"],
-                     "analyst": ["Next: {round} vs {o2} ({srec})."], "roast": ["Next: the {round} against {o2}. {n} {sr}."]},
-    "bracket": {"broadcast": ["Next comes the bracket, with {n} as the No. {seed} seed."], "hype": ["Playoffs next as the No. {seed} seed!"],
-                "analyst": ["Playoff seed: {seed}."], "roast": ["The No. {seed} seed. The bracket awaits."]},
-    "over": {"broadcast": ["That's a wrap on {season}.", "That closes the book on {season}."], "hype": ["What a {season} season!"],
-             "analyst": ["Season complete."], "roast": ["That's {season}. See you at the draft."]},
-    "offseason": {"broadcast": ["The offseason starts now."], "hype": ["Reload for next year!"], "analyst": ["No games remain."],
-                  "roast": ["The offseason starts now, a little earlier than planned."]},
+FWD_INTRO = {  # next game: an intro joined with a series phrase into one sentence
+    "broadcast": ["Next up is {o2} ({t2}), and {series}.", "Week {nw} brings {o2}, and {series}.", "{o2} awaits in Week {nw}; {series}.",
+                  "Coming up: {o2} in Week {nw}, and {series}.", "Next is {o2}: {series}.", "The Week {nw} matchup is {o2}, and {series}."],
+    "hype": ["Next up: {o2}, and {series}!", "Week {nw} brings {o2}, and {series}. Let's go!", "{o2} is next, and {series}!",
+             "Circle Week {nw}: {o2}, and {series}.", "Bring on {o2} in Week {nw}; {series}!"],
+    "analyst": ["Next: {o2} in Week {nw}; {series}.", "Week {nw} opponent: {o2}; {series}.", "Upcoming: {o2}, and {series}.",
+                "Next matchup: {o2}, where {series}.", "The schedule turns to {o2} in Week {nw}; {series}."],
+    "roast": ["Next up is {o2}, and {series}. Adjust expectations accordingly.", "Week {nw}: {o2}, and {series}.",
+              "{o2} is next, and {series}. Plan accordingly.", "Next is {o2}, and {series}, for whatever history is worth.",
+              "Week {nw} brings {o2}, and {series}. Somebody alert the group chat."],
 }
+FWD_PLAYOFF = {"broadcast": ["Next: the {round} against {o2}, and {series}.", "The {round} against {o2} is next, and {series}."],
+               "hype": ["Next stop: the {round} against {o2}, and {series}!", "Bring on {o2} in the {round}; {series}!"],
+               "analyst": ["Next: the {round} against {o2}; {series}.", "{round_cap} opponent: {o2}; {series}."],
+               "roast": ["Next: the {round} against {o2}, and {series}.", "The {round} brings {o2}, and {series}. No pressure."]}
+FWD_FIRST = {"broadcast": ["Next up is {o2} ({t2}), a first-ever meeting.", "Week {nw} brings {o2} for the first time."],
+             "hype": ["Next up: a first-ever showdown with {o2}!"], "analyst": ["Next: {o2} in Week {nw}, a first meeting."],
+             "roast": ["Next up is {o2}, a first meeting, so no excuses."]}
+FWD_FIRST_A = ["Next up for {n} is {o2} ({t2})", "Week {nw} brings {o2} ({t2}) for {n}", "{n} draws {o2} ({t2}) in Week {nw}",
+               "{n} faces {o2} ({t2}) next", "{o2} ({t2}) is next on {n}'s schedule"]
+FWD_FIRST_B = ["a first-ever meeting", "the first meeting between the two", "a matchup with no history yet",
+               "a series that starts from scratch"]
+FWD_BYE = ["A first-round bye comes next for {n}, then the {after}.", "{n} gets a first-round bye, then the {after}.",
+           "Next comes a bye week for {n}, then the {after}."]
+FWD_BRACKET = ["The bracket comes next, with {n} as the No. {seed} seed.", "{n} heads into the playoffs as the No. {seed} seed.",
+               "Playoffs next: {n} is the No. {seed} seed."]
+FWD_OVER_A = ["{n} closes the {season} books", "{n}'s {season} season is complete", "The {season} season is over for {n}",
+              "{n} is done for {season}", "{season} is in the books for {n}", "{n} wraps up {season}"]
+FWD_OVER_B = ["and the offseason starts now", "and draft day can't come soon enough", "so see you at the draft",
+              "and the countdown to next season begins", "and it's time to reload", "and the scouting starts tomorrow"]
+
 PLATE_SLOGAN = "I suck at Fantasy Football"
-PLATE_CLINCHED = {"broadcast": ["That locks up {pm} for {n}: last place in the regular season at {rec}.",
-                                "It's official: {n} can't climb out of last at {rec}, so {pm} is coming."],
-                  "hype": ["{pc} is locked in at {rec}. Next year, redemption!"],
-                  "analyst": ["Status change: {pm} clinched at {rec}, with no way out of last place."],
+PLATE_CLINCHED = {"broadcast": ["{n} has locked up {pm}: last place in the regular season at {rec}.",
+                                "{n} can't climb out of last place at {rec}, so {pm} is coming."],
+                  "hype": ["{pc} is locked in for {n} at {rec}. Next year, redemption!"],
+                  "analyst": ["At {rec}, {n} has clinched {pm}, with no way out of last place."],
                   "roast": ["At {rec}, {pm} is officially {n}'s. Time to find a screwdriver.", "{rec} seals it: {pm} goes on {n}'s car."]}
 PLATE_ESCAPE = {"broadcast": ["{n} started the final week in last place and escaped {pm}, finishing {rec}.",
-                              "Last going into Week {w}, {n} slipped out of the {pm} spot at {rec}."],
+                              "Last going into Week {w}, {n} slipped out of last place and away from {pm} at {rec}."],
                 "hype": ["ESCAPE! {n} was last going into Week {w} and dodged {pm} at {rec}!"],
-                "analyst": ["Escaped last place in the final regular-season week ({rec})."],
+                "analyst": ["{n} escaped last place in the final regular-season week, finishing {rec}."],
                 "roast": ["{n} was last going into Week {w} and wriggled free of {pm} at {rec}. Somebody else gets the screwdriver."]}
-PLATE_ODDS = {"up": {"broadcast": ["The odds of finishing last, and getting {pm}, jumped from {p0} to {p1} ({am}).",
-                                   "{pc} odds climbed from {p0} to {p1} ({am})."],
-                     "hype": ["{pc} odds are up to {p1} ({am}), so it's time to fight!"],
-                     "analyst": ["Chance of finishing last ({pm}): {p0} to {p1} ({am})."],
-                     "roast": ["{pc} odds: {p0} to {p1} ({am}). Start clearing space on the bumper."]},
-              "down": {"broadcast": ["{pc} odds fell from {p0} to {p1} ({am}).", "The odds of finishing last dropped from {p0} to {p1} ({am})."],
-                       "hype": ["{pc} odds down from {p0} to {p1} ({am})! Keep running!"],
-                       "analyst": ["Chance of finishing last ({pm}): {p0} to {p1} ({am})."],
-                       "roast": ["{pc} odds fell from {p0} to {p1} ({am}). The bumper breathes a sigh of relief."]},
+PLATE_ODDS = {"up": {"broadcast": ["{n}'s odds of finishing last, and getting {pm}, jumped from {p0} to {p1} ({am}).",
+                                   "{n}'s {pb} odds climbed from {p0} to {p1} ({am})."],
+                     "hype": ["{n}'s {pb} odds are up to {p1} ({am}), so it's time to fight!"],
+                     "analyst": ["{n}'s chance of finishing last ({pm}): {p0} to {p1} ({am})."],
+                     "roast": ["{n}'s {pb} odds: {p0} to {p1} ({am}). Start clearing space on the bumper."]},
+              "down": {"broadcast": ["{n}'s {pb} odds fell from {p0} to {p1} ({am}).", "{n}'s odds of finishing last dropped from {p0} to {p1} ({am})."],
+                       "hype": ["{n}'s {pb} odds are down from {p0} to {p1} ({am})! Keep running!"],
+                       "analyst": ["{n}'s chance of finishing last ({pm}): {p0} to {p1} ({am})."],
+                       "roast": ["{n}'s {pb} odds fell from {p0} to {p1} ({am}). The bumper breathes a sigh of relief."]},
               "high": {"broadcast": ["{n} now has a {p1} chance of finishing last ({am}), and {pm} with it."],
-                       "hype": ["{pc} odds sit at {p1} ({am}), but there's time to dodge it!"],
-                       "analyst": ["Chance of finishing last ({pm}): {p1} ({am})."],
-                       "roast": ["{n}'s {pm} odds: {p1} ({am}). The screwdriver is getting warm."]}}
+                       "hype": ["{n}'s {pb} odds sit at {p1} ({am}), but there's time to dodge it!"],
+                       "analyst": ["{n}'s chance of finishing last ({pm}): {p1} ({am})."],
+                       "roast": ["{n}'s {pb} odds: {p1} ({am}). The screwdriver is getting warm."]}}
 PLATE_HOLDER = {"broadcast": ["{n} still has {pm} on the car from {hs}.", "{pc} from {hs} is still on {n}'s bumper."],
                 "hype": ["{n} still has {pm} from {hs}, but the comeback starts now!"],
                 "analyst": ["{n} has held {pm} since the end of the {hs} regular season."],
@@ -594,37 +754,43 @@ PLATE_HOLDER = {"broadcast": ["{n} still has {pm} on the car from {hs}.", "{pc} 
                           "{pc} from {hs} is still on {n}'s car, and this {s} did nothing to change that."]}
 PURSE = {"alive": {"broadcast": ["{n} is still alive for the {first} first prize.", "The {first} first prize is still in play for {n}."],
                    "hype": ["{first} on the line, and {n} is still standing!"],
-                   "analyst": ["Still in contention for the {first} first prize (pot: {pot})."],
+                   "analyst": ["{n} is still in contention for the {first} first prize (pot: {pot})."],
                    "roast": ["{first} is still on the table, and {n} can almost smell it."]},
-         "final": {"broadcast": ["The title game is worth {first} to the winner and {second} to the runner-up."],
-                   "hype": ["Next week is for {first}! Runner-up gets {second}."],
-                   "analyst": ["Stakes next week: {first} for 1st, {second} for 2nd."],
-                   "roast": ["Next week pays {first} to the winner and {second} for second, so no pressure."]},
-         "won": {"broadcast": ["That's worth {amt} for finishing {place}.", "{n} takes home {amt} for {place} place."],
-                 "hype": ["{amt} for {place} place! Pay the man!"],
-                 "analyst": ["Payout: {amt} for {place} place."],
-                 "roast": ["{amt} for {place} place. Somebody Venmo the man."]}}
-AWARD_CONTEXT = {
-    "top_dog": ["{s} against {o}, a {w}-{l}{tt} all-play week.", "Beat the field with {s} vs {o}."],
-    "sacko_week": ["{s} against {o}; nobody scored less.", "{s}, the week's low, in a matchup with {o}."],
-    "blowout": ["Beat {o} {ws}-{ls}.", "{ws}-{ls} over {o}."],
-    "nail_biter": ["Beat {o} by {m}: {ws}-{ls}.", "{ws}-{ls} over {o}, a {m}-point margin."],
-    "deserved_better": ["{s} and a {w}-{l}{tt} all-play mark, still a loss to {o}."],
-    "got_away": ["Beat {o} with {s}, a {w}-{l}{tt} all-play week."],
-    "self_inflicted": ["Optimal lineup: {opt}. {o} scored {os}. A {by}-point win left on the bench."],
-    "benchwarmer": ["{player} ({pos}) scored {pp} on the bench."],
-    "upset": ["A {wp} pregame chance ({src}), then beat {o} {ws}-{ls}."],
-    "highest_in_loss": ["{s} was the {rk}-best score of the week and still lost to {o}."],
-    "lowest_in_win": ["{s} ranked {rk} of {N}, and it still beat {o}."],
-    "double_up": ["{ws} to {ls}: more than double {o}'s score."],
-    "beast": ["{player} ({pos}) scored {pp}."],
-    "one_man_show": ["{player} ({pos}) scored {pp}, {share} of the starters' points."],
-    "bench_outscored": ["The bench scored {bench}; the starters scored {st}."],
-    "most_efficient": ["{eff} of the optimal lineup: {s} of a possible {opt}."],
-    "least_efficient": ["{eff} efficiency: {s} scored, {opt} possible."],
-    "overachiever": ["{s} against a {proj} projection: +{d}."],
-    "underachiever": ["{s} against a {proj} projection: −{d}."],
-    "waiver_wizard": ["Week {fw} {how} {player} ({pos}) scored {pp} as a starter."],
+         "final": {"broadcast": ["{n}'s title game is worth {first} to the winner and {second} to the runner-up."],
+                   "hype": ["Next week is for {first}, {n}! Runner-up gets {second}."],
+                   "analyst": ["The stakes for {n} next week: {first} for 1st, {second} for 2nd."],
+                   "roast": ["Next week pays {first} to the winner and {second} for second, so no pressure on {n}."]},
+         "won": {"broadcast": ["{n} takes home {amt} for finishing {place}.", "{place_cap} place is worth {amt} to {n}."],
+                 "hype": ["{amt} for {n} in {place} place! Pay the man!"],
+                 "analyst": ["{n}'s payout: {amt} for {place} place."],
+                 "roast": ["{n} collects {amt} for {place} place. Somebody Venmo the man."]}}
+AWARD_CONTEXT = {  # 25 words or fewer; two or more phrasings each, so no award repeats another's wording
+    "top_dog": ["{s} against {o}, a {w}-{l}{tt} all-play week.", "Beat the whole field with {s} against {o}.",
+                "{s} topped all {N} teams, and {o} took the loss."],
+    "sacko_week": ["{s} against {o}; nobody scored less.", "{s}, the week's low, in a matchup with {o}.",
+                   "The week's lowest score: {s} against {o}."],
+    "blowout": ["Beat {o} {ws}-{ls}.", "{ws}-{ls} over {o}.", "A {m}-point win over {o}, {ws}-{ls}."],
+    "nail_biter": ["Beat {o} by {m}: {ws}-{ls}.", "{ws}-{ls} over {o}, a {m}-point margin.", "Held off {o} {ws}-{ls}."],
+    "deserved_better": ["{s} and a {w}-{l}{tt} all-play mark, still a loss to {o}.",
+                        "A {w}-{l}{tt} all-play week with {s}, and a loss to {o} anyway."],
+    "got_away": ["Beat {o} with {s}, a {w}-{l}{tt} all-play week.", "Only a {w}-{l}{tt} all-play mark with {s}, but {o} scored less."],
+    "self_inflicted": ["Optimal lineup: {opt}. {o} scored {os}. A {by}-point win left on the bench.",
+                       "The best lineup on the roster scored {opt}, {by} more than {o}'s {os}."],
+    "benchwarmer": ["{player} ({pos}) scored {pp} on the bench.", "{pp} from {player} ({pos}), who never left the bench."],
+    "upset": ["A {wp} pregame chance ({src}), then beat {o} {ws}-{ls}.", "Beat {o} {ws}-{ls} with a {wp} pregame win probability ({src})."],
+    "highest_in_loss": ["{s} was the {rkb} score of the week and still lost to {o}.", "{s}, {rk} of {N}, and a loss to {o} anyway."],
+    "lowest_in_win": ["{s} ranked {rk} of {N}, and it still beat {o}.", "Beat {o} with just {s}, {rk} of {N}."],
+    "double_up": ["{ws} to {ls}: more than double {o}'s score.", "Doubled up {o}, {ws}-{ls}."],
+    "beast": ["{player} ({pos}) scored {pp}.", "{player} ({pos}) put up {pp}, the most by any starter."],
+    "one_man_show": ["{player} ({pos}) scored {pp}, {share} of the starters' points.",
+                     "{share} of the lineup's points came from {player} ({pos}): {pp}."],
+    "bench_outscored": ["The bench scored {bench}; the starters scored {st}.", "Starters: {st}. Bench: {bench}."],
+    "most_efficient": ["{eff} of the optimal lineup: {s} of a possible {opt}.", "Scored {s} of a possible {opt}, {eff} efficiency."],
+    "least_efficient": ["{eff} efficiency: {s} scored, {opt} possible.", "Only {s} of a possible {opt}, {eff} of the optimal lineup."],
+    "overachiever": ["{s} against a {proj} projection: {sd}.", "Projected for {proj}, scored {s} ({sd})."],
+    "underachiever": ["{s} against a projection of {proj}, {sd}.", "Projected for {proj}, managed only {s} ({sd})."],
+    "waiver_wizard": ["Week {fw} {how} {player} ({pos}) scored {pp} as a starter.",
+                      "{player} ({pos}), a Week {fw} {how}, started and scored {pp}."],
 }
 
 
@@ -635,10 +801,11 @@ class Fact:
         self.type = ftype
         self.kind = kind
         self.weight = WEIGHTS.get(ftype, 0) if weight is None else weight
-        self.numbers = list(numbers or [])
+        self.numbers = [float(x) if isinstance(x, Decimal) else x for x in (numbers or [])]
         self.polarity = polarity
         self.data = data
         self.text = ""
+        self.slot = SLOT.get(ftype, 55)
 
     def out(self, used=True):
         return {"type": self.type, "kind": self.kind, "weight": self.weight, "text": self.text,
@@ -653,7 +820,6 @@ class Week:
         self.sv = lg.season(season)
         self.season, self.week = int(season), int(week)
         self.tone = tone if tone in TONES else "broadcast"
-        self.voice = Voice(self.season, self.week, self.tone)
         self.lore = lg.lore or {}
         self.games = list(self.sv.by_week.get(self.week, []))
         self.final = bool(self.games) and self.sv.week_final(self.week)
@@ -667,6 +833,8 @@ class Week:
         self.league_facts = []
         self.banned = {pid: [str(x).lower() for x in (m or {}).get("dont_mention", []) if str(x).strip()]
                        for pid, m in (self.lore.get("managers") or {}).items()}
+        self.book = S.Phrasebook(self.entity_names())
+        self.voice = Voice(self.season, self.week, self.tone, self.book)
 
     def name(self, pid):
         return self.lg.name(pid)
@@ -678,7 +846,7 @@ class Week:
         return self.sv.opp[self.week].get(pid)
 
     def dec(self, g):
-        return 2 if abs(g["ap"] - g["bp"]) < 0.1 else 1
+        return pair_dec(g["ap"], g["bp"])
 
     def entity_names(self):
         names = set()
@@ -692,53 +860,67 @@ class Week:
         return sorted((x for x in names if x), key=len, reverse=True)
 
     def banned_hit(self, pids, text):
-        low = text.lower()
+        low = (text or "").lower()
         return any(term in low for p in pids for term in self.banned.get(p, []))
+
+    def odds(self, week=None):
+        """The season's odds as of the end of a week: the same numbers /api/insights gives for that week."""
+        return self.sv.odds_at(self.week if week is None else week)
 
 
 def _next_game(wk, pid):
-    """The pid's next game after this week: (game dict, from_upcoming) or (None, None)."""
+    """pid's game in the week right after the recap's week, if one is on the schedule. Nothing later: a recap
+    only knows what was known when the week ended."""
+    nxt = [g for g in wk.sv.games + wk.sv.upcoming if g["week"] == wk.week + 1 and pid in (g["a"], g["b"])]
+    return nxt[0] if nxt else None
+
+
+def _bye_next(wk, pid):
+    """The round after a first-round bye ('semifinals'), when pid has one coming; else None."""
     sv = wk.sv
-    later = [g for g in sv.games + sv.upcoming if g["week"] > wk.week and pid in (g["a"], g["b"])]
-    if not later:
+    if sv.byes <= 0 or wk.week + 1 != sv.playoff_start or not sv.reg_final(wk.week):
         return None
-    return min(later, key=lambda g: g["week"])
+    seed = sv.seeds_final().get(pid)
+    if not seed or seed > sv.byes:
+        return None
+    rounds = len(bin(sv.bracket_size)) - 3
+    return {1: "final", 2: "semifinals", 3: "quarterfinals"}.get(rounds - 1, "second round")
 
 
 def _records_before(wk):
     """League and personal marks from every game before this week."""
     before = [g for g in wk.lg.games if (g["season"], g["week"]) < (wk.season, wk.week)]
-    hi = max(((g["ap"], g["a"]) for g in before), default=None)
-    hi = max([hi] + [(g["bp"], g["b"]) for g in before], key=lambda x: x[0] if x else -1) if before else None
-    lo = min([(g["ap"], g["a"]) for g in before] + [(g["bp"], g["b"]) for g in before], default=None)
+    sides = [(g["ap"], g["a"]) for g in before] + [(g["bp"], g["b"]) for g in before]
+    hi = max(sides) if sides else None
+    lo = min(sides) if sides else None
     mg = max((abs(g["ap"] - g["bp"]) for g in before), default=None)
-    scores = sorted([g["ap"] for g in before] + [g["bp"] for g in before], reverse=True)
+    scores = sorted((x for x, _ in sides), reverse=True)
     return {"games": before, "hi": hi, "lo": lo, "margin": mg, "scores": scores}
 
 
 def manager_facts(wk, pid, recs):
-    """Candidate facts for one manager this week (unrendered)."""
+    """Candidate facts for one manager this week (unrendered). Numbers are registered the way they are shown."""
     lg, sv = wk.lg, wk.sv
     g = wk.game_of(pid)
     me, opp, op, myteam, oppteam = S.side(g, pid)
-    m = abs(me - op)
     result = S.res(me, op)
     d = wk.dec(g)
+    win_s, lose_s = max(me, op), min(me, op)
+    m_dec = dgap(win_s, lose_s, d)
+    m = float(m_dec)
     base = {"n": wk.name(pid), "t": wk.team(pid), "o": wk.name(opp), "ot": wk.team(opp),
-            "s": pts(me, d), "os": pts(op, d), "m": margin_str(m)}
-    facts = {"base": base, "result": result, "opp": opp, "me": me, "op": op, "margin": m, "game": g, "list": []}
-    nums_base = [me, op, m]
+            "s": num(me, d), "os": num(op, d), "m": num(m_dec, d)}
+    facts = {"base": base, "result": result, "opp": opp, "me": me, "op": op, "margin": m, "game": g, "d": d, "list": []}
     F = facts["list"].append
-    # result and the "why"
-    facts["lead"] = Fact("result", result, weight=None, numbers=nums_base)
+    facts["lead"] = Fact("result", result, weight=None, numbers=[me, op, m_dec, q(me, d), q(op, d)])
     rk = wk.rank[pid]
     k_more = sum(1 for v in wk.score.values() if v > me)
     k_less = sum(1 for v in wk.score.values() if v < me)
-    facts["rank"] = Fact("week_rank", "", weight=None, numbers=[me, rk, wk.n, k_more, k_less], rank=rk, more=k_more, less=k_less)
+    facts["rank"] = Fact("why", "rank", weight=None, numbers=[me, q(me, d), rk, wk.n, k_more, k_less], rank=rk, more=k_more, less=k_less)
     a = wk.lu.get(pid) if wk.lu else None
     facts["lineup"] = a
     if a and a["top"]:
-        facts["top"] = Fact("top_performer", "", weight=None, numbers=[a["top"]["pts"], me], p=a["top"])
+        facts["top"] = Fact("why", "top", weight=None, numbers=[a["top"]["pts"], me, q(me, d)], p=a["top"])
     # all-play
     ap = wk.allplay[pid]
     others = wk.n - 1
@@ -751,12 +933,12 @@ def manager_facts(wk, pid, recs):
         kind = "deserved"
     elif result == "W" and ap["w"] <= others * 0.4:
         kind = "gotaway"
-    w_ = 70 if kind != "normal" else 38
-    F(Fact("allplay", kind, weight=w_, numbers=rec_nums(ap) + [others], ap=ap, polarity="bad" if kind in ("gotaway", "winless") else "good" if kind in ("perfect", "deserved") else "neutral"))
-    # odds (regular season)
+    F(Fact("allplay", kind, weight=70 if kind != "normal" else 38, numbers=rec_nums(ap) + [others], ap=ap,
+           polarity="bad" if kind in ("gotaway", "winless") else "good" if kind in ("perfect", "deserved") else "neutral"))
+    # playoff odds (regular season), the same numbers /api/insights gives for this week
     if g["type"] == "regular" and wk.week <= sv.reg_weeks:
-        now = sv.odds_at(wk.week)
-        prev = sv.odds_at(wk.prev_weeks[-1]) if wk.prev_weeks else None
+        now = wk.odds()
+        prev = wk.odds(wk.prev_weeks[-1]) if wk.prev_weeks else None
         if now and pid in now:
             o1 = now[pid]
             o0 = prev.get(pid) if prev else None
@@ -766,23 +948,19 @@ def manager_facts(wk, pid, recs):
                 st_ = sv.standings(wk.week)[pid]["record"]
                 F(Fact("odds", "eliminated", numbers=rec_nums(st_), rec=rec_str(st_), polarity="bad"))
             elif o0 and abs(o1["playoff"] - o0["playoff"]) >= 0.15:
-                p0s, p0v = pct_str(o0["playoff"])
-                p1s, p1v = pct_str(o1["playoff"])
-                am = odds_str(o1["playoff"])
-                if am is not None:
-                    F(Fact("odds", "up" if o1["playoff"] > o0["playoff"] else "down",
-                           numbers=[o0["playoff"], o1["playoff"], p0v, p1v, abs(S.american(o1["playoff"]))],
-                           p0=p0s, p1=p1s, am=am, polarity="good" if o1["playoff"] > o0["playoff"] else "bad"))
+                p0s, p0v, _ = odds_bits(o0["playoff"], o0["clinched"], o0["eliminated"])
+                p1s, p1v, am = odds_bits(o1["playoff"], o1["clinched"], o1["eliminated"])
+                F(Fact("odds", "up" if o1["playoff"] > o0["playoff"] else "down", numbers=[p0v, p1v, _amnum(am)],
+                       p0=p0s, p1=p1s, am=am, polarity="good" if o1["playoff"] > o0["playoff"] else "bad"))
             facts["odds_now"] = o1
-            if not o1["clinched"] and not o1["eliminated"] and 0.015 <= o1["playoff"] <= 0.985:
-                p1s, p1v = pct_str(o1["playoff"])
-                F(Fact("outlook", "", numbers=[o1["playoff"], p1v, abs(S.american(o1["playoff"]))], p1=p1s, am=odds_str(o1["playoff"]),
-                       polarity="good" if o1["playoff"] >= 0.5 else "bad"))
+            if not o1["clinched"] and not o1["eliminated"]:
+                p1s, p1v, am = odds_bits(o1["playoff"])
+                if am:
+                    F(Fact("outlook", "", numbers=[p1v, _amnum(am)], p1=p1s, am=am, polarity="good" if o1["playoff"] >= 0.5 else "bad"))
     # streak
     seq = sv.results_seq(pid, wk.week)
     cur = S.streak_of(seq)
-    prev_seq = seq[:-1]
-    prev_streak = S.streak_of(prev_seq)
+    prev_streak = S.streak_of(seq[:-1])
     if cur and cur[0] in "WL" and int(cur[1:]) >= 3:
         k = int(cur[1:])
         F(Fact("streak", "win" if cur[0] == "W" else "loss", numbers=[k], k=k, polarity="good" if cur[0] == "W" else "bad"))
@@ -793,42 +971,32 @@ def manager_facts(wk, pid, recs):
     # head to head (through this week)
     hh = lg.h2h(pid, opp, (wk.season, wk.week))
     r = hh["record"]
-    run = ""
-    nums = rec_nums(r)
+    run_k, run_dir = 0, None
     if hh["streak"] and hh["streak"][0] in "WL" and int(hh["streak"][1:]) >= 2:
-        k = int(hh["streak"][1:])
-        run = f" and has won {k} straight" if hh["streak"][0] == "W" else f" and has lost {k} straight"
-        nums.append(k)
-    tt = f"-{r['t']}" if r["t"] else ""
-    if r["w"] > r["l"]:
-        series = f"leads the all-time series with {wk.name(opp)} {r['w']}-{r['l']}{tt}"
-    elif r["w"] < r["l"]:
-        series = f"trails the all-time series with {wk.name(opp)} {r['w']}-{r['l']}{tt}"
-    else:
-        series = f"is level with {wk.name(opp)} at {r['w']}-{r['l']}{tt} all-time"
-    run2 = ""
-    F(Fact("h2h", "", numbers=nums, r=r, run=run, series=series, run2=run2, weight=45 if sum(r.values()) >= 4 else 20))
+        run_k, run_dir = int(hh["streak"][1:]), hh["streak"][0]
+    F(Fact("h2h", "", numbers=rec_nums(r) + ([run_k] if run_k else []), r=r, run_k=run_k, run_dir=run_dir,
+           weight=45 if sum(r.values()) >= 4 else 20))
     # records and milestones
     if recs["hi"] and me > recs["hi"][0]:
-        F(Fact("record", "league_high", numbers=[me, recs["hi"][0]], prev=pts(recs["hi"][0]), polarity="good"))
+        F(Fact("record", "league_high", numbers=[me, recs["hi"][0]], prev=num(recs["hi"][0]), polarity="good"))
     elif recs["lo"] and me < recs["lo"][0]:
-        F(Fact("record", "league_low", numbers=[me, recs["lo"][0]], prev=pts(recs["lo"][0]), polarity="bad"))
+        F(Fact("record", "league_low", numbers=[me, recs["lo"][0]], prev=num(recs["lo"][0]), polarity="bad"))
     elif recs["scores"] and len(recs["scores"]) >= 20:
         rank_all = 1 + sum(1 for v in recs["scores"] if v > me)
         if rank_all <= 5:
-            F(Fact("record", "all_time_top", numbers=[me, rank_all], rk=S.ordinal(rank_all), polarity="good", weight=90))
+            F(Fact("record", "all_time_top", numbers=[me, rank_all], rk=ordinal(rank_all), polarity="good", weight=90))
     if result == "W" and recs["margin"] is not None and m > recs["margin"]:
-        F(Fact("record", "league_margin", numbers=[m, recs["margin"]], prev=margin_str(recs["margin"]), polarity="good"))
+        F(Fact("record", "league_margin", numbers=[m_dec, recs["margin"]], prev=num(recs["margin"]), polarity="good"))
     mine = [x for x in recs["games"] if pid in (x["a"], x["b"])]
     if len(mine) >= 20:
         best = max(mine, key=lambda x: S.side(x, pid)[0])
         worst = min(mine, key=lambda x: S.side(x, pid)[0])
         if me > S.side(best, pid)[0]:
             F(Fact("record", "personal_best", numbers=[me, S.side(best, pid)[0], best["season"]],
-                   prev=pts(S.side(best, pid)[0]), ps=best["season"], polarity="good", weight=85))
+                   prev=num(S.side(best, pid)[0]), ps=best["season"], polarity="good", weight=85))
         elif me < S.side(worst, pid)[0]:
             F(Fact("record", "personal_low", numbers=[me, S.side(worst, pid)[0], worst["season"]],
-                   prev=pts(S.side(worst, pid)[0]), ps=worst["season"], polarity="bad", weight=75))
+                   prev=num(S.side(worst, pid)[0]), ps=worst["season"], polarity="bad", weight=75))
     season_before = [v for w in wk.prev_weeks for v in sv.score[w].values()]
     if season_before and len(wk.prev_weeks) >= 3 and me > max(season_before) and wk.rank[pid] == 1:
         F(Fact("record", "season_high", numbers=[me, wk.season], polarity="good", weight=65))
@@ -849,78 +1017,82 @@ def manager_facts(wk, pid, recs):
             F(Fact("playoff", "champion" if result == "W" else "runner_up", numbers=[wk.season], weight=100,
                    polarity="good" if result == "W" else "bad"))
         elif result == "W":
-            nxt = {"Quarterfinal": "semifinal", "Semifinal": "final"}.get(label, "next round")
+            nxt = {"Quarterfinal": "semifinals", "Semifinal": "title game"}.get(label, "next round")
             F(Fact("playoff", "advance", numbers=[], next=nxt, weight=95, polarity="good"))
         else:
             F(Fact("playoff", "out", numbers=[], round=label.lower(), weight=95, polarity="bad"))
     elif g["type"] == "consolation":
         F(Fact("playoff", "consolation", numbers=[], weight=40))
     # the Belt
-    holder_before = lg.belt_holder(*max([(s_, w_) for s_, w_ in lg.belt()["after"] if (s_, w_) < (wk.season, wk.week)],
-                                        default=(0, 0))) if lg.belt()["after"] else None
+    belt = lg.belt()
+    prior_weeks = [sw for sw in belt["after"] if sw < (wk.season, wk.week)]
+    holder_before = belt["after"][max(prior_weeks)] if prior_weeks else None
     holder_after = lg.belt_holder(wk.season, wk.week)
     if holder_before and holder_before != holder_after and holder_after == pid and holder_before == opp:
         F(Fact("belt", "won", numbers=[], polarity="good"))
-    elif holder_before == pid and holder_after == pid and g is not None:
-        reign = [r_ for r_ in lg.belt()["reigns"] if r_["pid"] == pid and (r_["from"]["season"], r_["from"]["week"]) <= (wk.season, wk.week)]
+    elif holder_before == pid and holder_after == pid:
+        reign = [r_ for r_ in belt["reigns"] if r_["pid"] == pid and (r_["from"]["season"], r_["from"]["week"]) <= (wk.season, wk.week)]
         if reign:
-            k = sum(1 for f in lg.belt()["fights"] if f["holder"] == pid and (f["season"], f["week"]) <= (wk.season, wk.week)
+            k = sum(1 for f in belt["fights"] if f["holder"] == pid and (f["season"], f["week"]) <= (wk.season, wk.week)
                     and (f["season"], f["week"]) >= (reign[-1]["from"]["season"], reign[-1]["from"]["week"]))
             if k >= 1:
-                F(Fact("belt", "defended", numbers=[k], k=k, kth=S.ordinal(k), polarity="good", weight=55 if k % 3 == 0 or k == 1 else 30))
+                F(Fact("belt", "defended", numbers=[k], k=k, kth=ordinal(k), polarity="good", weight=55 if k % 3 == 0 or k == 1 else 30))
     elif holder_before == pid and holder_after == opp:
-        reign = [r_ for r_ in lg.belt()["reigns"] if r_["pid"] == pid and (r_["from"]["season"], r_["from"]["week"]) < (wk.season, wk.week)]
+        reign = [r_ for r_ in belt["reigns"] if r_["pid"] == pid and (r_["from"]["season"], r_["from"]["week"]) < (wk.season, wk.week)]
         if reign:
-            weeks = [sw for sw in sorted(lg.belt()["after"]) if (reign[-1]["from"]["season"], reign[-1]["from"]["week"]) <= sw < (wk.season, wk.week)]
-            k = len(weeks)
+            k = len([sw for sw in sorted(belt["after"]) if (reign[-1]["from"]["season"], reign[-1]["from"]["week"]) <= sw < (wk.season, wk.week)])
             F(Fact("belt", "lost", numbers=[k], k=k, ks="s" if k != 1 else "", polarity="bad"))
     # upset (pregame win probability)
     if result == "W":
         wp, src = S.pregame_wp(lg, g, pid)
         if wp is not None and wp < S.UPSET_WP:
-            ws_, wv = pct_str(wp)
-            F(Fact("upset", "", numbers=[wp, wv], wp=ws_, src="Yahoo" if src == "yahoo" else "Elo", polarity="good"))
+            ws_, wv, _ = odds_bits(wp)
+            F(Fact("upset", "", numbers=[wv], wp=ws_, wpv=wp, src="Yahoo" if src == "yahoo" else "Elo", polarity="good"))
     # power movement
     pw = sv.power().get(wk.week, {}).get(pid)
     if pw and pw.get("prev_rank") and abs(pw["prev_rank"] - pw["rank"]) >= 3:
         F(Fact("power", "up" if pw["rank"] < pw["prev_rank"] else "down", numbers=[pw["prev_rank"], pw["rank"]],
-               pr0=S.ordinal(pw["prev_rank"]), pr1=S.ordinal(pw["rank"]), polarity="good" if pw["rank"] < pw["prev_rank"] else "bad"))
+               pr0=ordinal(pw["prev_rank"]), pr1=ordinal(pw["rank"]), polarity="good" if pw["rank"] < pw["prev_rank"] else "bad"))
     # rosters
     if a:
         best_b = a["best_bench"]
+        opt_s = num(a["optimal"], d)
+        left = dgap(a["optimal"], me, d)
         if result == "L" and a["optimal"] > op and best_b:
-            F(Fact("optimal", "would_have_won", numbers=[a["optimal"], op, a["left_on_bench"], best_b["pts"], a["optimal"] - op],
-                   opt=pts(a["optimal"]), left=pts(a["left_on_bench"]), bp=best_b["name"], bpp=pts(best_b["pts"]),
-                   by=pts(a["optimal"] - op), polarity="bad"))
-        elif a["left_on_bench"] >= 20 and best_b:
-            e_s, e_v = pct_str(a["efficiency"] or 0)
-            F(Fact("optimal", "left_lots", numbers=[a["left_on_bench"], best_b["pts"], a["efficiency"] or 0, e_v],
-                   left=pts(a["left_on_bench"]), bp=best_b["name"], bpp=pts(best_b["pts"]), eff=e_s, polarity="bad", weight=60))
+            by = dgap(a["optimal"], op, d)
+            F(Fact("optimal", "would_have_won", numbers=[a["optimal"], op, left, best_b["pts"], by, q(op, d)],
+                   opt=opt_s, left=num(left, d), bp=best_b["name"], bpp=num(best_b["pts"]), by=num(by, d), polarity="bad"))
+        elif left >= 20 and best_b:
+            ev = S.half_pct(a["efficiency"] or 0)
+            evs = S.share_pct(a["efficiency"] or 0)
+            F(Fact("optimal", "left_lots", numbers=[left, best_b["pts"], ev, _amnum(evs)], left=num(left, d), bp=best_b["name"],
+                   bpp=num(best_b["pts"]), eff=evs, polarity="bad", weight=60))
         elif a["efficiency"] and a["efficiency"] >= 0.9999 and result == "W":
             F(Fact("optimal", "perfect", numbers=[100], polarity="good", weight=45))
         dud = a["dud"]
         if dud and dud["pts"] < 5 and dud is not a["top"]:
-            F(Fact("dud", "", numbers=[dud["pts"]], dp=dud["name"], dpos=posf(dud["pos"]), dpp=pts(dud["pts"]), polarity="bad"))
+            dk = "zero" if dud["pts"] == 0 else "neg" if dud["pts"] < 0 else "low"
+            F(Fact("dud", dk, numbers=[dud["pts"]], dp=dud["name"], dpos=posf(dud["pos"]), dpp=num(dud["pts"]), polarity="bad"))
         acq = S.acquisitions(lg, wk.season, wk.week, pid)
-        adds = [(p["pts"], p, acq[p["key"]]) for p in a["starters"] if p["key"] in acq and p["pts"] >= 8]
+        adds = [(pl["pts"], pl, acq[pl["key"]]) for pl in a["starters"] if pl["key"] in acq and pl["pts"] >= 8]
         if adds:
-            pp, p, (fw, how) = max(adds, key=lambda x: x[0])
-            F(Fact("waiver", "", numbers=[pp, fw], wp=p["name"], wpp=pts(pp), fw=fw,
+            pp, pl, (fw, how) = max(adds, key=lambda x: x[0])
+            F(Fact("waiver", "", numbers=[pp, fw], wp=pl["name"], wpp=num(pp), fw=fw,
                    how={"add": "pickup", "trade": "trade pickup"}.get(how, "pickup"), polarity="good"))
         draft = lg.roster_extra(wk.season, "draft")
         if draft:
             rounds = {x["player_key"]: x["round"] for x in draft if x.get("team_key") == sv.team_key.get(pid) and x.get("round")}
-            booms = [(p["pts"], p, rounds[p["key"]]) for p in a["starters"] if p["key"] in rounds and rounds[p["key"]] >= 8 and p["pts"] >= 18]
-            busts = [(p["pts"], p, rounds[p["key"]]) for p in a["starters"] if p["key"] in rounds and rounds[p["key"]] <= 2 and p["pts"] < 6]
+            booms = [(pl["pts"], pl, rounds[pl["key"]]) for pl in a["starters"] if pl["key"] in rounds and rounds[pl["key"]] >= 8 and pl["pts"] >= 18]
+            busts = [(pl["pts"], pl, rounds[pl["key"]]) for pl in a["starters"] if pl["key"] in rounds and rounds[pl["key"]] <= 2 and pl["pts"] < 6]
             if booms:
-                pp, p, r_ = max(booms, key=lambda x: x[0])
-                F(Fact("draft", "boom", numbers=[pp, r_], r=r_, dp2=p["name"], dpp2=pts(pp), polarity="good"))
+                pp, pl, r_ = max(booms, key=lambda x: x[0])
+                F(Fact("draft", "boom", numbers=[pp, r_], r=r_, dp2=pl["name"], dpp2=num(pp), polarity="good"))
             elif busts:
-                pp, p, r_ = min(busts, key=lambda x: x[0])
-                F(Fact("draft", "bust", numbers=[pp, r_], r=r_, dp2=p["name"], dpp2=pts(pp), polarity="bad"))
+                pp, pl, r_ = min(busts, key=lambda x: x[0])
+                F(Fact("draft", "bust", numbers=[pp, r_], r=r_, dp2=pl["name"], dpp2=num(pp), polarity="bad"))
     # the Plate
     pname = lg.plate_name()
-    pk = {"pm": S.plate_mid(pname), "pc": pname}
+    pk = {"pm": S.plate_mid(pname), "pc": pname, "pb": plate_bare(pname)}
     since = lg.plate_rules()[0]
     if g["type"] == "regular" and wk.week <= sv.reg_weeks and wk.season >= since:
         st_ = sv.standings(wk.week)[pid]["record"]
@@ -932,20 +1104,21 @@ def manager_facts(wk, pid, recs):
             before = sv.seed_order(wk.prev_weeks[-1])
             if before and before[-1] == pid and sv.plate_loser() != pid:
                 F(Fact("plate_escape", "", numbers=rec_nums(st_) + [wk.week], rec=rec_str(st_), w=wk.week, polarity="good", **pk))
-        now = sv.odds_at(wk.week)
-        prev = sv.odds_at(wk.prev_weeks[-1]) if wk.prev_weeks else None
+        now = wk.odds()
+        prev = wk.odds(wk.prev_weeks[-1]) if wk.prev_weeks else None
         if now and pid in now and not flags.get(pid, (False, False))[0] and not sv.reg_final(wk.week):
-            l1 = now[pid]["last"]
-            l0 = prev[pid]["last"] if prev and pid in prev else None
-            am = odds_str(l1)
-            if am is not None and (l0 is not None and abs(l1 - l0) >= 0.15 or l1 >= 0.5):
+            o1 = now[pid]
+            l1 = o1["last"]
+            o0 = prev.get(pid) if prev else None
+            l0 = o0["last"] if o0 else None
+            if (l0 is not None and abs(l1 - l0) >= 0.15) or l1 >= 0.5:
                 kind = "high" if l0 is None or abs(l1 - l0) < 0.15 else ("up" if l1 > l0 else "down")
-                p1s, p1v = pct_str(l1)
-                nums = [l1, p1v, abs(S.american(l1))]
+                p1s, p1v, am = odds_bits(l1, o1.get("plate_clinched"), o1.get("plate_safe"))
+                nums = [p1v, _amnum(am)]
                 extra = {}
                 if l0 is not None:
-                    p0s, p0v = pct_str(l0)
-                    nums += [l0, p0v]
+                    p0s, p0v, _ = odds_bits(l0, o0.get("plate_clinched"), o0.get("plate_safe"))
+                    nums.append(p0v)
                     extra["p0"] = p0s
                 F(Fact("plate_odds", kind, numbers=nums, p1=p1s, am=am, polarity="bad" if kind != "down" else "good", **extra, **pk))
         held = lg.plate_as_of(wk.season, wk.week)
@@ -953,7 +1126,7 @@ def manager_facts(wk, pid, recs):
             losses = [w for w in sv.reg_final_weeks if w <= wk.week and pid in sv.score.get(w, {})
                       and S.side(sv.opp[w][pid], pid)[0] < S.side(sv.opp[w][pid], pid)[2]]
             if result == "L" and wk.week in losses[:2]:
-                F(Fact("plate_holder", "", numbers=[held["holder_season"], me], hs=held["holder_season"], polarity="bad", **pk))
+                F(Fact("plate_holder", "", numbers=[held["holder_season"], me, q(me, d)], hs=held["holder_season"], polarity="bad", **pk))
     # this season's purse (current season only)
     pu = lg.purse(wk.season)
     if pu and pu["payouts"]:
@@ -961,10 +1134,10 @@ def manager_facts(wk, pid, recs):
         pk2 = {"first": money(first), "pot": money(pu["pot"]) if pu["pot"] else ""}
         last_week = max(sv.final_weeks) if sv.final_weeks else 0
         if pu["results"] and wk.week == last_week:
-            for r in pu["results"]:
-                if r["pid"] == pid and r["amount"]:
-                    F(Fact("purse", "won", numbers=[r["amount"], r["place"]], amt=money(r["amount"]),
-                           place=S.ordinal(r["place"]), polarity="good", **pk2))
+            for r_ in pu["results"]:
+                if r_["pid"] == pid and r_["amount"]:
+                    F(Fact("purse", "won", numbers=[r_["amount"], r_["place"]], amt=money(r_["amount"]),
+                           place=ordinal(r_["place"]), place_cap=ordinal(r_["place"]), polarity="good", **pk2))
         elif g["type"] == "playoffs" and result == "W":
             alive = sv.playoff_teams_actual() - {(x["a"] if x["ap"] < x["bp"] else x["b"]) for x in sv.games
                                                  if x["type"] == "playoffs" and x["week"] <= wk.week}
@@ -974,415 +1147,457 @@ def manager_facts(wk, pid, recs):
                     F(Fact("purse", "final", numbers=[first, pu["payouts"][1]], second=money(pu["payouts"][1]), polarity="good", **pk2))
                 else:
                     F(Fact("purse", "alive", numbers=[first] + ([pu["pot"]] if pu["pot"] else []), polarity="good", **pk2))
-    # standing, luck, margin, trend, Elo (M): lower-weight color that keeps paragraphs varied
+    # standing, luck, margin, trend, Elo and other color (M)
     if g["type"] == "regular":
         order = sv.seed_order(wk.week)
         st = sv.standings(wk.week)[pid]["record"]
         pos = order.index(pid) + 1
-        F(Fact("standing", "", numbers=rec_nums(st) + [pos], rec=rec_str(st), pos=S.ordinal(pos)))
+        F(Fact("standing", "", numbers=rec_nums(st) + [pos], rec=rec_str(st), pos=ordinal(pos)))
         lt = sv.luck_table(wk.week)
         lk = lt[pid]["luck"]
         if abs(lk) >= 1.0 and wk.week >= 4:
-            ranked = sorted(lt, key=lambda p: -lt[p]["luck"] if lk > 0 else lt[p]["luck"])
+            ranked = sorted(lt, key=lambda p_: -lt[p_]["luck"] if lk > 0 else lt[p_]["luck"])
             lr = ranked.index(pid) + 1
-            F(Fact("luck", "lucky" if lk > 0 else "unlucky", numbers=[abs(lk), lr], lk=f"{abs(lk):.1f}", lrp=(("highest" if lk > 0 else "lowest") if lr == 1 else S.ordinal(lr) + ("-highest" if lk > 0 else "-lowest")),
+            F(Fact("luck", "lucky" if lk > 0 else "unlucky", numbers=[abs(lk), lr], lk=num(abs(lk)),
+                   lrp=(("highest" if lk > 0 else "lowest") if lr == 1 else ordinal(lr) + ("-highest" if lk > 0 else "-lowest")),
                    polarity="good" if lk < 0 else "neutral"))
     if result == "W" and len(wk.games) >= 3:
         margins = sorted((abs(x["ap"] - x["bp"]) for x in wk.games), reverse=True)
         mr = 1 + sum(1 for x in margins if x > m)
         if mr <= 2 and m >= 15:
-            F(Fact("margin", "", numbers=[m, mr], mrp="biggest" if mr == 1 else S.ordinal(mr) + "-biggest", polarity="good"))
+            F(Fact("margin", "", numbers=[m_dec, mr], mrp="biggest" if mr == 1 else ordinal(mr) + "-biggest", polarity="good"))
     mine_season = [sv.score[w][pid] for w in sv.final_weeks if w <= wk.week and pid in sv.score[w]]
     if len(mine_season) >= 6:
         l3 = sum(mine_season[-3:]) / 3
         avg = sum(mine_season) / len(mine_season)
         if abs(l3 - avg) >= 8:
-            F(Fact("trend", "up" if l3 > avg else "down", numbers=[l3, avg, 3], l3=pts(l3), avg=pts(avg),
+            F(Fact("trend", "up" if l3 > avg else "down", numbers=[l3, avg, 3], l3=num(l3), avg=num(avg),
                    polarity="good" if l3 > avg else "bad"))
-    if wk.median is not None and abs(me - wk.median) >= 1:
-        dm = me - wk.median
-        F(Fact("median", "above" if dm > 0 else "below", numbers=[wk.median, abs(dm), me], med=pts(wk.median), d=pts(abs(dm)),
-               polarity="good" if dm > 0 else "bad"))
+    if wk.median is not None:
+        dm = dgap(me, wk.median, d)
+        if abs(dm) >= 1:
+            F(Fact("median", "above" if dm > 0 else "below", numbers=[wk.median, abs(dm), me], med=num(wk.median, d), d=num(abs(dm), d),
+                   polarity="good" if dm > 0 else "bad"))
     ork = wk.rank[opp]
     if ork <= 3 and result == "L":
-        F(Fact("opp", "high", numbers=[op, ork, wk.n], ork=S.ordinal(ork), orkp="best" if ork == 1 else S.ordinal(ork) + "-best", N=wk.n))
+        F(Fact("opp", "high", numbers=[op, q(op, d), ork, wk.n], ork=ordinal(ork), orkp="best" if ork == 1 else ordinal(ork) + "-best", N=wk.n))
     elif ork >= wk.n - 2 and result == "W":
-        F(Fact("opp", "low", numbers=[op, ork, wk.n], ork=S.ordinal(ork), N=wk.n))
+        F(Fact("opp", "low", numbers=[op, q(op, d), ork, wk.n], ork=ordinal(ork), N=wk.n))
     cr = lg.career_record(pid, (wk.season, wk.week))
     if sum(cr.values()) >= 10:
         F(Fact("career", "", numbers=rec_nums(cr), cw=cr["w"], cl=cr["l"], ct=f"-{cr['t']}" if cr["t"] else ""))
     wp0, src0 = S.pregame_wp(lg, g, pid)
     if wp0 is not None and src0 == "yahoo" and not (result == "W" and wp0 < S.UPSET_WP):
-        s_, v_ = pct_str(wp0)
-        F(Fact("pregame", "", numbers=[wp0, v_], wp=s_))
+        s_, v_, _ = odds_bits(wp0)
+        F(Fact("pregame", "", numbers=[v_], wp=s_))
     proj0 = g.get("ap_proj") if g["a"] == pid else g.get("bp_proj")
-    if proj0 and abs(me - proj0) >= 0.5:
-        d0 = me - proj0
-        F(Fact("projected", "", numbers=[proj0, abs(d0), me], proj=pts(proj0), d=pts(abs(d0)), ab="above" if d0 > 0 else "below",
-               sign="+" if d0 > 0 else "\u2212"))
+    if proj0:
+        d0 = dgap(me, proj0, d)
+        kw0 = dict(proj=num(proj0, d), d=num(abs(d0), d), sd=signed(d0, d), ab="above" if d0 > 0 else "below")
+        if abs(d0) >= 15:
+            F(Fact("projection", "", numbers=[proj0, abs(d0), me], pv="delivered" if d0 > 0 else "managed",
+                   polarity="good" if d0 > 0 else "bad", **kw0))
+        elif abs(d0) >= Decimal("0.5"):
+            F(Fact("projected", "", numbers=[proj0, abs(d0), me], **kw0))
     mine_all = [sv.score[w][pid] for w in sv.final_weeks if w <= wk.week and pid in sv.score.get(w, {})]
     if len(mine_all) >= 3:
         srk = 1 + sum(1 for v in mine_all if v > me)
-        F(Fact("season_rank", "", numbers=[me, srk, len(mine_all)], srk="best" if srk == 1 else ("worst" if srk == len(mine_all) else S.ordinal(srk) + "-best"),
-               g=len(mine_all)))
+        F(Fact("season_rank", "", numbers=[me, srk, len(mine_all)],
+               srk="best" if srk == 1 else ("worst" if srk == len(mine_all) else ordinal(srk) + "-best"), g=len(mine_all)))
     avg = lg.week_avg(wk.season, wk.week)
-    if avg and abs(me - avg) >= 1:
-        F(Fact("league", "", numbers=[avg, abs(me - avg), me], avg=pts(avg), d=pts(abs(me - avg)), ab="above" if me > avg else "below"))
+    if avg:
+        da = dgap(me, avg, d)
+        if abs(da) >= 1:
+            F(Fact("league", "", numbers=[avg, abs(da), me], avg=num(avg, d), d=num(abs(da), d), ab="above" if da > 0 else "below"))
     elo = lg.elo_as_of(wk.season, wk.week)
     if pid in elo:
-        active = [p for p in sv.pids if p in elo]
-        er = 1 + sum(1 for p in active if elo[p] > elo[pid])
-        F(Fact("elo", "", numbers=[round(elo[pid]), er], elo=f"{elo[pid]:.0f}", er=S.ordinal(er)))
-    # projection
-    proj = g.get("ap_proj") if g["a"] == pid else g.get("bp_proj")
-    if proj:
-        dlt = me - proj
-        if abs(dlt) >= 15:
-            F(Fact("projection", "", numbers=[proj, abs(dlt), me], proj=pts(proj), d=pts(abs(dlt)),
-                   ab="above" if dlt > 0 else "below", sign="+" if dlt > 0 else "−",
-                   pv="delivered" if dlt > 0 else "managed", polarity="good" if dlt > 0 else "bad"))
+        active = [p_ for p_ in sv.pids if p_ in elo]
+        er = 1 + sum(1 for p_ in active if elo[p_] > elo[pid])
+        F(Fact("elo", "", numbers=[q(elo[pid], 0), er], elo=num(elo[pid], 0), er=ordinal(er)))
     return facts
 
 
-# --------------------------------------------------------------------------- rendering
+def _amnum(am):
+    """The number inside an American odds string ('−117' -> 117)."""
+    digits = re.sub(r"[^\d]", "", am or "")
+    return int(digits) if digits else 0
 
-def _fmt(template, **kw):
-    try:
-        return template.format(**kw).replace(" ()", "")
-    except (KeyError, IndexError, ValueError):
-        return ""
+
+# --------------------------------------------------------------------------- rendering one manager's facts
+
+def _kw(base, f):
+    kw = dict(base)
+    kw.update({k: x for k, x in f.data.items() if isinstance(x, (str, int, float))})
+    return kw
+
+
+def h2h_options(wk, n, o, r, run_k, run_dir):
+    """Self-contained series sentences, from n's side."""
+    w, l, t = r["w"], r["l"], r["t"]
+    tt = f"-{t}" if t else ""
+    out = []
+    if run_k >= 2:
+        if run_dir == "W":
+            out += [f"{n} has won {run_k} straight against {o} and is {w}-{l}{tt} all-time.",
+                    f"{n} has beaten {o} {run_k} times in a row; the series stands {w}-{l}{tt}."]
+        else:
+            out += [f"{n} has lost {run_k} straight to {o} and is {w}-{l}{tt} all-time.",
+                    f"{o} has won {run_k} straight in this series; {n} is {w}-{l}{tt} all-time."]
+    if w > l:
+        out += [f"{n} leads the all-time series with {o} {w}-{l}{tt}.", f"{n} is {w}-{l}{tt} against {o} all-time.",
+                f"Against {o}, {n} is now {w}-{l}{tt} all-time."]
+    elif w < l:
+        out += [f"{n} trails the all-time series with {o} {w}-{l}{tt}.", f"{n} is {w}-{l}{tt} against {o} all-time.",
+                f"{o} still holds a {l}-{w}{tt} edge over {n} all-time."]
+    else:
+        out += [f"{n} and {o} are level at {w}-{l}{tt} all-time.", f"The all-time series between {n} and {o} is even at {w}-{l}{tt}."]
+    if wk.tone == "roast":
+        jab = (f", and {o} has heard about it." if w > l else f", so {o} keeps the bragging rights." if w < l else ", which settles nothing.")
+        out = [f"{n} is {w}-{l}{tt} against {o} all-time" + jab] + out
+    elif wk.tone == "hype":
+        out = [f"{n} is {w}-{l}{tt} all-time against {o}!"] + out
+    return out
 
 
 def render_fact(wk, pid, f, base):
-    v, key, kw = wk.voice, pid, dict(base)
-    kw.update({k: x for k, x in f.data.items() if isinstance(x, (str, int, float))})
+    """The fact as a sentence in this week's voice, or None when its phrasings are used up."""
+    v, kw = wk.voice, _kw(base, f)
+    fam = f"{f.type}-{f.kind}"
+
+    def R(tpls):
+        return v.pick(fam, tpls, pid, lambda t: _fmt(t, **kw))
     if f.type == "allplay":
         ap = f.data["ap"]
         kw.update(w=ap["w"], l=ap["l"], tt=f"-{ap['t']}" if ap["t"] else "", N1=wk.n - 1)
-        return _fmt(v.pick("allplay-" + f.kind, ALLPLAY[f.kind], key), **kw)
-    if f.type == "odds":
-        return _fmt(v.pick("odds-" + f.kind, ODDS[f.kind], key), **kw)
-    if f.type == "streak":
-        return _fmt(v.pick("streak-" + f.kind, STREAK[f.kind], key), **kw)
+        return R(ALLPLAY[f.kind])
     if f.type == "h2h":
-        r = f.data["r"]
-        jab = (f", and {kw['o']} has heard about it" if r["w"] > r["l"] else
-               f", so {kw['o']} still has the bragging rights" if r["w"] < r["l"] else ", which settles nothing")
-        kw.update(w=r["w"], l=r["l"], tt=f"-{r['t']}" if r["t"] else "", run=f.data["run"], series=f.data["series"], run2="", jab=jab)
-        return _fmt(v.pick("h2h", H2H, key), **kw)
-    if f.type == "record":
+        return v.pick(fam, h2h_options(wk, base["n"], base["o"], f.data["r"], f.data["run_k"], f.data["run_dir"]), pid)
+    if f.type in ("record", "playoff"):
         kw.setdefault("season", wk.season)
-        return _fmt(v.pick("record-" + f.kind, RECORD[f.kind], key), **kw)
-    if f.type == "playoff":
-        kw.setdefault("season", wk.season)
-        return _fmt(v.pick("playoff-" + f.kind, PLAYOFF[f.kind], key), **kw)
-    if f.type == "belt":
-        return _fmt(v.pick("belt-" + f.kind, BELT[f.kind], key), **kw)
-    if f.type == "upset":
-        return _fmt(v.pick("upset", UPSET, key), **kw)
-    if f.type == "power":
-        return _fmt(v.pick("power-" + f.kind, POWER[f.kind], key), **kw)
-    if f.type == "optimal":
-        return _fmt(v.pick("optimal-" + f.kind, OPTIMAL[f.kind], key), **kw)
-    if f.type == "dud":
-        return _fmt(v.pick("dud", DUD, key), **kw)
-    if f.type == "waiver":
-        return _fmt(v.pick("waiver", WAIVER, key), **kw)
-    if f.type == "projection":
-        return _fmt(v.pick("proj", PROJ, key), **kw)
-    if f.type == "draft":
-        return _fmt(v.pick("draft-" + f.kind, DRAFT[f.kind], key), **kw)
-    if f.type == "standing":
-        return _fmt(v.pick("standing", STANDING, key), **kw)
-    if f.type == "outlook":
-        return _fmt(v.pick("outlook", OUTLOOK, key), **kw)
-    if f.type == "luck":
-        return _fmt(v.pick("luck-" + f.kind, LUCK[f.kind], key), **kw)
-    if f.type == "margin":
-        return _fmt(v.pick("margin", MARGIN, key), **kw)
-    if f.type == "trend":
-        return _fmt(v.pick("trend-" + f.kind, TREND[f.kind], key), **kw)
-    if f.type == "elo":
-        return _fmt(v.pick("elo", ELO, key), **kw)
-    if f.type == "median":
-        return _fmt(v.pick("median-" + f.kind, MEDIAN[f.kind], key), **kw)
-    if f.type == "opp":
-        return _fmt(v.pick("opp-" + f.kind, OPP[f.kind], key), **kw)
-    if f.type == "career":
-        return _fmt(v.pick("career", CAREER, key), **kw)
-    if f.type == "pregame":
-        return _fmt(v.pick("pregame", PREGAME, key), **kw)
-    if f.type == "plate_clinched":
-        return _fmt(v.pick("plate-cl", PLATE_CLINCHED, key), **kw)
-    if f.type == "plate_escape":
-        return _fmt(v.pick("plate-esc", PLATE_ESCAPE, key), **kw)
-    if f.type == "plate_odds":
-        return _fmt(v.pick("plate-odds-" + f.kind, PLATE_ODDS[f.kind], key), **kw)
-    if f.type == "plate_holder":
-        return _fmt(v.pick("plate-holder", PLATE_HOLDER, key), **kw)
-    if f.type == "projected":
-        return _fmt(v.pick("projected", PROJECTED, key), **kw)
-    if f.type == "season_rank":
-        return _fmt(v.pick("season-rank", SEASON_RANK, key), **kw)
-    if f.type == "league":
-        return _fmt(v.pick("league", LEAGUE, key), **kw)
-    if f.type == "purse":
-        return _fmt(v.pick("purse-" + f.kind, PURSE[f.kind], key), **kw)
-    return ""
+    table = {"odds": ODDS, "streak": STREAK, "record": RECORD, "playoff": PLAYOFF, "belt": BELT, "power": POWER,
+             "optimal": OPTIMAL, "dud": DUD, "draft": DRAFT, "luck": LUCK, "median": MEDIAN, "opp": OPP, "trend": TREND,
+             "plate_odds": PLATE_ODDS, "purse": PURSE}
+    flat = {"outlook": OUTLOOK, "upset": UPSET, "waiver": WAIVER, "projection": PROJ, "standing": STANDING,
+            "margin": MARGIN, "career": CAREER, "projected": PROJECTED, "season_rank": SEASON_RANK, "league": LEAGUE,
+            "pregame": PREGAME, "elo": ELO, "plate_clinched": PLATE_CLINCHED, "plate_escape": PLATE_ESCAPE,
+            "plate_holder": PLATE_HOLDER}
+    if f.type in table:
+        return R(table[f.type].get(f.kind, {}))
+    if f.type in flat:
+        return R(flat[f.type])
+    return None
 
 
 def _lead(wk, pid, facts):
     b = dict(facts["base"])
-    m = facts["margin"]
-    g = facts["game"]
+    v, m, g = wk.voice, facts["margin"], facts["game"]
     po = g["type"] != "regular"
     if po:
         label = wk.sv.round_label(g)
         label = "title game" if label == "Final" else "consolation bracket" if label == "Consolation" else label.lower()
-        b.update(label=label, label_cap=label[0].upper() + label[1:])
-    if facts["result"] == "W":
-        b["v"] = wk.voice.pick("verb-w", verb_win(m), pid)
-        t = wk.voice.pick("lead-po-w" if po else "lead-w", LEAD_PO_W if po else LEAD_W, pid)
-    elif facts["result"] == "L":
-        b["v"] = wk.voice.pick("verb-l", verb_loss(m), pid)
-        t = wk.voice.pick("lead-po-l" if po else "lead-l", LEAD_PO_L if po else LEAD_L, pid)
+        b.update(label=label, label_cap=cap1(label))
+    res = facts["result"]
+    if res == "T":
+        tpls, verbs, vls = LEAD_T, [""], [""]
+    elif res == "W":
+        tpls, verbs, vls = (LEAD_PO_W if po else LEAD_W), verb_win(m), verb_loss(m)
     else:
-        t = wk.voice.pick("lead-t", LEAD_T, pid)
-    text = _fmt(t, **b)
-    kick = (KICK_W if facts["result"] == "W" else KICK_L if facts["result"] == "L" else {}).get(wk.tone)
-    if kick and "box score" not in text and "Do the math" not in text:
-        text += " " + wk.voice.pick("kick-" + facts["result"] + margin_band(m), kick[margin_band(m)], pid)
-    if po and facts["result"] == "T":
-        text = text[:-1] + f" in the {b['label']}."
+        tpls, verbs, vls = (LEAD_PO_L if po else LEAD_L), verb_loss(m), verb_win(m)
+    cands = [_fmt(t, **dict(b, v=vb, vl=vl)) for t in v.options(tpls) for vb in verbs for vl in vls[:1]]
+    text = v.pick(f"lead-{res}-{po}", cands, pid)
+    if not text:
+        word = {"W": "beat", "L": "lost to", "T": "tied"}[res]
+        ws, ls = (b["s"], b["os"]) if res != "L" else (b["os"], b["s"])
+        text = f"{b['n']} ({b['t']}) {word} {b['o']}, {ws}-{ls}."
+        v.book.claim(text)
+    kick = (KICK_W if res == "W" else KICK_L if res == "L" else {}).get(wk.tone)
+    if kick and "box score" not in text and "Do the math" not in text and not po:
+        k = v.pick(f"kick-{res}-{margin_band(m)}", kick[margin_band(m)], pid)
+        if k:
+            text += " " + k
     return text
 
 
 def _why(wk, pid, facts):
-    b = dict(facts["base"])
-    f = facts["rank"]
-    if facts.get("top") and facts["result"] != "T":
-        p = facts["top"].data["p"]
-        b.update(p=p["name"], pos=posf(p["pos"]), pp=pts(p["pts"]))
-        tpl = WHY_TOP_R if facts["result"] == "W" else WHY_LOSER_R
-        return _fmt(wk.voice.pick("why-r-" + facts["result"], tpl, pid), **b), facts["top"]
-    rk, n = f.data["rank"], wk.n
-    band = "top" if rk == 1 else "bottom" if rk == n else "high" if rk <= max(2, n // 3) else "low" if rk > n - max(2, n // 3) else "mid"
-    k = f.data["more"] if band in ("high",) else f.data["less"]
-    b.update(rk=S.ordinal(rk), N=n, k=k, ks="s" if k != 1 else "")
-    facts["why_band"] = band
-    return _fmt(wk.voice.pick("why-" + band, WHY_RANK[band], pid), **b), f
-
-
-def _contrast(wk, pid, facts, used_types, nxt):
-    """Winners get a 'but' (with a number); losers get a silver lining."""
+    """Why it happened: the top performer (with rosters) or where the score ranked (matchup data only)."""
     b = dict(facts["base"])
     v = wk.voice
-    sv = wk.sv
-    rec = sv.standings(wk.week)[pid]["record"] if facts["game"]["type"] == "regular" else None
+    if facts.get("top") and facts["result"] != "T":
+        p = facts["top"].data["p"]
+        b.update(p=p["name"], pos=posf(p["pos"]), pp=num(p["pts"]))
+        tpl = WHY_TOP_R if facts["result"] == "W" else WHY_LOSER_R
+        t = v.pick("why-r-" + facts["result"], tpl, pid, lambda x: _fmt(x, **b))
+        if t:
+            return t, facts["top"]
+    f = facts["rank"]
+    rk, n = f.data["rank"], wk.n
+    band = "top" if rk == 1 else "bottom" if rk == n else "high" if rk <= max(2, n // 3) else "low" if rk > n - max(2, n // 3) else "mid"
+    k = f.data["more"] if band in ("high", "bottom") else f.data["less"]
+    b.update(rk=ordinal(rk), N=n, k=k, kw=NUMWORDS.get(k, str(k)), ks="s" if k != 1 else "")
+    facts["why_band"] = band
+    t = v.pick("why-" + band, WHY_RANK[band], pid, lambda x: _fmt(x, **b))
+    if not t:
+        t = v.pick("why-any", WHY_ANY, pid, lambda x: _fmt(x, **b)) or _fmt(WHY_ANY[0], **b)
+    return t, f
+
+
+def _contrast(wk, pid, facts, used_types):
+    """Winners get a 'but' (with a number or a spelled-out count); losers get a silver lining."""
+    b = dict(facts["base"])
+    v, sv, g = wk.voice, wk.sv, facts["game"]
+    rec = sv.standings(wk.week)[pid]["record"] if g["type"] == "regular" else None
     o1 = facts.get("odds_now")
     a = facts.get("lineup")
     ap = wk.allplay[pid]
     rk = wk.rank[pid]
-    nums = []
+    band = facts.get("why_band")
+    d = facts["d"]
+    opts = []  # (kind, extra format values, numbers, variant indexes or None)
     if facts["result"] == "W":
-        opts = []
-        if ap["w"] <= (wk.n - 1) * 0.4 and "allplay" not in used_types:
-            opts.append(("gotaway", dict(w=ap["w"], l=ap["l"]), rec_nums(ap)))
-        if a and a["left_on_bench"] >= 15 and "optimal" not in used_types:
-            opts.append(("left", dict(left=pts(a["left_on_bench"])), [a["left_on_bench"]]))
-        if rk > wk.n // 2 and facts.get("why_band") not in ("low", "mid", "bottom"):
-            opts.append(("rank", dict(rk=S.ordinal(rk)), [facts["me"], rk]))
-        if rec and S.win_pct(rec) < 0.5 and "standing" not in used_types and "season" not in used_types:
-            opts.append(("record", dict(rec=rec_str(rec)), rec_nums(rec)))
-        if o1 and 0 < o1["playoff"] < 0.5 and "outlook" not in used_types and "odds" not in used_types:
-            s_, v_ = pct_str(o1["playoff"])
-            opts.append(("odds", dict(p1=s_), [o1["playoff"], v_]))
-        if facts["margin"] < 5:
-            opts.append(("close", {}, [facts["margin"]]))
-        if facts["game"]["type"] == "regular" and "standing" not in used_types:
-            ahead = wk.sv.seed_order(wk.week).index(pid)
-            if ahead:
-                opts.append(("ahead", dict(k=ahead, ks="s" if ahead != 1 else "", kv="sit" if ahead != 1 else "sits",
-                                             be="are" if ahead != 1 else "is"), [ahead]))
-        if rk > 1 and facts.get("why_band") not in ("high", "mid", "low"):
-            opts.append(("more", dict(k=rk - 1, ks="s" if rk - 1 != 1 else ""), [rk - 1, facts["me"]]))
-        g = facts["game"]
         if g["type"] == "consolation":
-            opts = [o for o in opts if o[0] in ("gotaway", "left", "close")] + [("cons", {}, [0])]
-        elif g["type"] == "playoffs":
-            left = 0
-            if wk.sv.bracket_size > 1:
-                left = int(round(math.log2(wk.sv.bracket_size))) - (g["week"] - wk.sv.playoff_start) - 1
-            opts = [o for o in opts if o[0] in ("gotaway", "left", "close")]
+            opts.append(("cons", {}, [0], None))
+        elif g["type"] == "playoffs" and sv.bracket_size > 1:
+            left = (len(bin(sv.bracket_size)) - 3) - (g["week"] - sv.playoff_start) - 1
             if left > 0:
-                opts.append(("po", dict(k=left, ks="s" if left != 1 else ""), [left]))
-        opts.append(("one", {}, [1]))
-        kind, extra, nums = opts[0]
-        b.update(extra)
-        return _fmt(v.pick("but-" + kind, BUT[kind], pid), **b), Fact("contrast", "but-" + kind, weight=None, numbers=nums)
-    if facts["result"] == "L":
-        opts = []
+                opts.append(("po", dict(kw=NUMWORDS.get(left, str(left)), ks="s" if left != 1 else ""), [left], None))
+        if ap["w"] <= (wk.n - 1) * 0.4 and "allplay" not in used_types:
+            opts.append(("gotaway", dict(w=ap["w"], l=ap["l"]), rec_nums(ap), None))
+        if a and "optimal" not in used_types:
+            left = dgap(a["optimal"], facts["me"], d)
+            if left >= 15:
+                opts.append(("left", dict(left=num(left, d)), [left], None))
+        if g["type"] == "regular":
+            if rk > wk.n // 2 and band not in ("low", "mid", "bottom"):
+                opts.append(("rank", dict(rk=ordinal(rk)), [facts["me"], rk], None))
+            if rec and S.win_pct(rec) < 0.5 and "standing" not in used_types:
+                opts.append(("record", dict(rec=rec_str(rec)), rec_nums(rec), None))
+            if o1 and 0 < o1["playoff"] < 0.5 and not o1["eliminated"] and "outlook" not in used_types and "odds" not in used_types:
+                s_, v_, _ = odds_bits(o1["playoff"])
+                opts.append(("odds", dict(p1=s_), [v_], None))
+        if facts["margin"] < 5:
+            opts.append(("close", {}, [facts["margin"]], None))
+        if g["type"] == "regular" and "standing" not in used_types:
+            ahead = sv.seed_order(wk.week).index(pid)
+            if ahead:
+                opts.append(("ahead", dict(kw=NUMWORDS.get(ahead, str(ahead))), [ahead], [0, 1] if ahead == 1 else [2, 3]))
+        if rk > 1 and band not in ("high", "mid", "low"):
+            opts.append(("more", dict(kw=NUMWORDS.get(rk - 1, str(rk - 1)), ks="s" if rk - 1 != 1 else ""), [rk - 1], None))
+        opts.append(("one", {}, [1, facts["margin"]], None))
+        table, prefix = BUT, "but"
+    elif facts["result"] == "L":
         if ap["w"] >= (wk.n - 1) / 2 and "allplay" not in used_types:
-            opts.append(("allplay", dict(w=ap["w"]), [ap["w"]]))
-        if rk <= wk.n // 2 and facts.get("why_band") not in ("top", "high", "mid"):
-            opts.append(("rank", dict(rk=S.ordinal(rk)), [facts["me"], rk]))
-        if o1 and o1["playoff"] >= 0.5 and not o1["clinched"] and "odds" not in used_types and "outlook" not in used_types:
-            s_, v_ = pct_str(o1["playoff"])
-            opts.append(("odds", dict(p1=s_), [o1["playoff"], v_]))
-        if rec and S.win_pct(rec) >= 0.6 and "standing" not in used_types and "season" not in used_types:
-            opts.append(("record", dict(rec=rec_str(rec)), rec_nums(rec)))
-        opts.append(("slate", {}, []))
-        kind, extra, nums = opts[0]
-        b.update(extra)
-        return _fmt(v.pick("lining-" + kind, LINING[kind], pid), **b), Fact("contrast", "lining-" + kind, weight=None, numbers=nums)
+            opts.append(("allplay", dict(w=ap["w"]), [ap["w"]], None))
+        if rk <= wk.n // 2 and band not in ("top", "high", "mid"):
+            opts.append(("rank", dict(rk=ordinal(rk)), [facts["me"], rk], None))
+        if o1 and 0.5 <= o1["playoff"] and not o1["clinched"] and "odds" not in used_types and "outlook" not in used_types:
+            s_, v_, _ = odds_bits(o1["playoff"])
+            opts.append(("odds", dict(p1=s_), [v_], None))
+        if rec and S.win_pct(rec) >= 0.6 and "standing" not in used_types:
+            opts.append(("record", dict(rec=rec_str(rec)), rec_nums(rec), None))
+        opts.append(("slate", {}, [], None))
+        table, prefix = LINING, "lining"
+    else:
+        return None, None
+    for kind, extra, nums, idx in opts:
+        tpls = table[kind] if idx is None else [table[kind][i] for i in idx]
+        kw = dict(b, **extra)
+        t = v.pick(f"{prefix}-{kind}", tpls, pid, lambda x: _fmt(x, **kw))
+        if t:
+            return t, Fact("contrast", f"{prefix}-{kind}", weight=None, numbers=nums)
     return None, None
 
 
+FWD_REMATCH = ["{n} and {o2} meet again in Week {nw}.", "A rematch with {o2} comes next, in Week {nw}.",
+               "Week {nw} brings {o2} right back for {n}.", "{n} sees {o2} again in Week {nw}."]
+FWD_REMATCH_PO = ["{n} and {o2} meet again in the {round}.", "A rematch with {o2} comes next, in the {round}.",
+                  "Next for {n}: {o2} again, this time in the {round}.", "The {round} brings {o2} right back for {n}."]
+FWD_IDLE = ["{n} sits out Week {nw} before the consolation bracket.", "{n} has Week {nw} off, then the consolation bracket.",
+            "A week off for {n}, then consolation games.", "{n} waits a week for the consolation bracket.",
+            "{n} is idle in Week {nw}, with consolation games after that.", "No game for {n} in Week {nw}; the consolation bracket follows.",
+            "{n} gets Week {nw} off before playing for pride.", "The schedule gives {n} Week {nw} off, then a consolation game."]
+FWD_UNKNOWN = ["{n} plays again in Week {nw}.", "Week {nw} is next for {n}.", "{n} is back in action in Week {nw}."]
+
+
+def _series_phrases(n, o2, r):
+    w, l, t = r["w"], r["l"], r["t"]
+    tt = f"-{t}" if t else ""
+    if w > l:
+        return [f"{n} leads that series {w}-{l}{tt}", f"{n} is {w}-{l}{tt} against {o2} all-time", f"{n} holds a {w}-{l}{tt} edge"]
+    if w < l:
+        return [f"{n} trails that series {w}-{l}{tt}", f"{n} is {w}-{l}{tt} against {o2} all-time",
+                f"{o2} holds a {l}-{w}{tt} edge in that series"]
+    return [f"that series is even at {w}-{l}{tt}", f"{n} and {o2} are level at {w}-{l}{tt} all-time",
+            f"neither side leads that series, at {w}-{l}{tt}"]
+
+
 def _forward(wk, pid, facts):
+    """The next game: only the week right after this one, a first-round bye, or the end of the season."""
     b = dict(facts["base"])
-    v = wk.voice
-    sv = wk.sv
+    v, sv = wk.voice, wk.sv
+    nw = wk.week + 1
     g2 = _next_game(wk, pid)
     if g2:
-        _, opp2, _, _, t2 = S.side(g2, pid)
-        hh = wk.lg.h2h(pid, opp2, (wk.season, wk.week))
-        r = hh["record"]
-        n_meet = sum(r.values())
-        st2 = sv.standings(wk.week)[opp2]["record"]
-        b.update(o2=wk.name(opp2), t2=wk.team(opp2), nw=g2["week"], srec=rec_str(r))
-        nums = [g2["week"]] + rec_nums(r)
-        nxt = {"o2": wk.name(opp2), "rec2": rec_str(st2), "rec_nums": rec_nums(st2)}
-        if n_meet == 0:
-            return _fmt(v.pick("fwd-first", FORWARD["first"], pid), **b), Fact("forward", "first", weight=None, numbers=nums), nxt
-        if r["w"] > r["l"]:
-            sr = f"leads that series {rec_str(r)}"
-        elif r["w"] < r["l"]:
-            sr = f"trails that series {rec_str(r)}"
-        else:
-            sr = f"is even in that series at {rec_str(r)}"
-        b["sr"] = sr
-        if g2["type"] == "playoffs" or sv.round_label(g2) in ("Third-place game", "Fifth-place game"):
+        _, opp2, _, _, _ = S.side(g2, pid)
+        r = wk.lg.h2h(pid, opp2, (wk.season, wk.week))["record"]
+        b.update(o2=wk.name(opp2), t2=wk.team(opp2), nw=nw)
+        nums = [nw] + rec_nums(r)
+        if opp2 == facts["opp"]:
             lbl = sv.round_label(g2)
-            b["round"] = "title game" if lbl == "Final" else lbl.lower()
-            return _fmt(v.pick("fwd-po", FORWARD["playoff_next"], pid), **b), Fact("forward", "playoff", weight=None, numbers=nums), nxt
-        return _fmt(v.pick("fwd-next", FORWARD["next"], pid), **b), Fact("forward", "next", weight=None, numbers=nums), nxt
-    if wk.week == sv.reg_weeks and not sv.finished:
-        seed = sv.seeds_final().get(pid) if wk.week >= sv.reg_weeks else None
+            rnd = "title game" if lbl == "Final" else lbl.lower()
+            tpls = FWD_REMATCH_PO if g2["type"] != "regular" else FWD_REMATCH
+            t = v.pick("fwd-rematch", tpls, pid, lambda x: _fmt(x, **dict(b, round=rnd)))
+            return t, Fact("forward", "rematch", weight=None, numbers=[nw])
+        if sum(r.values()) == 0:
+            t = v.pick("fwd-first", FWD_FIRST, pid, lambda x: _fmt(x, **b))
+            if not t:
+                combos = [cap1(_fmt(x, **b)) + ", " + y + "." for x in FWD_FIRST_A for y in FWD_FIRST_B]
+                t = v.pick("fwd-first-c", combos, pid)
+            return t, Fact("forward", "first", weight=None, numbers=nums)
+        phrases = _series_phrases(b["n"], b["o2"], r)
+        lbl = sv.round_label(g2)
+        if g2["type"] == "playoffs" or lbl in ("Third-place game", "Fifth-place game"):
+            rnd = "title game" if lbl == "Final" else lbl.lower()
+            intros = [_fmt(x, **dict(b, round=rnd, round_cap=cap1(rnd), series="{series}")) for x in v.options(FWD_PLAYOFF)]
+            kind = "playoff"
+        else:
+            intros = [_fmt(x, **dict(b, series="{series}")) for x in v.options(FWD_INTRO)]
+            kind = "next"
+        cands = []
+        for i in intros:
+            for ph in phrases:
+                c = i.replace("{series}", ph)
+                cands.append(c[:1].upper() + c[1:])
+        t = v.pick("fwd-" + kind, cands, pid)
+        if not t:
+            src = FWD_PLAYOFF if kind == "playoff" else FWD_INTRO
+            more = [_fmt(x, **dict(b, round=rnd, round_cap=cap1(rnd), series="{series}") if kind == "playoff" else dict(b, series="{series}"))
+                    for x in v.fallback(src)]
+            cands = [cap1(i.replace("{series}", ph)) for i in more for ph in phrases]
+            t = v.pick("fwd-" + kind + "-more", cands, pid)
+        return t, Fact("forward", kind, weight=None, numbers=nums)
+    after = _bye_next(wk, pid)
+    if after:
+        t = v.pick("fwd-bye", FWD_BYE, pid, lambda x: _fmt(x, **dict(b, after=after)))
+        return t, Fact("forward", "bye", weight=None, numbers=[])
+    later = [x for x in sv.games + sv.upcoming if x["week"] > nw and pid in (x["a"], x["b"])]
+    if later:
+        t = v.pick("fwd-idle", FWD_IDLE, pid, lambda x: _fmt(x, **dict(b, nw=nw)))
+        return t, Fact("forward", "idle", weight=None, numbers=[nw])
+    if not sv.finished and wk.week < sv.reg_weeks:
+        t = v.pick("fwd-unknown", FWD_UNKNOWN, pid, lambda x: _fmt(x, **dict(b, nw=nw)))
+        return t, Fact("forward", "unknown", weight=None, numbers=[nw])
+    if not sv.finished and wk.week == sv.reg_weeks and sv.reg_final(wk.week):
+        seed = sv.seeds_final().get(pid)
         if seed and seed <= sv.spots:
-            b["seed"] = seed
-            return _fmt(v.pick("fwd-br", FORWARD["bracket"], pid), **b), Fact("forward", "bracket", weight=None, numbers=[seed]), None
-    end = sv.info.get("end_week") or max(sv.final_weeks or [0])
-    if sv.finished and wk.week >= max(sv.final_weeks or [0]):
-        b["season"] = wk.season
-        return _fmt(v.pick("fwd-over", FORWARD["over"], pid), **b), Fact("forward", "over", weight=None, numbers=[wk.season]), None
-    if wk.week >= sv.reg_weeks or wk.week >= end:
-        return _fmt(v.pick("fwd-off", FORWARD["offseason"], pid), **b), Fact("forward", "offseason", weight=None, numbers=[]), None
-    return _fmt(v.pick("fwd-off", FORWARD["offseason"], pid), **b), Fact("forward", "offseason", weight=None, numbers=[]), None
+            t = v.pick("fwd-bracket", FWD_BRACKET, pid, lambda x: _fmt(x, **dict(b, seed=seed)))
+            return t, Fact("forward", "bracket", weight=None, numbers=[seed])
+    cands = [_fmt(a_, **dict(b, season=wk.season)) + ", " + b_ + "." for a_ in FWD_OVER_A for b_ in FWD_OVER_B]
+    t = v.pick("fwd-over", cands, pid)
+    return t, Fact("forward", "over", weight=None, numbers=[wk.season])
 
 
-def compose_paragraph(wk, pid, facts, type_counts, roast_target):
-    """Lead + why + 2-3 facts by weight (capped per type per week) + but/lining + forward look, 60-110 words."""
+SEASON_LINE = {"broadcast": ["{n} is {rec} with {pf} points for this season.", "{n}'s season line reads {rec} and {pf} points for."],
+               "hype": ["{n} is {rec} on the season with {pf} points scored!"],
+               "analyst": ["{n}'s season to date: {rec}, {pf} points for."],
+               "roast": ["{n}'s season so far: {rec}, {pf} points for. Make of that what you will."]}
+SEASON_PF = {"broadcast": ["{n} has scored {pf} points this season.", "{n}'s points for on the season: {pf}."],
+             "hype": ["{n} has {pf} points on the season and counting!"], "analyst": ["{n}'s season points for: {pf}."],
+             "roast": ["{n} has {pf} points this season, for the record."]}
+CLOSERS = {"broadcast": ["Plenty to talk about at the next tailgate.", "The story of this season is still being written.",
+                         "Another chapter in the league's long history.", "The group chat has material for days."],
+           "hype": ["Buckle up, because this league never gets boring!", "Stay tuned, this one's got legs!", "What a week to be watching!"],
+           "analyst": ["The rest of the week's data is in the tables.", "The full league picture is below.", "The power rankings below add context."],
+           "roast": ["File this one under 'developing story'.", "The group chat will have opinions.", "Somebody screenshot this."]}
+
+
+def compose_paragraph(wk, pid, facts, type_counts):
+    """The result, why, 2-3 facts chosen by weight (capped per type per week) placed in narrative order, a 'but'
+    or silver lining, and the next game: 60-110 words, no phrasing used twice in the recap."""
     base = facts["base"]
+    v = wk.voice
+    pids = [pid, facts["opp"]]
     lead = _lead(wk, pid, facts)
-    facts["lead"].text = lead
     why, why_fact = _why(wk, pid, facts)
-    why_fact.text = why
-    fwd, fwd_fact, nxt = _forward(wk, pid, facts)
-    fwd_fact.text = fwd
+    fwd, fwd_fact = _forward(wk, pid, facts)
+    # dont_mention covers the required sentences too: fall back to plainer wording
+    if wk.banned_hit(pids, lead):
+        word = {"W": "won", "L": "lost", "T": "tied"}[facts["result"]]
+        ws, ls = (base["s"], base["os"]) if facts["result"] != "L" else (base["os"], base["s"])
+        lead = f"{base['n']} ({base['t']}) {word}, {ws}-{ls}."
+    if wk.banned_hit(pids, why):
+        why = ""
+    if fwd and wk.banned_hit(pids, fwd):
+        fwd = f"On to Week {wk.week + 1}." if fwd_fact.kind in ("next", "playoff", "first", "unknown") else ""
+    facts["lead"].text, why_fact.text = lead, why
+    if fwd_fact:
+        fwd_fact.text = fwd or ""
     cands = sorted(facts["list"], key=lambda f: -f.weight)
     chosen = []
-    pids = [pid, facts["opp"]]
+
+    def try_add(f):
+        if type_counts[f.type] >= FACT_CAP or f.type in [c.type for c in chosen] or f in chosen:
+            return False
+        t = render_fact(wk, pid, f, base)
+        if not t:
+            return False
+        if wk.banned_hit(pids, t):
+            v.release(t)
+            return False
+        f.text = t
+        chosen.append(f)
+        return True
     for f in cands:
         if len(chosen) >= 3:
             break
-        if type_counts[f.type] >= FACT_CAP or f.type in [c.type for c in chosen]:
-            continue
-        t = render_fact(wk, pid, f, base)
-        if not t or wk.banned_hit(pids, t):
-            continue
-        f.text = t
-        chosen.append(f)
-    contrast, cfact = _contrast(wk, pid, facts, [c.type for c in chosen], nxt)
+        try_add(f)
+    contrast, cfact = _contrast(wk, pid, facts, [c.type for c in chosen])
     if contrast and wk.banned_hit(pids, contrast):
-        contrast = None
-    # dont_mention also covers the required sentences: fall back to plainer wording
-    if wk.banned_hit(pids, lead):
-        b = facts["base"]
-        word = {"W": "won", "L": "lost", "T": "tied"}[facts["result"]]
-        lead = f"{b['n']} ({b['t']}) {word} {b['s']}-{b['os']}."
-        facts["lead"].text = lead
-    if wk.banned_hit(pids, why):
-        why = ""
-        why_fact.text = ""
-    if wk.banned_hit(pids, fwd):
-        nw = [x for x in fwd_fact.numbers[:1]]
-        fwd = f"On to Week {nw[0]}." if nw else ""
-        fwd_fact.text = fwd
+        v.release(contrast)
+        contrast, cfact = None, None
+    if cfact:
+        cfact.text = contrast
 
-    def assemble(ch):
-        skip_why = facts.get("top") is None and any(c.type == "allplay" and c.kind == "perfect" for c in ch)
-        body = [lead] + ([] if skip_why else [why]) + [c.text for c in ch]
+    def assemble():
+        parts = [(0, lead), (10, why)] + [(f.slot, f.text) for f in chosen]
         if contrast:
-            body.append(contrast)
-        body.append(fwd)
-        return " ".join(x for x in body if x)
-    text = assemble(chosen)
-    extra = [f for f in cands if f not in chosen and type_counts[f.type] < FACT_CAP]
-    while wc(text) < MIN_WORDS and extra and len(chosen) < 7:
-        f = extra.pop(0)
-        if f.type in [c.type for c in chosen]:
-            continue
-        t = render_fact(wk, pid, f, base)
-        if t and not wk.banned_hit(pids, t):
-            f.text = t
-            chosen.append(f)
-            text = assemble(chosen)
+            parts.append((80, contrast))
+        parts.append((90, fwd or ""))
+        return " ".join(t for _, t in sorted(parts, key=lambda x: x[0]) if t)
+    text = assemble()
+    for f in cands:
+        if wc(text) >= MIN_WORDS or len(chosen) >= 7:
+            break
+        if try_add(f):
+            text = assemble()
     if wc(text) < MIN_WORDS:
         st = wk.sv.standings(wk.week)[pid]
-        r = st["record"]
-        filler = Fact("season", "", weight=None, numbers=rec_nums(r) + [st["pf"]])
-        has_rec = any(c.type == "standing" for c in chosen) or (contrast and "record" in (cfact.kind if cfact else ""))
-        filler.text = wk.voice.pick("season-pf", {
-            "broadcast": [f"{base['n']} has scored {pts(st['pf'])} points this season.", f"That's {pts(st['pf'])} points for on the season."],
-            "hype": [f"{pts(st['pf'])} points on the season and counting!"],
-            "analyst": [f"Season points for: {pts(st['pf'])}."],
-            "roast": [f"{pts(st['pf'])} points this season, for the record."]}, pid) if has_rec else wk.voice.pick("season-line", {
-            "broadcast": [f"{base['n']} is {rec_str(r)} with {pts(st['pf'])} points for this season.",
-                          f"The season line reads {rec_str(r)} and {pts(st['pf'])} points for."],
-            "hype": [f"{rec_str(r)} on the season with {pts(st['pf'])} points scored!"],
-            "analyst": [f"Season to date: {rec_str(r)}, {pts(st['pf'])} points for."],
-            "roast": [f"The season so far: {rec_str(r)}, {pts(st['pf'])} points for. Make of that what you will."]}, pid)
-        chosen.append(filler)
-        text = assemble(chosen)
-    closers = {"broadcast": ["Plenty to talk about at the next tailgate.", "The story of this season is still being written.",
-                             "Another chapter in the league's long history."],
-               "hype": ["Buckle up, because this league never gets boring!", "Stay tuned, this one's got legs!", "What a week to be watching!"],
-               "analyst": ["The numbers above tell most of the story.", "Context matters, and the full league picture is below.",
-                           "The rest of the week's data is in the tables."],
-               "roast": ["File this one under 'developing story'.", "The group chat will have opinions.", "Somebody screenshot this."]}
+        has_rec = any(c.type == "standing" for c in chosen) or (cfact is not None and "record" in cfact.kind)
+        kw = dict(base, rec=rec_str(st["record"]), pf=num(st["pf"]))
+        t = v.pick("season-pf" if has_rec else "season-line", SEASON_PF if has_rec else SEASON_LINE, pid, lambda x: _fmt(x, **kw))
+        if t:
+            filler = Fact("season", "", weight=0, numbers=rec_nums(st["record"]) + [st["pf"]])
+            filler.text = t
+            chosen.append(filler)
+            text = assemble()
     for i in range(2):
         if wc(text) >= MIN_WORDS:
             break
-        closer = Fact("closer", str(i), weight=None, numbers=[])
-        opts = closers.get(wk.tone) or closers["broadcast"]
-        closer.text = opts[(i + len(pid)) % len(opts)] if i else wk.voice.pick("closer", opts, pid)
-        if i and closer.text in [c.text for c in chosen]:
-            closer.text = opts[(i + len(pid) + 1) % len(opts)]
+        t = v.pick("closer", CLOSERS, f"{pid}-{i}")
+        if not t:
+            break
+        closer = Fact("closer", str(i), weight=0, numbers=[])
+        closer.text = t
         chosen.append(closer)
-        text = assemble(chosen)
+        text = assemble()
     while wc(text) > MAX_WORDS and chosen:
         drop = min(chosen, key=lambda f: f.weight or 0)
         chosen.remove(drop)
-        text = assemble(chosen)
-    if wc(text) > MAX_WORDS and contrast:
-        contrast = None
-        text = assemble(chosen)
+        v.release(drop.text)
+        text = assemble()
     for f in chosen:
         if f.type in WEIGHTS:
             type_counts[f.type] += 1
-    used = [facts["lead"], why_fact] + chosen + ([cfact] if contrast and cfact else []) + [fwd_fact]
-    if contrast and cfact:
-        cfact.text = contrast
+    used = [facts["lead"], why_fact] + chosen + ([cfact] if cfact else []) + ([fwd_fact] if fwd_fact else [])
     unused = [f for f in facts["list"] if f not in chosen]
     return text, used, unused
 
@@ -1391,7 +1606,9 @@ def compose_paragraph(wk, pid, facts, type_counts, roast_target):
 
 def roast_targets(lg, season, through):
     """The week's main roast target for each final week up to `through`: the lowest scorer, unless he was
-    last week's target, then the next-lowest loser (never the same manager two weeks running)."""
+    last week's target, then the next-lowest loser (never the same manager two weeks running). The target
+    only decides who the lede and headline pick on; superlatives ('the week's low') still go to whoever
+    earned them."""
     sv = lg.season(season)
     out, prev = {}, None
     for w in sv.final_weeks:
@@ -1412,8 +1629,8 @@ def pick_gotw(wk):
     if not wk.final:
         flagged = [g for g in sv.upcoming if g["week"] == wk.week and g.get("gotw")]
         return flagged[0] if flagged else (wk.games[0] if wk.games else None)
-    now = sv.odds_at(wk.week) if wk.week <= sv.reg_weeks else None
-    prev = sv.odds_at(wk.prev_weeks[-1]) if wk.prev_weeks and wk.week <= sv.reg_weeks else None
+    now = wk.odds() if wk.week <= sv.reg_weeks else None
+    prev = wk.odds(wk.prev_weeks[-1]) if wk.prev_weeks and wk.week <= sv.reg_weeks else None
     pool = [g for g in wk.games if g["type"] == "playoffs"] or [g for g in wk.games if g["type"] == "regular"] or wk.games
     combos = sorted(g["ap"] + g["bp"] for g in wk.games)
     best, best_s = None, -1
@@ -1434,255 +1651,452 @@ def pick_gotw(wk):
     return best
 
 
-def gotw_text(wk, g, mfacts):
-    """90-150 words on the Game of the Week: result, who carried it, all-play, series, stakes, what's next."""
+GOTW_OPEN = {"broadcast": ["{A} vs. {B} was the week's marquee game, and it delivered.",
+                           "The Game of the Week put {A} and {B} in the same ring.",
+                           "All eyes were on {A} and {B} this week."],
+             "hype": ["{A} vs. {B} had everything, and it lived up to the billing!", "The Game of the Week: {A} vs. {B}, and what a game!"],
+             "analyst": ["Game of the Week: {A} ({ta}) vs. {B} ({tb}).", "The week's featured matchup was {A} ({ta}) against {B} ({tb})."],
+             "roast": ["{A} vs. {B} was billed as the Game of the Week, and somebody had to win it.",
+                       "The Game of the Week: {A} and {B}, with the whole league watching."]}
+GOTW_RESULT = ["{A} ({ta}) {v} {B} ({tb}) {sa}-{sb}, a {m}-point margin.", "{A} ({ta}) {v} {B} ({tb}) by {m}, {sa} to {sb}.",
+               "The final: {A} {sa}, {B} {sb}, a {m}-point gap."]
+GOTW_TIE = ["{A} and {B} finished level at {sa}.", "Neither side blinked: {A} {sa}, {B} {sb}."]
+GOTW_TOP = ["{pa} ({posa}) led {A} with {ppa}, while {pb} ({posb}) paced {B} with {ppb}.",
+            "{A} got {ppa} from {pa} ({posa}); {B}'s best was {pb} ({posb}) with {ppb}."]
+GOTW_RANK = ["{A}'s {sa} ranked {ra} of {N} this week; {B}'s {sb} ranked {rb}.",
+             "In the weekly scoring, {A} finished {ra} of {N} and {B} {rb}."]
+GOTW_ALLPLAY = ["In the all-play, {A} went {aw}-{al} and {B} went {bw}-{bl}.",
+                "Against the whole league, {A} would have gone {aw}-{al} and {B} {bw}-{bl}."]
+GOTW_PROJ = ["Yahoo had projected {pa} for {A} and {pb} for {B}.", "Yahoo's projections were {pa} for {A} and {pb} for {B}."]
+GOTW_STAND = ["The standings now have {A} at {reca} and {B} at {recb}.", "{A} is now {reca} on the season, and {B} is {recb}."]
+GOTW_ODDS = ["{X}'s playoff odds moved from {p0} to {p1}.", "{X} went from {p0} to {p1} in the playoff odds."]
+GOTW_CLINCH = ["{X} has clinched a playoff spot.", "{X} is officially in the playoffs."]
+GOTW_ELIM = ["{X} is now mathematically eliminated.", "{X}'s playoff hopes are over, mathematically."]
+GOTW_UPSET = ["Before kickoff, {X} had a {wp} chance to win.", "{X} went in with a {wp} pregame win probability."]
+GOTW_BENCH = ["{X} will wince at the bench: the optimal lineup scored {opt}.", "{X}'s best possible lineup would have scored {opt}."]
+GOTW_STREAK = ["{X} has now {won} {k} straight.", "{X} has {won} {k} in a row."]
+GOTW_POWER = ["The power rankings have {A} at No. {pa} and {B} at No. {pb}.", "{A} sits No. {pa} in the power rankings, {B} No. {pb}."]
+GOTW_ELO = ["{A} and {B} now carry Elo ratings of {ea} and {eb}.", "Elo has {A} at {ea} and {B} at {eb}."]
+GOTW_NEXT2 = ["Next week, {A} meets {X} and {B} meets {Y}.", "Up next: {A} against {X}, {B} against {Y}."]
+GOTW_NEXT1 = ["Next week, {A} meets {X}.", "Up next for {A}: {X}."]
+
+
+def gotw_series(A, B, r):
+    """Extra series phrasings for the Game of the Week (the paragraphs may have used the usual ones)."""
+    w, l, t = r["w"], r["l"], r["t"]
+    tt = f"-{t}" if t else ""
+    n = w + l + t
+    out = [f"{A} and {B} have now met {n} times; {A} has won {w} and {B} {l}."]
+    if w > l:
+        out += [f"Head to head, {A} now holds a {w}-{l}{tt} edge over {B}.", f"The series between them tilts to {A}, {w}-{l}{tt}."]
+    elif w < l:
+        out += [f"Head to head, {B} still holds a {l}-{w}{tt} edge over {A}.", f"The series between them still tilts to {B}, {l}-{w}{tt}."]
+    else:
+        out += [f"Head to head, {A} and {B} are dead even at {w}-{l}{tt}."]
+    return out
+
+
+GOTW_COMBINED = ["{A} and {B} combined for {c} points.", "Together, {A} and {B} put up {c} points."]
+GOTW_SEEDS = ["{A} came in as the No. {sa} seed, {B} as the No. {sb}.", "The seeds: {A} No. {sa}, {B} No. {sb}."]
+GOTW_MEDIAN = ["The week's median score was {med}, for context.", "For reference, the weekly median was {med}."]
+
+
+def gotw_text(wk, g, mf):
+    """90-150 words on the Game of the Week: result, who carried it, what it means, what's next. Every
+    sentence stands alone, the winner's score comes first, and no phrasing repeats the rest of the recap."""
     a, b = (g["a"], g["b"]) if g["ap"] >= g["bp"] else (g["b"], g["a"])
-    fa, fb = mfacts[a], mfacts[b]
+    fa, fb = mf[a], mf[b]
     A, B = wk.name(a), wk.name(b)
     d = wk.dec(g)
-    sa, sb = max(g["ap"], g["bp"]), min(g["ap"], g["bp"])
-    m = sa - sb
-    nums = [sa, sb, m, wk.n]
+    sa_, sb_ = max(g["ap"], g["bp"]), min(g["ap"], g["bp"])
+    m = dgap(sa_, sb_, d)
     v = wk.voice
-    core, extra = [], []
-    core.append(v.pick("gotw-open", {
-        "broadcast": [f"{A} vs. {B} was the week's marquee game, and it delivered.",
-                      f"The Game of the Week put {A} and {B} in the same ring."],
-        "hype": [f"{A} vs. {B} had everything, and it lived up to the billing!"],
-        "analyst": [f"Game of the Week: {A} ({wk.team(a)}) vs. {B} ({wk.team(b)})."],
-        "roast": [f"{A} vs. {B} was billed as the Game of the Week, and somebody had to win it."]}, "gotw"))
-    if sa == sb:
-        core.append(f"It ended level at {pts(sa, d)}.")
+    kw = dict(A=A, B=B, ta=wk.team(a), tb=wk.team(b), sa=num(sa_, d), sb=num(sb_, d), m=num(m, d), N=wk.n)
+    parts = []  # (slot, text, numbers, droppable order: 0 = core)
+
+    def add(slot, family, tpls, extra, nums, drop=0, key="gotw"):
+        k = dict(kw, **extra)
+        t = v.pick("gotw-" + family, tpls, key, lambda x: _fmt(x, **k))
+        if t:
+            parts.append([slot, t, nums, drop])
+        return t
+    add(0, "open", GOTW_OPEN, {}, [])
+    if sa_ == sb_:
+        add(1, "tie", GOTW_TIE, {}, [sa_, q(sa_, d)])
     else:
-        verb = v.pick("gotw-verb", verb_win(m), "gotw")
-        core.append(f"{A} ({wk.team(a)}) {verb} {B} ({wk.team(b)}) {pts(sa, d)}-{pts(sb, d)}, a {margin_str(m)}-point margin.")
+        verb = random.Random(f"{wk.season}-{wk.week}-{wk.tone}-gotw").choice(verb_win(float(m)))
+        add(1, "result", GOTW_RESULT, {"v": verb}, [sa_, sb_, m])
     if fa.get("top") and fb.get("top"):
         pa_, pb_ = fa["top"].data["p"], fb["top"].data["p"]
-        core.append(f"{pa_['name']} ({posf(pa_['pos'])}) led {A} with {pts(pa_['pts'])}, while {pb_['name']} ({posf(pb_['pos'])}) "
-                    f"paced {B} with {pts(pb_['pts'])}.")
-        nums += [pa_["pts"], pb_["pts"]]
+        add(10, "top", GOTW_TOP, dict(pa=pa_["name"], posa=posf(pa_["pos"]), ppa=num(pa_["pts"]), pb=pb_["name"],
+                                      posb=posf(pb_["pos"]), ppb=num(pb_["pts"])), [pa_["pts"], pb_["pts"]])
     else:
         ra, rb = wk.rank[a], wk.rank[b]
-        core.append(f"{A}'s {pts(sa, d)} ranked {S.ordinal(ra)} of {wk.n} this week; {B}'s {pts(sb, d)} ranked {S.ordinal(rb)}.")
-        nums += [ra, rb]
+        add(10, "rank", GOTW_RANK, dict(ra=ordinal(ra), rb=ordinal(rb)), [ra, rb, wk.n, sa_, sb_, q(sa_, d), q(sb_, d)])
     ap_a, ap_b = wk.allplay[a], wk.allplay[b]
-    extra.append(f"In the all-play, {A} went {ap_a['w']}-{ap_a['l']} and {B} went {ap_b['w']}-{ap_b['l']}.")
-    nums += rec_nums(ap_a) + rec_nums(ap_b)
+    add(30, "allplay", GOTW_ALLPLAY, dict(aw=ap_a["w"], al=ap_a["l"], bw=ap_b["w"], bl=ap_b["l"]), rec_nums(ap_a) + rec_nums(ap_b), drop=3)
     hh = wk.lg.h2h(a, b, (wk.season, wk.week))
-    r = hh["record"]
-    nums += rec_nums(r)
-    if r["w"] > r["l"]:
-        core.append(f"{A} now leads the all-time series {rec_str(r)}.")
-    elif r["w"] < r["l"]:
-        core.append(f"{B} still leads the all-time series {r['l']}-{r['w']}" + (f"-{r['t']}" if r["t"] else "") + ".")
-    else:
-        core.append(f"The all-time series is level at {rec_str(r)}.")
+    run_k, run_dir = 0, None
+    if hh["streak"] and hh["streak"][0] in "WL" and int(hh["streak"][1:]) >= 2:
+        run_k, run_dir = int(hh["streak"][1:]), hh["streak"][0]
+    series = v.pick("gotw-series", h2h_options(wk, A, B, hh["record"], run_k, run_dir) + gotw_series(A, B, hh["record"]), "gotw")
+    if series:
+        parts.append([39, series, rec_nums(hh["record"]) + [run_k, sum(hh["record"].values())], 0])
     for pid, f in ((a, fa), (b, fb)):
+        X = wk.name(pid)
         for x in f["list"]:
             if x.type == "odds" and x.kind in ("up", "down"):
-                extra.append(f"{wk.name(pid)}'s playoff odds moved from {x.data['p0']} to {x.data['p1']}.")
-                nums += x.numbers
+                add(41, "odds", GOTW_ODDS, dict(X=X, p0=x.data["p0"], p1=x.data["p1"]), x.numbers, drop=2, key=pid)
             elif x.type == "odds" and x.kind in ("clinched", "clinched_l"):
-                extra.append(f"{wk.name(pid)} has clinched a playoff spot.")
+                add(41, "clinch", GOTW_CLINCH, dict(X=X), [], drop=1, key=pid)
             elif x.type == "odds" and x.kind == "eliminated":
-                extra.append(f"{wk.name(pid)} is now mathematically eliminated.")
+                add(41, "elim", GOTW_ELIM, dict(X=X), [], drop=1, key=pid)
             elif x.type == "upset":
-                extra.append(f"Before kickoff, {wk.name(pid)} had a {x.data['wp']} chance to win.")
-                nums += x.numbers
+                add(24, "upset", GOTW_UPSET, dict(X=X, wp=x.data["wp"]), x.numbers, drop=2, key=pid)
             elif x.type == "optimal" and x.kind == "would_have_won":
-                extra.append(f"{wk.name(pid)} will wince at the bench: the optimal lineup scored {x.data['opt']}.")
-                nums += x.numbers
+                add(13, "bench", GOTW_BENCH, dict(X=X, opt=x.data["opt"]), x.numbers, drop=2, key=pid)
             elif x.type == "playoff" and x.kind in ("champion", "advance", "out", "runner_up"):
-                extra.insert(0, render_fact(wk, pid, x, mfacts[pid]["base"]))
-                nums += x.numbers
+                t = render_fact(wk, pid, x, f["base"])
+                if t:
+                    parts.append([22, t, x.numbers, 1])
     proj_a = g.get("ap_proj") if g["a"] == a else g.get("bp_proj")
     proj_b = g.get("bp_proj") if g["a"] == a else g.get("ap_proj")
     if proj_a and proj_b:
-        extra.append(f"Yahoo had projected {pts(proj_a)} for {A} and {pts(proj_b)} for {B}.")
-        nums += [proj_a, proj_b]
+        add(35, "proj", GOTW_PROJ, dict(pa=num(proj_a), pb=num(proj_b)), [proj_a, proj_b], drop=5)
     if g["type"] == "regular":
         st = wk.sv.standings(wk.week)
-        extra.append(f"That leaves {A} at {rec_str(st[a]['record'])} and {B} at {rec_str(st[b]['record'])}.")
-        nums += rec_nums(st[a]["record"]) + rec_nums(st[b]["record"])
-    nxt = []
+        add(40, "stand", GOTW_STAND, dict(reca=rec_str(st[a]["record"]), recb=rec_str(st[b]["record"])),
+            rec_nums(st[a]["record"]) + rec_nums(st[b]["record"]), drop=4)
+    g_a, g_b = _next_game(wk, a), _next_game(wk, b)
+    if g_a and g_b:
+        X, Y = wk.name(S.side(g_a, a)[1]), wk.name(S.side(g_b, b)[1])
+        if S.side(g_a, a)[1] == b:
+            add(90, "next1", ["{A} and {B} meet again next week.", "A rematch awaits: {A} and {B} play again next week."], {}, [])
+        else:
+            add(90, "next2", GOTW_NEXT2, dict(X=X, Y=Y), [])
+    elif g_a or g_b:
+        who, g2 = (a, g_a) if g_a else (b, g_b)
+        add(90, "next1", GOTW_NEXT1, dict(A=wk.name(who), X=wk.name(S.side(g2, who)[1])), [])
+
+    def text():
+        return " ".join(p[1] for p in sorted(parts, key=lambda p: p[0]))
+    pads = []
     for pid in (a, b):
-        g2 = _next_game(wk, pid)
-        if g2:
-            nxt.append(f"{wk.name(pid)} meets {wk.name(S.side(g2, pid)[1])}")
-    closer = ("Next week, " + " and ".join(nxt) + ".") if nxt else ""
-    pad = []
-    for pid in (a, b):
-        seq = wk.sv.results_seq(pid, wk.week)
-        st_ = S.streak_of(seq)
+        st_ = S.streak_of(wk.sv.results_seq(pid, wk.week))
         if st_ and st_[0] in "WL" and int(st_[1:]) >= 2:
             k = int(st_[1:])
-            pad.append(f"{wk.name(pid)} has now {'won' if st_[0] == 'W' else 'lost'} {k} straight.")
-            nums.append(k)
+            pads.append((20, "streak", GOTW_STREAK, dict(X=wk.name(pid), k=k, won="won" if st_[0] == "W" else "lost"), [k], pid))
     pw = wk.sv.power().get(wk.week, {})
     if a in pw and b in pw:
-        pad.append(f"The power rankings have {A} at No. {pw[a]['rank']} and {B} at No. {pw[b]['rank']}.")
-        nums += [pw[a]["rank"], pw[b]["rank"]]
+        pads.append((48, "power", GOTW_POWER, dict(pa=pw[a]["rank"], pb=pw[b]["rank"]), [pw[a]["rank"], pw[b]["rank"]], "gotw"))
     elo = wk.lg.elo_as_of(wk.season, wk.week)
     if a in elo and b in elo:
-        pad.append(f"Their Elo ratings now read {elo[a]:.0f} and {elo[b]:.0f}.")
-        nums += [round(elo[a]), round(elo[b])]
-    parts = core + extra
-    while pad and wc(" ".join(parts + [closer])) < 90:
-        parts.append(pad.pop(0))
-    while extra and wc(" ".join(parts + [closer])) > 150:
-        extra.pop()
-        parts = core + extra
-    return " ".join(x for x in parts + [closer] if x), nums
+        pads.append((51, "elo", GOTW_ELO, dict(ea=num(elo[a], 0), eb=num(elo[b], 0)), [q(elo[a], 0), q(elo[b], 0)], "gotw"))
+    if g["type"] != "regular":
+        sf = wk.sv.seeds_final()
+        if sf.get(a) and sf.get(b):
+            pads.insert(0, (5, "seeds", GOTW_SEEDS, dict(sa=sf[a], sb=sf[b]), [sf[a], sf[b]], "gotw"))
+    comb = q(sa_, d) + q(sb_, d)
+    pads.append((32, "combined", GOTW_COMBINED, dict(c=num(comb, d)), [comb], "gotw"))
+    if wk.median is not None:
+        pads.append((33, "median", GOTW_MEDIAN, dict(med=num(wk.median)), [wk.median], "gotw"))
+    for slot, fam, tpls, extra, nums, key in pads:
+        if wc(text()) >= 90:
+            break
+        add(slot, fam, tpls, extra, nums, drop=6, key=key)
+    while wc(text()) > 150:
+        cand = [p for p in parts if p[3]]
+        if not cand:
+            break
+        worst = max(cand, key=lambda p: (p[3], p[0]))
+        parts.remove(worst)
+        v.release(worst[1])
+    return text(), [x for p in parts for x in p[2]]
+
+
+def _award_dec(wk, a):
+    """Decimals for an award: the one stored with it, else its team's game (2 in a close pair)."""
+    i = a["info"]
+    if "dec" in i:
+        return i["dec"]
+    g = wk.game_of(a["pid"])
+    return wk.dec(g) if g else 1
 
 
 def award_context(wk, a):
-    """25 words or fewer of context for one award, with the numbers used."""
+    """25 words or fewer of context for one award, with the numbers used. Scores carry the same decimals
+    as everywhere else in the recap, and every gap is computed from the numbers shown."""
     i = a["info"]
     pid = a["pid"]
+    d = _award_dec(wk, a)
     sc = wk.score.get(pid)
-    kw = {"s": pts(sc) if sc is not None else "", "o": wk.name(i["opp"]) if i.get("opp") else ""}
-    nums = [sc] if sc is not None else []
+    kw = {"s": num(sc, d) if sc is not None else "", "o": wk.name(i["opp"]) if i.get("opp") else "", "N": wk.n}
+    nums = [sc, q(sc, d), wk.n] if sc is not None else [wk.n]
     if "allplay" in i:
         ap = i["allplay"]
         kw.update(w=ap["w"], l=ap["l"], tt=f"-{ap['t']}" if ap["t"] else "")
         nums += rec_nums(ap)
     if "ws" in i:
-        dec = 2 if abs(i["ws"] - i["ls"]) < 0.1 else 1
-        kw.update(ws=pts(i["ws"], dec), ls=pts(i["ls"], dec), m=margin_str(abs(i["ws"] - i["ls"])))
-        nums += [i["ws"], i["ls"], abs(i["ws"] - i["ls"])]
+        ws, ls, mt, dd = S.pair_text(i["ws"], i["ls"])
+        kw.update(ws=ws, ls=ls, m=mt)
+        nums += [i["ws"], i["ls"], dgap(i["ws"], i["ls"], dd)]
+    elif "ls" in i and sc is not None:
+        kw.update(ws=num(sc, d), ls=num(i["ls"], d))
+        nums += [i["ls"]]
     if "rank" in i:
-        kw.update(rk=S.ordinal(i["rank"]), N=wk.n)
-        nums += [i["rank"], wk.n]
+        rk = i["rank"]
+        kw.update(rk=ordinal(rk), rkb="best" if rk == 1 else ordinal(rk) + "-best")
+        nums += [rk]
     if "optimal" in i:
-        kw.update(opt=pts(i["optimal"]))
+        kw.update(opt=num(i["optimal"], d))
         nums.append(i["optimal"])
     if "opp_score" in i:
-        kw.update(os=pts(i["opp_score"]), by=pts(i["optimal"] - i["opp_score"]))
-        nums += [i["opp_score"], i["optimal"] - i["opp_score"]]
+        kw.update(os=num(i["opp_score"], d), by=num(dgap(i["optimal"], i["opp_score"], d), d))
+        nums += [i["opp_score"], dgap(i["optimal"], i["opp_score"], d)]
     if "player" in i:
-        kw.update(player=i["player"], pos=posf(i.get("pos", "")), pp=pts(i.get("pts", float(a["value"]) if a["value"].replace(".", "").isdigit() else 0)))
-        nums.append(i.get("pts", float(a["value"]) if a["value"].replace(".", "").isdigit() else 0))
+        pp = i.get("pts")
+        if pp is None:
+            nv = numbers_in(a["value"])
+            pp = nv[0][1] if nv else 0
+        kw.update(player=i["player"], pos=posf(i.get("pos", "")), pp=num(pp))
+        nums.append(pp)
     if "wp" in i:
-        s_, v_ = pct_str(i["wp"])
+        s_, v_, _ = odds_bits(i["wp"])
         kw.update(wp=s_, src="Yahoo" if i.get("source") == "yahoo" else "Elo")
-        nums += [i["wp"], v_]
+        nums += [v_]
     if "share" in i:
-        s_, v_ = pct_str(i["share"])
-        kw["share"] = s_
-        nums += [i["share"], v_]
+        kw["share"] = S.share_pct(i["share"])
+        nums += [_amnum(kw["share"])]
     if "eff" in i:
-        s_, v_ = pct_str(i["eff"])
-        kw["eff"] = s_
-        nums += [i["eff"], v_]
+        kw["eff"] = S.share_pct(i["eff"])
+        nums += [_amnum(kw["eff"])]
     if "proj" in i:
-        kw.update(proj=pts(i["proj"]), d=pts(abs(i["score"] - i["proj"])))
-        nums += [i["proj"], abs(i["score"] - i["proj"])]
+        dd = dgap(i["score"], i["proj"], d)
+        kw.update(proj=num(i["proj"], d), sd=signed(dd, d), d=num(abs(dd), d))
+        nums += [i["proj"], abs(dd)]
     if "starters" in i:
-        kw.update(bench=pts(float(a["value"])), st=pts(i["starters"]))
-        nums += [float(a["value"]), i["starters"]]
+        kw.update(bench=num(i.get("bench", 0), d), st=num(i["starters"], d))
+        nums += [i.get("bench", 0), i["starters"]]
     if "since" in i:
         kw.update(fw=i["since"], how={"add": "pickup", "trade": "trade pickup"}.get(i.get("how"), "pickup"))
         nums.append(i["since"])
-    text = _fmt(wk.voice.pick("award-" + a["id"], AWARD_CONTEXT.get(a["id"], [""]), pid), **kw)
+    text = wk.voice.pick("award-" + a["id"], AWARD_CONTEXT.get(a["id"], []), pid, lambda x: _fmt(x, **kw)) or ""
     if wc(text) > 25:
         text = " ".join(text.split()[:25]).rstrip(",;:") + "."
     if wk.banned_hit([pid, i.get("opp")], text):
-        text = f"Scored {kw['s']}." if kw["s"] else ""
+        wk.voice.release(text)
+        text = ""
     return text, nums
 
 
-def headline_and_lede(wk, awards, gotw, mf, target, belt_change, ceremony=None):
-    """Headline (70 characters or fewer) and a 2-3 sentence lede, with the numbers used."""
+# --------------------------------------------------------------------------- headline and lede
+
+# Headlines are in sentence case: the first word capitalized, then only names (managers, teams, the Plate's
+# name, the Belt). Each story type has several patterns, rotated by week, so no pattern dominates a season.
+HEAD_MAIN = {
+    "plate_first": ["{L} gets {pm}", "{PC} goes to {L}", "{L} finishes last and takes {pm}"],
+    "plate_repeat": ["{PC} stays with {L}", "{L} keeps {pm} for another year", "{L} finishes last again and keeps {pm}"],
+    "plate_clinch": ["{L} locks up {pm}", "{PC} is headed to {L}", "{L} clinches last place and {pm}"],
+    "title": ["{A} wins the {season} title", "{A} is the {season} champion", "{A} beats {B} for the {season} title",
+              "{A} takes the {season} crown"],
+    "clinch": ["{X} clinches a playoff spot", "{X} punches a playoff ticket", "{X} locks up a playoff berth"],
+    "clinch2": ["{X} clinch playoff spots", "{X} lock up playoff berths", "{X} punch playoff tickets"],
+    "elim": ["{X} is eliminated from playoff contention", "{X} falls out of the playoff race", "{X}'s playoff hopes are over"],
+    "elim2": ["{X} are eliminated from playoff contention", "{X} fall out of the playoff race"],
+    "record_high": ["{A} sets a league record with {s}", "Record book: {A} hangs {s} on {B}",
+                    "{A}'s {s} is the highest score in league history"],
+    "record_margin": ["{A} beats {B} by {m}, a league record", "Record book: {A} wins by {m}"],
+    "record_low": ["{A}'s {s} is a new league low", "Record book: {A} sinks to {s}"],
+    "upset": ["{A} stuns {B} as a {p} underdog", "Upset: {A} beats {B} with {p} pregame odds",
+              "{A} takes down {B} despite {p} pregame odds"],
+    "top": ["{A} drops {s} on {B}", "{A} tops the league with {s}", "{A} hangs {s} on {B}", "{A} leads all scorers with {s}",
+            "Top score of the week: {A} with {s}", "{A} posts {s}, the week's best", "{A}'s {s} paces the league"],
+}
+HEAD_SECOND = {
+    "lowest": ["{T} bottoms out at {s}"],
+    "low": ["{T} stumbles at {s}", "{T} stalls at {s}", "{T} is stuck at {s}"],
+    "blowout": ["{W} routs {L} by {m}", "{W} beats {L} by {m}"],
+    "nail": ["{W} edges {L} by {m}", "{W} survives {L} by {m}"],
+    "belt": ["{W} takes the Belt from {L}", "the Belt goes to {W}"],
+    "plate": ["{L} gets {pm}", "{pm} goes to {L}"],
+    "plate_repeat": ["{L} keeps {pm}", "{pm} stays with {L}"],
+}
+
+
+def _names(xs):
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
+
+
+def headline(wk, awards, mf, target, belt_change, ceremony):
+    """(headline of 70 characters or fewer, pattern id, numbers). Priority: the Plate decided, the title
+    decided, clinches and eliminations, league records, a big upset (winner's pregame odds 25% or less),
+    then the top score; a second clause adds the low score, a blowout, a nail-biter or the Belt."""
     by = {a["id"]: a for a in awards}
-    nums = []
-    top = by.get("top_dog")
-    heads = []
-    records = [(p, f) for p, x in mf.items() for f in x["list"] if f.type == "record" and f.kind in ("league_high", "league_margin")]
-    champ = [(p, f) for p, x in mf.items() for f in x["list"] if f.type == "playoff" and f.kind == "champion"]
-    if champ:
-        p, f = champ[0]
-        heads.append((f"{wk.name(p)} Wins The {wk.season} Title", [wk.season]))
-    if records:
-        p, f = records[0]
-        heads.append((f"Record Book: {wk.name(p)} Hangs {pts(mf[p]['me'])}" if f.kind == "league_high"
-                      else f"{wk.name(p)} Wins By {margin_str(mf[p]['margin'])}, A League Record", f.numbers))
-    if by.get("upset"):
-        u = by["upset"]
-        s_, v_ = pct_str(u["info"]["wp"])
-        heads.append((f"{wk.name(u['pid'])} Stuns {wk.name(u['info']['opp'])} As A {s_} Underdog", [u["info"]["wp"], v_]))
-    if belt_change:
-        w_, l_ = belt_change
-        heads.append((f"New Belt Holder: {wk.name(w_)} Takes It From {wk.name(l_)}", []))
-    if top:
-        o = top["info"]["opp"]
-        heads.append((f"{wk.name(top['pid'])} Drops {pts(wk.score[top['pid']])} On {wk.name(o)}", [wk.score[top["pid"]]]))
-    nb = by.get("nail_biter")
-    if nb and float(nb["value"]) < 2:
-        heads.append((f"{wk.name(nb['pid'])} Survives {wk.name(nb['info']['opp'])} By {margin_str(float(nb['value']))}", [float(nb["value"])]))
-    second = None
-    if target and target in wk.score and (not top or target != top["pid"]):
-        low = min(wk.score.values())
-        verb = "Bottoms Out At" if wk.score[target] == low else "Stumbles At"
-        second = (f"{wk.name(target)} {verb} {pts(wk.score[target])}", [wk.score[target]])
+    pname = wk.lg.plate_name()
+    pm = S.plate_mid(pname)
+    rot = wk.season + wk.week
+    cands = []  # (kind, format values, numbers, subject pids)
+
+    def facts_of(ftype, kinds):
+        return [(p, f) for p in sorted(mf) for f in mf[p]["list"] if f.type == ftype and f.kind in kinds]
     if ceremony:
-        pname = wk.lg.plate_name()
-        second = (f"{wk.name(ceremony['pid'])} Gets {pname}" if not ceremony["repeat"] else f"{pname} Stays With {wk.name(ceremony['pid'])}", [])
-    head, hn = heads[0] if heads else (f"Week {wk.week} In The Books", [wk.week])
-    if second and len(head) + 2 + len(second[0]) <= 70:
-        head, hn = head + "; " + second[0], hn + second[1]
-    if len(head) > 70:
-        head = head[:67].rstrip() + "..."
-    nums += hn + [wk.week]
-    # lede
+        cands.append(("plate_repeat" if ceremony["repeat"] else "plate_first", dict(L=wk.name(ceremony["pid"])), [], [ceremony["pid"]]))
+    pc = facts_of("plate_clinched", ("",))
+    if pc and not ceremony:
+        cands.append(("plate_clinch", dict(L=wk.name(pc[0][0])), [], [pc[0][0]]))
+    ch = facts_of("playoff", ("champion",))
+    if ch:
+        p = ch[0][0]
+        cands.append(("title", dict(A=wk.name(p), B=wk.name(mf[p]["opp"]), season=wk.season), [wk.season], [p, mf[p]["opp"]]))
+    cl = [p for p, _ in facts_of("odds", ("clinched", "clinched_l"))]
+    el = [p for p, _ in facts_of("odds", ("eliminated",))]
+    if cl:
+        cands.append(("clinch" if len(cl) == 1 else "clinch2", dict(X=_names([wk.name(p) for p in cl[:3]])), [], cl))
+    if el:
+        cands.append(("elim" if len(el) == 1 else "elim2", dict(X=_names([wk.name(p) for p in el[:3]])), [], el))
+    for p, f in facts_of("record", ("league_high", "league_margin", "league_low")):
+        x = mf[p]
+        k = {"league_high": "record_high", "league_margin": "record_margin", "league_low": "record_low"}[f.kind]
+        cands.append((k, dict(A=wk.name(p), B=wk.name(x["opp"]), s=x["base"]["s"], m=x["base"]["m"]),
+                      [x["me"], q(x["me"], x["d"]), x["margin"]], [p, x["opp"]]))
+    u = by.get("upset")
+    if u and u["info"]["wp"] <= 0.25:
+        p_, pv, _ = odds_bits(u["info"]["wp"])
+        cands.append(("upset", dict(A=wk.name(u["pid"]), B=wk.name(u["info"]["opp"]), p=p_), [pv], [u["pid"], u["info"]["opp"]]))
+    top = by.get("top_dog")
+    if top:
+        p = top["pid"]
+        cands.append(("top", dict(A=wk.name(p), B=wk.name(mf[p]["opp"]), s=mf[p]["base"]["s"]), [mf[p]["me"], q(mf[p]["me"], mf[p]["d"])],
+                      [p, mf[p]["opp"]]))
+    if not cands:
+        return f"Week {wk.week} is in the books", "plain.0", [wk.week]
+    kind, kw, nums, subj = cands[0]
+    kw = dict(kw, pm=pm, PC=pname)
+    tpls = HEAD_MAIN[kind]
+    order = [(rot + i) % len(tpls) for i in range(len(tpls))]
+    main, idx = None, 0
+    for i in order:
+        t = _fmt(tpls[i], **kw)
+        if t and len(t) <= 70:
+            main, idx = t, i
+            break
+    if not main:
+        main, idx = _fmt(tpls[order[0]], **kw)[:70].rstrip(), order[0]
+    # the second clause
+    seconds = []
+    if ceremony and kind not in ("plate_first", "plate_repeat"):
+        cp = ceremony["pid"]
+        seconds.append(("plate_repeat" if ceremony["repeat"] else "plate", dict(L=wk.name(cp)), [], cp))
+    opts = []
+    if target and target in wk.score and target not in subj and mf[target]["result"] == "L":
+        lowest = wk.score[target] == min(wk.score.values())
+        x = mf[target]
+        opts.append(("lowest" if lowest and rot % 2 == 0 else "low", dict(T=wk.name(target), s=x["base"]["s"]), [x["me"], q(x["me"], x["d"])], target))
+    bl = by.get("blowout")
+    if bl and bl["pid"] not in subj and bl["info"]["opp"] not in subj:
+        ws, ls, mt, dd = S.pair_text(bl["info"]["ws"], bl["info"]["ls"])
+        if dgap(bl["info"]["ws"], bl["info"]["ls"], dd) >= 40:
+            opts.append(("blowout", dict(W=wk.name(bl["pid"]), L=wk.name(bl["info"]["opp"]), m=mt), [dgap(bl["info"]["ws"], bl["info"]["ls"], dd)], bl["pid"]))
+    nb = by.get("nail_biter")
+    if nb and nb["pid"] not in subj and nb["info"]["opp"] not in subj:
+        ws, ls, mt, dd = S.pair_text(nb["info"]["ws"], nb["info"]["ls"])
+        if dgap(nb["info"]["ws"], nb["info"]["ls"], dd) < 2:
+            opts.append(("nail", dict(W=wk.name(nb["pid"]), L=wk.name(nb["info"]["opp"]), m=mt), [dgap(nb["info"]["ws"], nb["info"]["ls"], dd)], nb["pid"]))
+    if belt_change and belt_change[0] not in subj and belt_change[1] not in subj:
+        opts.append(("belt", dict(W=wk.name(belt_change[0]), L=wk.name(belt_change[1])), [], belt_change[0]))
+    if opts:
+        k0 = rot % len(opts)
+        seconds += opts[k0:] + opts[:k0]
+    head, hn = main, list(nums)
+    for sk, skw, snums, _ in seconds:
+        stp = HEAD_SECOND[sk]
+        t = _fmt(stp[(rot // 2) % len(stp)], **dict(skw, pm=pm))
+        if t and len(main) + 2 + len(t) <= 70:
+            head, hn = main + "; " + t, hn + snums
+            break
+    return head, f"{kind}.{idx}", hn + [wk.week]
+
+
+LEDE_TOP = {"broadcast": ["{A} owned Week {w}, posting {s} points and a {aw}-{al} all-play mark against {B}.",
+                          "Week {w} belonged to {A}, whose {s} topped the league and beat {B}.",
+                          "Nobody scored more in Week {w} than {A}, who put up {s} against {B}."],
+            "hype": ["WEEK {w} WAS ALL {AU}: {s} points and a {aw}-{al} all-play week!", "{A} lit up Week {w} with {s} points against {B}!"],
+            "analyst": ["Week {w}'s top score was {A}'s {s} ({aw}-{al} all-play) against {B}.",
+                        "{A} led Week {w} with {s} points against {B}, a {aw}-{al} all-play result."],
+            "roast": ["{A} put up {s} in Week {w}, a {aw}-{al} all-play week, so brace for the victory lap.",
+                      "{A} scored {s} against {B} in Week {w}, and the group chat will hear about it all week."]}
+LEDE_LOWEST = {"broadcast": ["At the other end, {T} managed {s} in a loss to {o}, the week's lowest score.",
+                             "{T} had the rough afternoon: {s} points, the week's low, and a loss to {o}."],
+               "hype": ["{T} hit a wall at {s}, the week's low, but there's always next week."],
+               "analyst": ["The low end: {T}, {s} ({rk} of {N}), a loss to {o}."],
+               "roast": ["Meanwhile {T} scored {s}, dead last of {N}, and {o} said thank you.",
+                         "{T} brought {s} points, the week's worst, to a game against {o}."]}
+LEDE_LOW = {"broadcast": ["{T} had a rough afternoon too: {s} points, {rk} of {N}, and a loss to {o}.",
+                          "{T} managed just {s} in a loss to {o}, {rk} of {N}."],
+            "hype": ["{T} stalled at {s} against {o}, but there's always next week."],
+            "analyst": ["{T} scored {s} ({rk} of {N}) in a loss to {o}."],
+            "roast": ["Meanwhile {T} scored {s}, {rk} of {N}, and {o} said thank you.",
+                      "{T} brought {s} points to a game against {o}, {rk} of {N}."]}
+
+
+def lede(wk, awards, gotw, target, belt_change, ceremony):
+    """Two or three sentences: the top score, the week's roast target (superlatives only if earned), then
+    the money, the Plate, the Game of the Week or the Belt."""
+    by = {a["id"]: a for a in awards}
     v = wk.voice
-    lede = []
+    out, nums = [], []
+    top = by.get("top_dog")
     if top:
         p = top["pid"]
         ap = wk.allplay[p]
-        o = top["info"]["opp"]
-        s1 = v.pick("lede-top", {
-            "broadcast": [f"{wk.name(p)} owned Week {wk.week}, posting {pts(wk.score[p])} points and a {ap['w']}-{ap['l']} all-play mark against {wk.name(o)}.",
-                          f"Week {wk.week} belonged to {wk.name(p)}, whose {pts(wk.score[p])} topped the league and beat {wk.name(o)}."],
-            "hype": [f"WEEK {wk.week} WAS ALL {wk.name(p).upper()}: {pts(wk.score[p])} points and a {ap['w']}-{ap['l']} all-play week!"],
-            "analyst": [f"Week {wk.week}'s top score was {wk.name(p)}'s {pts(wk.score[p])} ({ap['w']}-{ap['l']} all-play) against {wk.name(o)}."],
-            "roast": [f"{wk.name(p)} put up {pts(wk.score[p])} in Week {wk.week}, a {ap['w']}-{ap['l']} all-play week, so brace for the victory lap."]}, "lede")
-        lede.append(s1)
-        nums += [wk.score[p]] + rec_nums(ap) + [wk.week]
-    if target and target in wk.score:
+        g = wk.game_of(p)
+        d = wk.dec(g)
+        o = S.side(g, p)[1]
+        kw = dict(A=wk.name(p), AU=wk.name(p).upper(), B=wk.name(o), w=wk.week, s=num(wk.score[p], d), aw=ap["w"], al=ap["l"])
+        t = v.pick("lede-top", LEDE_TOP, "lede", lambda x: _fmt(x, **kw))
+        if t:
+            out.append(t)
+            nums += [wk.score[p], q(wk.score[p], d), wk.week] + rec_nums(ap)
+    if target and target in wk.score and (not top or target != top["pid"]):
         g = wk.game_of(target)
         me, o, op, _, _ = S.side(g, target)
-        rk = wk.rank[target]
-        s2 = v.pick("lede-target", {
-            "broadcast": [f"At the other end, {wk.name(target)} managed {pts(me)} in a loss to {wk.name(o)}, {S.ordinal(rk)} of {wk.n}.",
-                          f"{wk.name(target)} had the rough afternoon: {pts(me)} points and a loss to {wk.name(o)}."],
-            "hype": [f"{wk.name(target)} hit a wall at {pts(me)}, but there's always next week."],
-            "analyst": [f"The low end: {wk.name(target)}, {pts(me)} ({S.ordinal(rk)} of {wk.n}), a loss to {wk.name(o)}."],
-            "roast": [f"Meanwhile {wk.name(target)} scored {pts(me)}, {S.ordinal(rk)} of {wk.n}, and {wk.name(o)} said thank you.",
-                      f"{wk.name(target)} brought {pts(me)} points to a game against {wk.name(o)}, {S.ordinal(rk)} of {wk.n}."]}, "lede")
-        if not wk.banned_hit([target], s2):
-            lede.append(s2)
-            nums += [me, rk, wk.n]
+        if me < op:
+            d = wk.dec(g)
+            rk = wk.rank[target]
+            lowest = me == min(wk.score.values())
+            kw = dict(T=wk.name(target), s=num(me, d), o=wk.name(o), rk=ordinal(rk), N=wk.n)
+            t = v.pick("lede-low", LEDE_LOWEST if lowest else LEDE_LOW, "lede", lambda x: _fmt(x, **kw))
+            if t and not wk.banned_hit([target], t):
+                out.append(t)
+                nums += [me, q(me, d), rk, wk.n]
+            elif t:
+                v.release(t)
     pu = wk.lg.purse(wk.season)
-    payday = pu and pu["results"] and wk.week == max(wk.sv.final_weeks or [0])
-    if payday:
+    third = None
+    if pu and pu["results"] and wk.week == max(wk.sv.final_weeks or [0]):
         bits = [f"{wk.name(r['pid'])} {money(r['amount'])}" for r in pu["results"] if r["pid"] and r["amount"]]
         if bits:
-            lede.append("The money: " + ", ".join(bits) + ".")
+            third = "The money: " + ", ".join(bits) + "."
             nums += [r["amount"] for r in pu["results"]]
     elif ceremony:
         st = wk.sv.standings(wk.sv.reg_weeks)[ceremony["pid"]]["record"]
         pm = S.plate_mid(wk.lg.plate_name())
-        lede.append(f"And the regular season is in the books: {wk.name(ceremony['pid'])} finishes last at {rec_str(st)} and gets {pm}.")
+        third = f"The regular season is in the books, and {wk.name(ceremony['pid'])} finishes last at {rec_str(st)} and gets {pm}."
         nums += rec_nums(st)
-    elif gotw is not None and gotw.get("ap") is not None:
+    elif gotw is not None and gotw.get("ap") is not None and gotw["ap"] != gotw["bp"]:
         a, b = (gotw["a"], gotw["b"]) if gotw["ap"] >= gotw["bp"] else (gotw["b"], gotw["a"])
-        d = wk.dec(gotw)
-        sa, sb = max(gotw["ap"], gotw["bp"]), min(gotw["ap"], gotw["bp"])
-        lede.append(f"The Game of the Week went to {wk.name(a)}, {pts(sa, d)}-{pts(sb, d)} over {wk.name(b)}.")
-        nums += [sa, sb]
+        ws, ls, _, dd = S.pair_text(max(gotw["ap"], gotw["bp"]), min(gotw["ap"], gotw["bp"]))
+        third = v.pick("lede-gotw", [f"The Game of the Week went to {wk.name(a)}, {ws}-{ls} over {wk.name(b)}.",
+                                     f"{wk.name(a)} took the Game of the Week from {wk.name(b)}, {ws}-{ls}."], "lede")
+        if third:
+            out.append(third)
+            third = None
+        nums += [gotw["ap"], gotw["bp"]]
     elif belt_change:
-        lede.append(f"And the Belt changed hands: {wk.name(belt_change[0])} has it now.")
-    return head, " ".join(lede[:3]), nums
+        third = f"The Belt changed hands: {wk.name(belt_change[0])} took it from {wk.name(belt_change[1])}."
+    if third and v.book.claim(third):
+        out.append(third)
+    return " ".join(out[:3]), nums
 
 
 # --------------------------------------------------------------------------- the facts check
@@ -1695,7 +2109,7 @@ def numbers_in(text, names=()):
         if n and any(c.isdigit() for c in n):
             text = text.replace(n, " ")
     out = []
-    for m in _NUM.finditer(text):
+    for m in _NUM.finditer(text or ""):
         whole, frac, pc = m.group(1), m.group(2), m.group(3)
         v = float(whole.replace(",", "") + ("." + frac if frac else ""))
         out.append((m.group(0), v, len(frac) if frac else 0, bool(pc)))
@@ -1703,15 +2117,14 @@ def numbers_in(text, names=()):
 
 
 def traceable(v, d, is_pct, pool):
+    """Is a number shown with d decimals one of the registered numbers, rounded by the display rule?"""
     for n in pool:
         if n is None or isinstance(n, bool):
             continue
         x = abs(float(n))
-        if abs(round(x, d) - v) < 1e-6:
+        if abs(float(q(x, d)) - v) < 1e-6:
             return True
-        if is_pct and abs(round(x * 100, d) - v) < 1e-6:
-            return True
-        if is_pct and abs(min(99, max(1, round(x * 100))) - v) < 1e-6 and 0 < x < 1:
+        if is_pct and 0 <= x <= 1 and abs(float(q(x * 100, d)) - v) < 1e-6:
             return True
     return False
 
@@ -1740,8 +2153,7 @@ def build_weekly(lg, season, week=None, tone="broadcast"):
         return _preview(lg, wk)
     recs = _records_before(wk)
     mf = {pid: manager_facts(wk, pid, recs) for pid in wk.score}
-    targets = roast_targets(lg, wk.season, wk.week)
-    target = targets.get(wk.week)
+    target = roast_targets(lg, wk.season, wk.week).get(wk.week)
     awards = S._week_awards_cached(lg, wk.season, wk.week)
     belt_before = None
     prior = [sw for sw in lg.belt()["after"] if sw < (wk.season, wk.week)]
@@ -1752,31 +2164,48 @@ def build_weekly(lg, season, week=None, tone="broadcast"):
     gotw = pick_gotw(wk)
     names = wk.entity_names()
     checks = []
+    # the power blurbs are the same ones /api/insights shows; the rest of the recap must not repeat them
+    blurbs = S.power_blurbs(lg, wk.season, wk.week)
+    for blurb, _ in blurbs.values():
+        wk.book.claim(blurb)
     # manager paragraphs, the biggest stories first (so the per-type cap leaves room for them)
     type_counts = defaultdict(int)
     order = sorted(mf, key=lambda p: (-max([f.weight for f in mf[p]["list"]] or [0]), p))
     managers = {}
     for pid in order:
-        text, used, unused = compose_paragraph(wk, pid, mf[pid], type_counts, target)
+        text, used, unused = compose_paragraph(wk, pid, mf[pid], type_counts)
         pool = [x for f in used for x in f.numbers]
         checks.append((f"managers[{pid}].paragraph", text, pool))
         f = mf[pid]
         managers[pid] = {"pid": pid, "team": wk.team(pid), "name": wk.name(pid), "result": f["result"],
-                         "score": S.r2(f["me"]), "opp": f["opp"], "opp_score": S.r2(f["op"]), "paragraph": text,
-                         "words": wc(text), "facts": [x.out(True) for x in used] + [x.out(False) for x in unused]}
+                         "score": S.r2(f["me"]), "opp": f["opp"], "opp_score": S.r2(f["op"]), "decimals": f["d"],
+                         "paragraph": text, "words": wc(text),
+                         "facts": [x.out(True) for x in used] + [x.out(False) for x in unused]}
     man_list = sorted(managers.values(), key=lambda m: (-m["score"], m["pid"]))
+    # game of the week
+    gotw_out = None
+    if gotw is not None:
+        gt, gn = gotw_text(wk, gotw, mf)
+        checks.append(("gotw.text", gt, gn))
+        hh = lg.h2h(gotw["a"], gotw["b"], (wk.season, wk.week))
+        gotw_out = {"a": gotw["a"], "b": gotw["b"], "ap": S.r2(gotw["ap"]), "bp": S.r2(gotw["bp"]), "decimals": wk.dec(gotw),
+                    "text": gt, "words": wc(gt),
+                    "series": {"a_wins": hh["record"]["w"], "b_wins": hh["record"]["l"], "ties": hh["record"]["t"]},
+                    "yahoo_flag": bool(gotw.get("gotw"))}
     # awards
     award_out = []
     for a in awards:
         ctx, nums = award_context(wk, a)
-        checks.append((f"awards[{a['id']}].context", ctx, nums + [float(a["value"].rstrip("%")) if a["value"].rstrip("%").replace(".", "").isdigit() else 0]))
+        checks.append((f"awards[{a['id']}].context", ctx, nums))
+        checks.append((f"awards[{a['id']}].value", a["value"], nums))
         award_out.append({"id": a["id"], "name": a["name"], "kind": a["kind"], "pid": a["pid"], "value": a["value"],
                           "context": ctx, "data": a["data"], "player": a["info"].get("player")})
         wk.league_facts.append({"type": "award", "id": a["id"], "pid": a["pid"], "numbers": nums})
-    # scoreboard
+    # scoreboard: winner first, close pairs to 2 decimals, the margin computed from the scores shown
     scoreboard = []
     for g in sorted(wk.games, key=lambda g: -(g["ap"] + g["bp"])):
-        m = abs(g["ap"] - g["bp"])
+        d = wk.dec(g)
+        m = abs(dgap(g["ap"], g["bp"], d))
         win, lose = (g["a"], g["b"]) if g["ap"] > g["bp"] else (g["b"], g["a"])
         tags = []
         if gotw is g:
@@ -1791,34 +2220,27 @@ def build_weekly(lg, season, week=None, tone="broadcast"):
                 tags.append("BLOWOUT")
             if wk.score[lose] > 0 and wk.score[win] >= 2 * wk.score[lose]:
                 tags.append("DOUBLE UP")
-        d = wk.dec(g)
         if g["ap"] == g["bp"]:
-            text = f"{wk.name(g['a'])} and {wk.name(g['b'])} tied at {pts(g['ap'], d)}."
+            text = f"{wk.name(g['a'])} and {wk.name(g['b'])} tied at {num(g['ap'], d)}."
         else:
-            verb = wk.voice.pick("sb-verb", verb_win(m), f"{g['a']}{g['b']}")
-            text = f"{wk.name(win)} ({wk.team(win)}) {verb} {wk.name(lose)} ({wk.team(lose)}) {pts(wk.score[win], d)}-{pts(wk.score[lose], d)}."
+            verb = random.Random(f"{wk.season}-{wk.week}-{wk.tone}-{g['a']}-{g['b']}").choice(verb_win(float(m)))
+            text = f"{wk.name(win)} ({wk.team(win)}) {verb} {wk.name(lose)} ({wk.team(lose)}) {num(wk.score[win], d)}-{num(wk.score[lose], d)}."
         checks.append((f"scoreboard[{g['a']}-{g['b']}].text", text, [g["ap"], g["bp"], m]))
-        scoreboard.append({"a": g["a"], "b": g["b"], "ap": S.r2(g["ap"]), "bp": S.r2(g["bp"]), "margin": S.r2(m),
+        scoreboard.append({"a": g["a"], "b": g["b"], "ap": S.r2(g["ap"]), "bp": S.r2(g["bp"]), "margin": float(m),
+                           "decimals": d, "ap_text": num(g["ap"], d), "bp_text": num(g["bp"], d), "margin_text": num(m, d),
                            "type": g["type"], "tags": tags, "at": g.get("at"), "bt": g.get("bt"),
                            "ap_proj": g.get("ap_proj"), "bp_proj": g.get("bp_proj"), "a_wp": g.get("a_wp"), "b_wp": g.get("b_wp"),
                            "winner": win if g["ap"] != g["bp"] else None, "text": text})
-    # game of the week
-    gotw_out = None
-    if gotw is not None:
-        gt, gn = gotw_text(wk, gotw, mf)
-        checks.append(("gotw.text", gt, gn))
-        hh = lg.h2h(gotw["a"], gotw["b"], (wk.season, wk.week))
-        gotw_out = {"a": gotw["a"], "b": gotw["b"], "ap": S.r2(gotw["ap"]), "bp": S.r2(gotw["bp"]), "text": gt,
-                    "words": wc(gt), "series": {"a_wins": hh["record"]["w"], "b_wins": hh["record"]["l"], "ties": hh["record"]["t"]},
-                    "yahoo_flag": bool(gotw.get("gotw"))}
-    head, lede, ln = headline_and_lede(wk, awards, gotw, mf, target, belt_change, plate_ceremony(wk)[0])
-    checks.append(("headline", head, ln))
-    checks.append(("lede", lede, ln))
+    cer, cer_nums = plate_ceremony(wk)
+    head, pattern, hn = headline(wk, awards, mf, target, belt_change, cer)
+    checks.append(("headline", head, hn))
+    led, ln = lede(wk, awards, gotw, target, belt_change, cer)
+    checks.append(("lede", led, ln))
     # power
     pw = sv.power().get(wk.week, {})
     power_out = []
     for pid, row in sorted(pw.items(), key=lambda kv: kv[1]["rank"]):
-        blurb, bn = S.power_blurb(lg, wk.season, wk.week, pid, row, S.streak_of(sv.results_seq(pid, wk.week)))
+        blurb, bn = blurbs.get(pid) or S.power_blurb(lg, wk.season, wk.week, pid, row)
         if wk.banned_hit([pid], blurb):
             blurb = f"No. {row['rank']} this week."
         checks.append((f"power[{pid}].blurb", blurb, bn))
@@ -1841,16 +2263,15 @@ def build_weekly(lg, season, week=None, tone="broadcast"):
     pwatch, pw_nums = plate_watch(wk)
     if pwatch:
         checks.append(("plate_watch.text", pwatch["text"], pw_nums))
-    cer, cer_nums = plate_ceremony(wk)
     if cer:
         checks.append(("plate_ceremony.text", cer["text"], cer_nums))
     tally = S.award_tally(lg, wk.season, wk.week)
     note = (wk.lore.get("commissioner_notes") or {}).get(f"{wk.season}-{wk.week}")
     out = {
         "season": wk.season, "week": wk.week, "final": wk.final, "has_rosters": wk.lu is not None, "tone": wk.tone,
-        "headline": head, "lede": lede, "scoreboard": scoreboard, "gotw": gotw_out, "awards": award_out,
-        "power": power_out, "playoff_picture": pp, "records_watch": rw, "rivalry_notes": rv, "on_this_day": otd,
-        "transactions": tx, "managers": man_list, "plate_watch": pwatch, "plate_ceremony": cer,
+        "headline": head, "headline_pattern": pattern, "lede": led, "scoreboard": scoreboard, "gotw": gotw_out,
+        "awards": award_out, "power": power_out, "playoff_picture": pp, "records_watch": rw, "rivalry_notes": rv,
+        "on_this_day": otd, "transactions": tx, "managers": man_list, "plate_watch": pwatch, "plate_ceremony": cer,
         "plate": lg.plate_as_of(wk.season, wk.week), "purse": lg.purse(wk.season),
         "award_tally": sorted(({"pid": p, "good": t["good"], "shame": t["shame"]} for p, t in tally.items()),
                               key=lambda r: (-r["good"], r["shame"], r["pid"])),
@@ -1861,18 +2282,21 @@ def build_weekly(lg, season, week=None, tone="broadcast"):
     out = polish(out)
     checks = [(w_, an_fix(t_), p_) for w_, t_, p_ in checks]
     out["facts_check"] = facts_check(checks, names)
-    out["_league_facts"] = wk.league_facts + [{"type": "check", "where": w, "numbers": [x for x in p if x is not None]} for w, _, p in checks]
+    out["_league_facts"] = wk.league_facts + [{"type": "check", "where": w, "numbers": [float(x) if isinstance(x, Decimal) else x
+                                                                                      for x in p if x is not None]}
+                                              for w, _, p in checks]
     return out
 
 
 def plate_watch(wk, odds_week=None):
     """The bottom 3-4 teams by the odds of finishing last (the Plate), from 4 weeks before the end of the
-    regular season (or earlier once someone's odds reach 50%) until it is decided. None otherwise."""
+    regular season (or earlier once someone's odds reach 50%) until it is decided. None otherwise. The
+    percentages follow the odds rules ('>99%' unless it is mathematically certain)."""
     sv, lg = wk.sv, wk.lg
     w = wk.week if odds_week is None else odds_week
     if wk.season < lg.plate_rules()[0] or w > sv.reg_weeks or sv.reg_final(w):
         return None, []
-    now = sv.odds_at(w)
+    now = wk.odds(w)
     if not now:
         return None, []
     flags = sv.plate_flags(w)
@@ -1890,20 +2314,25 @@ def plate_watch(wk, odds_week=None):
     teams, nums, bits = [], [], []
     for p in bottom:
         gb = wp[p] - lowest
-        teams.append({"pid": p, "odds": S.r3(now[p]["last"]), "record": dict(st[p]["record"]), "games_back": gb,
-                      "pf": S.r2(st[p]["pf"])})
-        ps, pv = pct_str(now[p]["last"]) if 0 < now[p]["last"] < 1 else (f"{int(round(now[p]['last'] * 100))}%", int(round(now[p]["last"] * 100)))
+        ps, pv, _ = odds_bits(now[p]["last"], flags.get(p, (False, False))[0], flags.get(p, (False, False))[1])
+        teams.append({"pid": p, "odds": S.r3(now[p]["last"]), "odds_text": ps, "record": dict(st[p]["record"]),
+                      "games_back": gb, "pf": S.r2(st[p]["pf"])})
         bits.append(f"{wk.name(p)} {rec_str(st[p]['record'])} ({ps})")
-        nums += rec_nums(st[p]["record"]) + [now[p]["last"], pv, gb]
+        nums += rec_nums(st[p]["record"]) + [pv, gb]
     left = sv.reg_weeks - w
     pname = lg.plate_name()
     text = f"{pname} watch: " + ", ".join(bits) + f". {left} week{'s' if left != 1 else ''} left in the regular season."
     nums += [left]
     holder = lg.plate_as_of(wk.season, w)
     if holder["holder"] and not holder["decided"]:
-        text += f" {wk.name(holder['holder'])} has had it since the end of {holder['holder_season']}."
+        text += f" {wk.name(holder['holder'])} has held {S.plate_mid(pname)} since the end of {holder['holder_season']}."
         nums.append(holder["holder_season"])
     return {"teams": teams, "text": text, "as_of_week": w}, nums
+
+
+def plate_bare(name):
+    """'The Plate' -> 'Plate', for 'the first Plate in league history'."""
+    return name[4:] if name.startswith("The ") else name
 
 
 def plate_ceremony(wk):
@@ -1918,25 +2347,29 @@ def plate_ceremony(wk):
     st = sv.standings(sv.reg_weeks)
     order = sv.seed_order(sv.reg_weeks)
     above = [p for p in order if p != loser][-1]
-    wp = lambda p: st[p]["record"]["w"] + st[p]["record"]["t"] / 2
-    gap, pgap = wp(above) - wp(loser), st[above]["pf"] - st[loser]["pf"]
+    wpct = lambda p: st[p]["record"]["w"] + st[p]["record"]["t"] / 2
+    gap = wpct(above) - wpct(loser)
     L, A, rec = wk.name(loser), wk.name(above), rec_str(st[loser]["record"])
     pname = lg.plate_name()
     pm = S.plate_mid(pname)
-    nums = rec_nums(st[loser]["record"]) + [abs(gap), abs(pgap), wk.season]
+    nums = rec_nums(st[loser]["record"]) + [wk.season]
     if gap == 0:
-        margin = f"{A} finished level at {rec_str(st[above]['record'])} and escaped on points for, {pts(abs(pgap))} of them."
-        nums += rec_nums(st[above]["record"])
+        pgap = dgap(st[above]["pf"], st[loser]["pf"])
+        margin = f"{A} also went {rec_str(st[above]['record'])} but escaped on points, by {num(pgap)}."
+        nums += rec_nums(st[above]["record"]) + [pgap]
     else:
-        margin = f"{A} finished {gap:g} game{'s' if gap != 1 else ''} clear in next-to-last."
+        gw = "half a game" if gap == 0.5 else ("one game" if gap == 1 else f"{gap:g} games")
+        margin = f"{A} finished next-to-last, {gw} clear."
+        nums += [gap]
     slogan = f'the cover that reads "{PLATE_SLOGAN}"'
+    Slogan = cap1(slogan)
     v = wk.voice
     if prev is None:
         text = v.pick("ceremony-first", [
-            f"{L} finishes the {wk.season} regular season {rec}, last in the league, and becomes the first manager ever to get {pm}: "
-            f"{slogan} goes on {L}'s car for a year. {margin} History has a way of remembering firsts.",
-            f"The first {pm} in league history belongs to {L}, who finishes the regular season {rec}. {slogan[0].upper() + slogan[1:]} "
-            f"stays on {L}'s car until next year's loser takes it. {margin}"], "ceremony")
+            f"{L} finishes the {wk.season} regular season {rec}, last in the league, and becomes the first manager ever to get {pm}. "
+            f"{Slogan} goes on {L}'s car for a year. {margin} History has a way of remembering firsts.",
+            f"The first {plate_bare(pname)} in league history belongs to {L}, who finishes the regular season {rec}. "
+            f"{Slogan} stays on {L}'s car until next year's last-place finisher takes it. {margin}"], "ceremony")
     elif prev == loser:
         n = 1
         y = wk.season - 1
@@ -1944,18 +2377,20 @@ def plate_ceremony(wk):
             n += 1
             y -= 1
         nums.append(n + 1)
+        nth = ordinal(n + 1)
         text = v.pick("ceremony-repeat", [
-            f"{L} finishes last again, {rec} this time, so {pm} doesn't move: {slogan} stays on the same bumper for a "
-            f"year {n + 1} in a row. Nobody has to ship it anywhere. {margin} The screwdriver can stay in the drawer.",
-            f"Same car, same cover. {L} finishes the regular season {rec} and keeps {pm} for year {n + 1} in a row. {margin} "
+            f"{L} finishes last again, {rec} this time, so {pm} doesn't move. {Slogan} stays on the same bumper for a "
+            f"{nth} straight year. {margin} The screwdriver can stay in the drawer.",
+            f"Same car, same cover. {L} finishes the regular season {rec} and keeps {pm} for a {nth} straight year. {margin} "
             f"At this point {slogan} is part of the paint job."], "ceremony")
     else:
         P = wk.name(prev)
         text = v.pick("ceremony", [
             f"It's official: {L} finishes the regular season {rec}, last in the league, and {pm} changes hands. {P} can finally "
-            f"unscrew {slogan} and ship it over; it stays on {L}'s car until next year's regular season ends. {margin}",
-            f"Hand-off time. {P} is free, and {L}, last at {rec}, gets {pm}: {slogan} goes on the car for a year. {margin} "
+            f"unscrew {slogan} and ship it to {L}, whose car wears it until next year's regular season ends. {margin}",
+            f"Hand-off time. {P} is free, and {L}, last at {rec}, gets {pm}: {slogan} goes on {L}'s car for a year. {margin} "
             f"The league will be checking bumpers."], "ceremony")
+    text = text or f"{L} finishes the regular season {rec}, last in the league, and gets {pm}. {margin}"
     while wc(text) > 80 and ". " in text:
         text = text.rsplit(". ", 1)[0] + "."
     return {"pid": loser, "from": prev, "text": text, "season": wk.season, "repeat": prev == loser,
@@ -1963,6 +2398,7 @@ def plate_ceremony(wk):
 
 
 def playoff_picture(wk):
+    """Clinched, eliminated, the bubble and the biggest swing, from the same odds /api/insights gives."""
     sv = wk.sv
     nums = []
     if wk.week > sv.reg_weeks or (sv.finished and wk.week >= sv.reg_weeks):
@@ -1972,8 +2408,8 @@ def playoff_picture(wk):
                 else f"The field is set: {', '.join(wk.name(p) for p in sorted(teams, key=wk.name))}.")
         return {"clinched": sorted(teams), "eliminated": sorted(set(sv.pids) - teams), "bubble": [], "swings": [], "text": text,
                 "alive": sorted(alive)}, nums
-    now = sv.odds_at(wk.week) or {}
-    prev = sv.odds_at(wk.prev_weeks[-1]) if wk.prev_weeks else None
+    now = wk.odds() or {}
+    prev = wk.odds(wk.prev_weeks[-1]) if wk.prev_weeks else None
     clinched = sorted(p for p, o in now.items() if o["clinched"])
     elim = sorted(p for p, o in now.items() if o["eliminated"])
     bubble = sorted((p for p, o in now.items() if not o["clinched"] and not o["eliminated"] and 0.15 <= o["playoff"] <= 0.85),
@@ -1982,7 +2418,9 @@ def playoff_picture(wk):
     if prev:
         for p, o in now.items():
             if p in prev and abs(o["playoff"] - prev[p]["playoff"]) >= 0.15:
-                swings.append({"pid": p, "from": S.r3(prev[p]["playoff"]), "to": S.r3(o["playoff"])})
+                swings.append({"pid": p, "from": S.r3(prev[p]["playoff"]), "to": S.r3(o["playoff"]),
+                               "from_text": odds_bits(prev[p]["playoff"], prev[p]["clinched"], prev[p]["eliminated"])[0],
+                               "to_text": odds_bits(o["playoff"], o["clinched"], o["eliminated"])[0]})
         swings.sort(key=lambda s: -abs(s["to"] - s["from"]))
     parts = []
     if clinched:
@@ -1992,16 +2430,14 @@ def playoff_picture(wk):
     if bubble:
         bits = []
         for p in bubble[:4]:
-            s_, v_ = pct_str(now[p]["playoff"])
+            s_, v_, _ = odds_bits(now[p]["playoff"])
             bits.append(f"{wk.name(p)} ({s_})")
-            nums += [now[p]["playoff"], v_]
+            nums += [v_]
         parts.append("On the bubble: " + ", ".join(bits) + ".")
     if swings:
         s = swings[0]
-        a_, av = pct_str(s["from"])
-        b_, bv = pct_str(s["to"])
-        parts.append(f"Biggest swing: {wk.name(s['pid'])}, {a_} to {b_}.")
-        nums += [s["from"], s["to"], av, bv]
+        parts.append(f"Biggest swing: {wk.name(s['pid'])}, {s['from_text']} to {s['to_text']}.")
+        nums += [numbers_in(s["from_text"])[0][1], numbers_in(s["to_text"])[0][1]]
     if not parts:
         parts.append("Too early for clinches; everyone is still alive.")
     spots = sv.spots
@@ -2015,17 +2451,17 @@ def records_watch(wk, recs):
     out = []
     scores = recs["scores"]
     for pid, s in wk.score.items():
+        d = wk.dec(wk.game_of(pid))
         if scores and len(scores) >= 20:
             r = 1 + sum(1 for v in scores if v > s)
             if r <= 5:
-                out.append({"pid": pid, "text": f"{wk.name(pid)}'s {pts(s)} is the {S.ordinal(r)}-highest score in league history.",
+                out.append({"pid": pid, "text": f"{wk.name(pid)}'s {num(s, d)} is the {ordinal(r)}-highest score in league history.",
                             "_nums": [s, r]})
             lo = 1 + sum(1 for v in scores if v < s)
             if lo <= 3:
-                out.append({"pid": pid, "text": f"{wk.name(pid)}'s {pts(s)} is the {S.ordinal(lo)}-lowest score in league history.",
+                out.append({"pid": pid, "text": f"{wk.name(pid)}'s {num(s, d)} is the {ordinal(lo)}-lowest score in league history.",
                             "_nums": [s, lo]})
-    active = wk.sv.pids
-    for pid in active:
+    for pid in wk.sv.pids:
         w = lg.career_record(pid, (wk.season, wk.week))["w"]
         nxt = (w // 25 + 1) * 25
         if w >= 40 and 0 < nxt - w <= 3:
@@ -2033,14 +2469,16 @@ def records_watch(wk, recs):
                         "_nums": [nxt - w, nxt, w]})
         pf = sum(S.side(g, pid)[0] for g in lg.career_games(pid, (wk.season, wk.week)))
         mark = (int(pf) // 5000 + 1) * 5000
-        if pf >= 5000 and mark - pf <= 300:
-            out.append({"pid": pid, "text": f"{wk.name(pid)} needs {pts(mark - pf)} points to reach {mark:,} career points.",
-                        "_nums": [mark - pf, mark, pf]})
+        need = dgap(mark, pf)
+        if pf >= 5000 and need <= 300:
+            out.append({"pid": pid, "text": f"{wk.name(pid)} needs {num(need)} points to reach {mark:,} career points.",
+                        "_nums": [need, mark, pf]})
     out = [r for r in out if not wk.banned_hit([r["pid"]], r["text"])]
     return out[:6]
 
 
 def rivalry_notes(wk):
+    """Next week's matchups (only the week right after this one) and their history."""
     sv = wk.sv
     nxt = sorted({(g["a"], g["b"], g["week"]) for g in sv.games + sv.upcoming if g["week"] == wk.week + 1})
     out = []
@@ -2053,20 +2491,29 @@ def rivalry_notes(wk):
         if n == 0:
             text = f"{A} and {B} meet for the first time in Week {w}."
         else:
-            lead = (f"{A} leads {B} {rec_str(r)}" if r["w"] > r["l"] else
-                    f"{B} leads {A} {r['l']}-{r['w']}" + (f"-{r['t']}" if r["t"] else "") if r["l"] > r["w"] else
-                    f"{A} and {B} are even at {rec_str(r)}")
-            text = lead + " all-time"
+            tt = f"-{r['t']}" if r["t"] else ""
+            if r["w"] > r["l"]:
+                text = f"{A} leads the series with {B} {r['w']}-{r['l']}{tt}"
+            elif r["l"] > r["w"]:
+                text = f"{B} leads the series with {A} {r['l']}-{r['w']}{tt}"
+            else:
+                text = f"{A} and {B} are even at {r['w']}-{r['l']}{tt} all-time"
             st = hh["streak"]
             if st and st[0] in "WL" and int(st[1:]) >= 2:
                 k = int(st[1:])
-                text += f", and {A if st[0] == 'W' else B} has won {k} straight"
+                text += f", and {A if st[0] == 'W' else B} has won {k} straight in it"
                 nums.append(k)
             last = hh["games"][-1]
             me, _, op, _, _ = S.side(last, a)
-            win = A if me > op else B if op > me else None
-            text += f". Last meeting: {last['season']} week {last['week']}" + (f", {win} by {margin_str(abs(me - op))}." if win else ", a tie.")
-            nums += [last["season"], last["week"], abs(me - op)]
+            text += "."
+            if me != op:
+                win = A if me > op else B
+                _, _, mt, dd = S.pair_text(max(me, op), min(me, op))
+                text += f" Their last meeting, in {last['season']} Week {last['week']}, went to {win} by {mt}."
+                nums += [last["season"], last["week"], dgap(max(me, op), min(me, op), dd)]
+            else:
+                text += f" Their last meeting, in {last['season']} Week {last['week']}, ended in a tie."
+                nums += [last["season"], last["week"]]
         if not wk.banned_hit([a, b], text):
             out.append({"a": a, "b": b, "week": w, "text": text, "_nums": nums})
     return out
@@ -2088,13 +2535,15 @@ def on_this_day(wk):
     _, g, pid, me, opp, op = best
     allsc = sorted([x["ap"] for x in lg.games] + [x["bp"] for x in lg.games], reverse=True)
     rank = 1 + sum(1 for v in allsc if v > me)
-    text = f"Week {wk.week}, {g['season']}: {wk.name(pid)} put up {pts(me)} against {wk.name(opp)}"
-    nums = [wk.week, g["season"], me, op, abs(me - op), rank]
+    ws, ls, mt, dd = S.pair_text(max(me, op), min(me, op))
+    s_me = ws if me >= op else ls
+    text = f"Week {wk.week}, {g['season']}: {wk.name(pid)} put up {s_me} against {wk.name(opp)}"
+    nums = [wk.week, g["season"], me, op, dgap(max(me, op), min(me, op), dd), rank]
     if me > op:
-        text += f" and won by {margin_str(me - op)}"
+        text += f" and won by {mt}"
     text += "."
     if rank <= 10:
-        text += f" It still ranks {S.ordinal(rank)} on the all-time scoring list."
+        text += f" {wk.name(pid)}'s {s_me} still ranks {ordinal(rank)} on the all-time scoring list."
     if wk.banned_hit([pid, opp], text):
         return None
     return {"season": g["season"], "week": wk.week, "pid": pid, "text": text, "_nums": nums}
@@ -2122,7 +2571,10 @@ def _preview(lg, wk):
     names = wk.entity_names()
     for g in games:
         tags = ["GOTW"] if g.get("gotw") else []
-        sb.append({"a": g["a"], "b": g["b"], "ap": S.r2(g["ap"]), "bp": S.r2(g["bp"]), "margin": S.r2(abs(g["ap"] - g["bp"])),
+        d = wk.dec(g)
+        m = abs(dgap(g["ap"], g["bp"], d))
+        sb.append({"a": g["a"], "b": g["b"], "ap": S.r2(g["ap"]), "bp": S.r2(g["bp"]), "margin": float(m), "decimals": d,
+                   "ap_text": num(g["ap"], d), "bp_text": num(g["bp"], d), "margin_text": num(m, d),
                    "type": g["type"], "tags": tags, "at": g.get("at"), "bt": g.get("bt"), "ap_proj": g.get("ap_proj"),
                    "bp_proj": g.get("bp_proj"), "a_wp": g.get("a_wp"), "b_wp": g.get("b_wp"), "live": True})
         for pid in (g["a"], g["b"]):
@@ -2132,44 +2584,48 @@ def _preview(lg, wk):
             wp = g.get("a_wp") if g["a"] == pid else g.get("b_wp")
             hh = lg.h2h(pid, opp, (wk.season, wk.week))
             rec = sv.standings(wk.week)[pid]["record"]
+            n, o = wk.name(pid), wk.name(opp)
             nums = rec_nums(hh["record"]) + rec_nums(rec) + [wk.week]
-            parts = [f"Week {wk.week}: {wk.name(pid)} ({wk.team(pid)}) faces {wk.name(opp)} ({wk.team(opp)})."]
+            parts = [f"Week {wk.week}: {n} ({wk.team(pid)}) faces {o} ({wk.team(opp)})."]
             if proj and oproj:
-                parts.append(f"Yahoo projects {pts(proj)} to {pts(oproj)}.")
+                parts.append(f"Yahoo projects {num(proj)} for {n} and {num(oproj)} for {o}.")
                 nums += [proj, oproj]
             if wp is not None and 0 < wp < 1:
-                s_, v_ = pct_str(wp)
-                parts.append(f"The pregame win probability is {s_}.")
-                nums += [wp, v_]
-            parts.append(f"{wk.name(pid)} is {rec_str(rec)} on the season and {rec_str(hh['record'])} all-time in this matchup.")
-            o = sv.odds_at(max(sv.reg_final_weeks)) if sv.reg_final_weeks else None
-            if o and pid in o and not o[pid]["clinched"] and not o[pid]["eliminated"]:
-                s_, v_ = pct_str(o[pid]["playoff"])
-                parts.append(f"Playoff odds going in: {s_}.")
-                nums += [o[pid]["playoff"], v_]
+                s_, v_, _ = odds_bits(wp)
+                parts.append(f"{n}'s pregame win probability is {s_}.")
+                nums += [v_]
+            parts.append(f"{n} is {rec_str(rec)} on the season and {rec_str(hh['record'])} all-time against {o}.")
+            od = wk.odds(max(sv.reg_final_weeks)) if sv.reg_final_weeks else None
+            if od and pid in od and not od[pid]["clinched"] and not od[pid]["eliminated"]:
+                s_, v_, _ = odds_bits(od[pid]["playoff"])
+                parts.append(f"{n}'s playoff odds going in: {s_}.")
+                nums += [v_]
             if me or op:
-                parts.append(f"Live score so far: {pts(me)} to {pts(op)}.")
+                lead_n, lead_s, trail_n, trail_s = (n, me, o, op) if me >= op else (o, op, n, me)
+                parts.append(f"Live score so far: {lead_n} {num(lead_s, d)}, {trail_n} {num(trail_s, d)}.")
                 nums += [me, op]
             parts.append("The final word comes when the week is done.")
             text = " ".join(parts)
             checks.append((f"managers[{pid}].paragraph", text, nums))
-            mans.append({"pid": pid, "team": wk.team(pid), "name": wk.name(pid), "result": None, "score": S.r2(me), "opp": opp,
-                         "opp_score": S.r2(op), "paragraph": text, "words": wc(text), "facts": []})
+            mans.append({"pid": pid, "team": wk.team(pid), "name": n, "result": None, "score": S.r2(me), "opp": opp,
+                         "opp_score": S.r2(op), "decimals": d, "paragraph": text, "words": wc(text), "facts": []})
     pwatch, pw_nums = (None, [])
     if sv.reg_final_weeks:
         pwatch, pw_nums = plate_watch(wk, max(sv.reg_final_weeks))
         if pwatch:
             checks.append(("plate_watch.text", pwatch["text"], pw_nums))
-    head = f"Week {wk.week} Preview: The Games Are Still Being Played"
+    head = f"Week {wk.week} preview: the games are still being played"
     flagged = [g for g in games if g.get("gotw")]
     series = {}
     if flagged:
         r = lg.h2h(flagged[0]["a"], flagged[0]["b"], (wk.season, wk.week))["record"]
         series = {"a_wins": r["w"], "b_wins": r["l"], "ties": r["t"]}
     out = {"season": wk.season, "week": wk.week, "final": False, "has_rosters": False, "tone": wk.tone,
-           "headline": head, "lede": f"Week {wk.week} isn't final yet. Here's where every matchup stands.",
+           "headline": head, "headline_pattern": "preview.0",
+           "lede": f"Week {wk.week} isn't final yet. Here's where every matchup stands.",
            "scoreboard": sb, "gotw": ({"a": flagged[0]["a"], "b": flagged[0]["b"], "ap": S.r2(flagged[0]["ap"]),
-                                       "bp": S.r2(flagged[0]["bp"]), "text": "", "series": series} if flagged else None),
+                                       "bp": S.r2(flagged[0]["bp"]), "decimals": wk.dec(flagged[0]), "text": "", "series": series}
+                                      if flagged else None),
            "awards": [], "power": [], "playoff_picture": {"clinched": [], "eliminated": [], "bubble": [], "swings": [], "text": ""},
            "records_watch": [], "rivalry_notes": [], "on_this_day": None, "transactions": [], "managers": mans,
            "award_tally": [], "roast_target": None, "commissioner_note": "", "data": {"M": True},
@@ -2197,22 +2653,27 @@ def to_markdown(w, lg):
         lines += ["> **From the commissioner:** " + w["commissioner_note"], ""]
     if w.get("gotw") and w["gotw"].get("text"):
         g = w["gotw"]
-        lines += [f"## Game of the Week: {name(g['a'])} {g['ap']:.2f}, {name(g['b'])} {g['bp']:.2f}", "", g["text"], ""]
+        d = g.get("decimals", 1)
+        (a, ap), (b, bp) = sorted(((g["a"], g["ap"]), (g["b"], g["bp"])), key=lambda x: -(x[1] or 0))
+        lines += [f"## Game of the Week: {name(a)} {num(ap, d)}, {name(b)} {num(bp, d)}", "", g["text"], ""]
     if w["awards"]:
         lines += ["## Awards", ""]
         for a in w["awards"]:
-            lines.append(f"- **{a['name']}:** {name(a['pid'])} ({a['value']}). {a['context']}")
+            lines.append(f"- **{a['name']}:** {name(a['pid'])} ({a['value']}). {a['context']}".rstrip())
         lines.append("")
     lines += ["## Scoreboard", "", "| Winner | Score | Loser | Score | Tags |", "|---|---|---|---|---|"]
     for g in w["scoreboard"]:
+        d = g.get("decimals", 1)
         a, b, ap, bp = (g["a"], g["b"], g["ap"], g["bp"]) if (g["ap"] or 0) >= (g["bp"] or 0) else (g["b"], g["a"], g["bp"], g["ap"])
-        lines.append(f"| {name(a)} | {ap:.2f} | {name(b)} | {bp:.2f} | {' '.join(g['tags'])} |")
+        lines.append(f"| {name(a)} | {num(ap or 0, d)} | {name(b)} | {num(bp or 0, d)} | {' '.join(g['tags'])} |")
     lines.append("")
     if w["managers"]:
         lines += ["## Around the league", ""]
         for m in w["managers"]:
-            lines += [f"**{m['name']} ({m['team']})**, {m['result'] or 'in progress'} {m['score']:.2f}-{m['opp_score']:.2f} vs. {name(m['opp'])}. "
-                      + m["paragraph"], ""]
+            d = m.get("decimals", 1)
+            res = {"W": "won", "L": "lost", "T": "tied"}.get(m["result"], "in progress")
+            hi, lo = max(m["score"] or 0, m["opp_score"] or 0), min(m["score"] or 0, m["opp_score"] or 0)
+            lines += [f"**{m['name']} ({m['team']})**, {res} {num(hi, d)}-{num(lo, d)} vs. {name(m['opp'])}. " + m["paragraph"], ""]
     if w["power"]:
         lines += ["## Power rankings", ""]
         for p in w["power"]:

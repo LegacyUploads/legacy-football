@@ -5,6 +5,7 @@ import os
 import re
 import unittest
 from collections import Counter
+from decimal import Decimal
 
 import support  # noqa: F401
 import yff_stats as S
@@ -30,17 +31,26 @@ class Weekly(unittest.TestCase):
                 self.assertIn(a["kind"], ("good", "shame"))
                 self.assertLessEqual(len(a["context"].split()), 25, a)
             by = {a["id"]: a for a in r["awards"]}
-            self.assertAlmostEqual(float(by["top_dog"]["value"]), max(sc.values()), places=2)
+
+            def shown(p):  # a score as the recap shows it: 1 decimal, 2 in a close pair
+                g = sv.opp[w][p]
+                return S.num(sc[p], S.pair_dec(g["ap"], g["bp"]))
+            top, low = max(sc, key=sc.get), min(sc, key=sc.get)
+            self.assertEqual(by["top_dog"]["value"], shown(top))
             self.assertAlmostEqual(sc[by["top_dog"]["pid"]], max(sc.values()), places=2)
-            self.assertAlmostEqual(float(by["sacko_week"]["value"]), min(sc.values()), places=2)
+            self.assertEqual(by["sacko_week"]["value"], shown(low))
             margins = [abs(g["ap"] - g["bp"]) for g in sv.by_week[w] if g["ap"] != g["bp"]]
-            self.assertAlmostEqual(float(by["blowout"]["value"]), max(margins), places=2)
-            self.assertAlmostEqual(float(by["nail_biter"]["value"]), min(margins), places=2)
             sb = {(s["a"], s["b"]): s for s in r["scoreboard"]}
-            for aid in ("blowout", "nail_biter"):
+            for aid, pick in (("blowout", max), ("nail_biter", min)):
                 g = [s for s in sb.values() if by[aid]["pid"] in (s["a"], s["b"])][0]
-                self.assertAlmostEqual(g["margin"], float(by[aid]["value"]), places=2)
+                self.assertEqual(g["margin_text"], by[aid]["value"])  # same text, same precision
+                self.assertAlmostEqual(abs(g["ap"] - g["bp"]), pick(margins), places=2)
                 self.assertEqual(g["winner"], by[aid]["pid"])
+            for g in r["scoreboard"]:  # the margin is computed from the scores as shown
+                d = g["decimals"]
+                self.assertEqual(g["decimals"], S.pair_dec(g["ap"], g["bp"]))
+                self.assertEqual(Decimal(g["margin_text"]), abs(Decimal(g["ap_text"].replace(",", "")) - Decimal(g["bp_text"].replace(",", ""))))
+                self.assertEqual(g["ap_text"], S.num(g["ap"], d))
             if "deserved_better" in by:
                 g = sv.opp[w][by["deserved_better"]["pid"]]
                 me, _, op, _, _ = S.side(g, by["deserved_better"]["pid"])
@@ -49,7 +59,13 @@ class Weekly(unittest.TestCase):
                 p = by["self_inflicted"]["pid"]
                 me, _, op, _, _ = S.side(sv.opp[w][p], p)
                 self.assertLess(me, op)
-                self.assertAlmostEqual(self.lg.lineups(yr, w)[p]["optimal"] - op, float(by["self_inflicted"]["value"]), places=2)
+                opt = self.lg.lineups(yr, w)[p]["optimal"]
+                d = max(S.pair_dec(me, op), S.pair_dec(opt, op))
+                self.assertEqual(by["self_inflicted"]["value"], S.num(S.dgap(opt, op, d), d))
+            for aid in ("overachiever", "underachiever"):
+                if aid in by:
+                    self.assertRegex(by[aid]["value"], "^[+\u2212]\\d")
+                    self.assertIn(by[aid]["value"], by[aid]["context"])  # the value is shown the same way as in the text
             if r["has_rosters"]:
                 for aid in ("benchwarmer", "beast", "most_efficient", "least_efficient"):
                     self.assertIn(aid, by)
@@ -130,6 +146,196 @@ class Weekly(unittest.TestCase):
         self.assertEqual(r["awards"], [])
         self.assertTrue(r["facts_check"]["ok"])
         self.assertEqual(len(r["scoreboard"]), 6)
+
+
+    # ---- phrasing, order and wording rules
+
+    def _texts(self, r):
+        """Everything the no-repeat rule covers: paragraphs, Game of the Week, lede, power blurbs, award contexts."""
+        return ([m["paragraph"] for m in r["managers"]] + ([r["gotw"]["text"]] if r["gotw"] else []) + [r["lede"]]
+                + [p["blurb"] for p in r["power"]] + [a["context"] for a in r["awards"]])
+
+    def test_no_phrasing_twice_in_a_recap(self):
+        names = {}
+        for (yr, w, tone), r in self.out.items():
+            if (yr, w) not in names:
+                names[(yr, w)] = W.Week(self.lg, yr, w).entity_names()
+            seen = {}
+            for t in self._texts(r):
+                for sent in S.split_sentences(t):
+                    k = S.mask(sent, names[(yr, w)])
+                    self.assertNotIn(k, seen, (yr, w, tone, sent, seen.get(k)))
+                    seen[k] = sent
+
+    def test_sentences_stand_alone(self):
+        for (yr, w, tone), r in self.out.items():
+            for m in r["managers"]:
+                for sent in S.split_sentences(m["paragraph"]):
+                    self.assertNotRegex(sent, r"^(That|That's|It|It's|This|These|They)\b", (yr, w, tone, m["paragraph"]))
+                self.assertNotRegex(m["paragraph"], r"\(\d+-\d+(?:-\d+)?\)")  # no bare series records
+            if r["gotw"]:
+                self.assertNotRegex(r["gotw"]["text"], r"\(\d+-\d+(?:-\d+)?\)")
+
+    def test_narrative_order(self):
+        """result, why, what it means (streak first), the but / silver lining, then the next game."""
+        for (yr, w, tone), r in self.out.items():
+            for m in r["managers"]:
+                used = [f for f in m["facts"] if f["used"] and f["text"]]
+                pos = sorted((m["paragraph"].find(f["text"]), W.SLOT.get(f["type"], 55), f["type"]) for f in used)
+                self.assertTrue(all(x[0] >= 0 for x in pos), (yr, w, m["paragraph"]))
+                slots = [x[1] for x in pos]
+                self.assertEqual(slots, sorted(slots), (yr, w, tone, pos))
+                self.assertEqual(pos[0][2], "result")
+                self.assertEqual(pos[-1][2], "forward", m["paragraph"])
+
+    def test_winner_score_first(self):
+        for (yr, w, tone), r in self.out.items():
+            texts = self._texts(r) + [s["text"] for s in r["scoreboard"]] + [r["headline"]]
+            for t in texts:
+                for a, b in re.findall(r"(\d[\d,]*\.\d+)-(\d[\d,]*\.\d+)", t):
+                    self.assertGreaterEqual(float(a.replace(",", "")), float(b.replace(",", "")), t)
+
+    def test_wording_rules(self):
+        for (yr, w, tone), r in self.out.items():
+            blob = " | ".join(self._texts(r) + [r["headline"], r["playoff_picture"]["text"]]
+                              + [a["value"] for a in r["awards"]] + [s["text"] for s in r["scoreboard"]]
+                              + [x["text"] for k in ("records_watch", "rivalry_notes", "transactions") for x in r[k]]
+                              + [(r[k] or {}).get("text", "") for k in ("plate_watch", "plate_ceremony", "on_this_day")])
+            self.assertNotRegex(blob, r"\b[Tt]he [Tt]he\b")
+            self.assertNotIn("'s the ", blob)
+            self.assertNotRegex(blob, r"(?<![\w-])-\d")  # real minus signs only
+            self.assertNotIn("sacko", blob.lower().replace("sacko_week", ""))
+            for m in r["managers"]:  # zero and negative duds are worded as such
+                for f in m["facts"]:
+                    if f["used"] and f["type"] == "dud" and f["kind"] in ("zero", "neg"):
+                        self.assertNotIn("managed just", f["text"])
+
+    def test_true_superlatives(self):
+        for (yr, w, tone), r in self.out.items():
+            sc = self.lg.season(yr).score[w]
+            low = min(sc.values())
+            t = r["roast_target"]
+            if re.search(r"the rough afternoon|the week's low|dead last|the week's worst", r["lede"]):
+                self.assertEqual(sc[t], low, r["lede"])
+            if "bottoms out" in r["headline"]:
+                who = r["headline"].split("; ")[-1].split(" bottoms out")[0]
+                self.assertEqual(min(sc, key=sc.get), [p for p in sc if self.lg.name(p) == who][0])
+            for m in r["managers"]:
+                if re.search(r"lowest score (of|in) the (week|league)|Nobody scored less than", m["paragraph"]):
+                    self.assertEqual(sc[m["pid"]], low, m["paragraph"])
+
+    def test_next_game_is_next_week_only(self):
+        for (yr, w, tone), r in self.out.items():
+            wk = W.Week(self.lg, yr, w, tone)
+            for m in r["managers"]:
+                fwd = [f for f in m["facts"] if f["type"] == "forward" and f["used"]]
+                if not fwd or fwd[0]["kind"] not in ("next", "playoff", "first", "rematch"):
+                    continue
+                g2 = W._next_game(wk, m["pid"])
+                self.assertIsNotNone(g2)
+                self.assertEqual(g2["week"], w + 1)
+                self.assertIn(self.lg.name(S.side(g2, m["pid"])[1]), fwd[0]["text"])
+        r = self.out[(2025, 14, "broadcast")]
+        sv = self.lg.season(2025)
+        bye = [p for p, s in sv.seeds_final().items() if s <= sv.byes]
+        for m in r["managers"]:
+            if m["pid"] in bye:
+                self.assertRegex(m["paragraph"], r"bye.*semifinals")
+
+    def test_headlines(self):
+        for yr in (2025, 2026):
+            sv = self.lg.season(yr)
+            pats = Counter()
+            for w in sv.final_weeks:
+                r = self.out.get((yr, w, "broadcast")) or W.build_weekly(self.lg, yr, w)
+                h = r["headline"]
+                pats[r["headline_pattern"]] += 1
+                self.assertLessEqual(len(h), 70)
+                self.assertTrue(h[0].isupper() or h[0].isdigit(), h)
+                masked = h
+                names = W.Week(self.lg, yr, w).entity_names() + [self.lg.plate_name(), S.plate_mid(self.lg.plate_name()), "Belt"]
+                for n in names:
+                    masked = masked.replace(n, "@")
+                self.assertEqual([x for x in re.findall(r"[A-Za-z']+", masked)[1:] if x[0].isupper()], [], h)
+                if r["headline_pattern"].startswith("upset."):
+                    up = [a for a in r["awards"] if a["id"] == "upset"][0]
+                    g = sv.opp[w][up["pid"]]
+                    self.assertLessEqual(S.pregame_wp(self.lg, g, up["pid"])[0], 0.25)
+            self.assertLessEqual(max(pats.values()) / sum(pats.values()), 0.3, (yr, pats))
+
+    def test_plate_watch_and_ceremony(self):
+        for (yr, w, tone), r in self.out.items():
+            pw = r["plate_watch"]
+            if pw:
+                flags = self.lg.season(yr).plate_flags(w)
+                for t in pw["teams"]:
+                    c, safe = flags.get(t["pid"], (False, False))
+                    self.assertEqual(t["odds_text"], S.odds_pct(t["odds"], c, safe)[0])
+                    self.assertIn(f"({t['odds_text']})", pw["text"])
+                self.assertNotIn("100%", pw["text"])
+        cer = self.out[(2025, 14, "broadcast")]["plate_ceremony"]
+        self.assertTrue(40 <= len(cer["text"].split()) <= 80, cer["text"])
+        sv = self.lg.season(2025)
+        st = sv.standings(sv.reg_weeks)
+        above = sv.seed_order(sv.reg_weeks)[-2]
+        if st[above]["record"] == st[cer["pid"]]["record"]:
+            gap = S.num(S.dgap(st[above]["pf"], st[cer["pid"]]["pf"]))
+            self.assertIn(f"also went {S.rec_str(st[above]['record'])} but escaped on points, by {gap}", cer["text"])
+
+    def test_odds_match_insights(self):
+        for yr, w in ((2026, 9), (2026, 12), (2025, 11)):
+            r = self.out.get((yr, w, "broadcast")) or W.build_weekly(self.lg, yr, w)
+            ins = S.insights(self.lg, yr, w)
+            text = {self.lg.name(t["pid"]): t["odds"]["text"]["playoff"] for t in ins["teams"] if t["odds"]}
+            for name, pct in re.findall(r"([A-Z][a-z]+) \(([<>]?\d+%)\)", r["playoff_picture"]["text"]):
+                self.assertEqual(text[name], pct)
+
+
+class Numbers(unittest.TestCase):
+    """One display rule for numbers and percentages."""
+
+    def test_half_up_and_signs(self):
+        self.assertEqual(S.num(120.05), "120.1")
+        self.assertEqual(S.num(0.25), "0.3")
+        self.assertEqual(S.num(1505.24), "1,505.2")
+        self.assertEqual(S.num(-3.4), "−3.4")
+        self.assertEqual(S.signed(38.06), "+38.1")
+        self.assertEqual(S.signed(-28.2), "−28.2")
+
+    def test_derived_from_shown_parts(self):
+        self.assertEqual(S.dgap(120.05, 100.04), Decimal("20.1"))  # 120.1 - 100.0, not 20.01 rounded
+        self.assertEqual(S.pair_text(110.15, 100.04), ("110.2", "100.0", "10.2", 1))
+
+    def test_close_pairs_two_decimals(self):
+        self.assertEqual(S.pair_dec(100.04, 100.01), 2)
+        self.assertEqual(S.pair_dec(100.06, 100.04), 2)
+        self.assertEqual(S.pair_dec(100.5, 99.1), 1)
+        self.assertEqual(S.pair_text(100.06, 100.04), ("100.06", "100.04", "0.02", 2))
+
+    def test_percent_rules(self):
+        self.assertEqual(S.odds_pct(0.003)[:2], ("<1%", 1))
+        self.assertEqual(S.odds_pct(0.0)[0], "<1%")
+        self.assertEqual(S.odds_pct(0.0, no=True)[0], "0%")
+        self.assertEqual(S.odds_pct(0.996)[0], ">99%")
+        self.assertEqual(S.odds_pct(1.0)[0], ">99%")
+        self.assertEqual(S.odds_pct(1.0, yes=True)[0], "100%")
+        self.assertEqual(S.odds_pct(0.545), ("55%", 55, True))
+        self.assertFalse(S.odds_pct(0.996)[2])  # no American odds outside 1-99%
+        self.assertFalse(S.odds_pct(0.004)[2])
+        self.assertEqual(S.share_pct(0.9996), ">99%")  # efficiency short of perfect never shows 100%
+        self.assertEqual(S.share_pct(1.0), "100%")
+        self.assertEqual(S.share_pct(0.335), "34%")
+        self.assertEqual(S.american_pct(50), "+100")
+        self.assertEqual(S.american_pct(75), "−300")
+        self.assertEqual(S.american_pct(68), "\u2212213")  # 212.5 rounds half-up
+
+    def test_weekly_percents(self):
+        lg = support.stats()
+        for yr, w in ((2026, 10), (2026, 13), (2025, 12)):
+            r = W.build_weekly(lg, yr, w)
+            blob = " ".join([m["paragraph"] for m in r["managers"]] + [r["playoff_picture"]["text"]])
+            for pct, am in re.findall(r"([<>]?\d+)% \(([+−]\d+)\)", blob):
+                self.assertTrue(pct[0].isdigit() and 1 <= int(pct) <= 99, (pct, am))
 
 
 class Lore(unittest.TestCase):

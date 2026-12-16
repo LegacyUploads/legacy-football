@@ -1,5 +1,6 @@
 """Invariants of the analytics: all-play/xW, luck, odds, Elo, the Belt, lineups, trophies, rivals."""
 
+import json
 import unittest
 from collections import defaultdict
 
@@ -224,10 +225,78 @@ class Trophies(unittest.TestCase):
             self.assertEqual(rows[nem["pid"]]["win_pct"], min(r["win_pct"] for r in elig))
             self.assertEqual(rows[d["rivals"]["victim"]["pid"]]["win_pct"], max(r["win_pct"] for r in elig))
 
+    def test_rival_pool(self):
+        """The rival: among opponents other than the nemesis and the victim with at least max(5, 60% of the
+        most meetings with anyone), the closest series."""
+        for pid in self.lg.people:
+            d = S.manager_detail(self.lg, pid)
+            rv = d["rivals"]["rival"]
+            if not rv:
+                continue
+            rows = {r["pid"]: r for r in d["h2h"]}
+            most = max(r["meetings"] for r in rows.values())
+            self.assertNotIn(rv["pid"], (d["rivals"]["nemesis"]["pid"], d["rivals"]["victim"]["pid"]))
+            pool = [r for r in rows.values() if r["meetings"] >= max(5, 0.6 * most)
+                    and r["pid"] not in (d["rivals"]["nemesis"]["pid"], d["rivals"]["victim"]["pid"])]
+            if pool:
+                self.assertIn(rv["pid"], [r["pid"] for r in pool])
+                gap = lambda r: abs(r["record"]["w"] - r["record"]["l"]) / r["meetings"]
+                self.assertEqual(gap(rows[rv["pid"]]), min(gap(r) for r in pool))
+
+    def test_consolation_name(self):
+        """The toilet_bowl key stays; its display name is 'Consolation bracket winner' wherever a name is written."""
+        blob = json.dumps([self.tr, S.managers_list(self.lg)] + [S.manager_detail(self.lg, p) for p in self.lg.people])
+        self.assertNotRegex(blob.lower(), "toilet bowl")
+        self.assertIn("Consolation bracket winner", blob)
+
+    def test_hall_one_plaque_per_title(self):
+        for plaques in (self.tr["hall_of_fame"], self.tr["hall_of_shame"]):
+            titles = [h["title"] for h in plaques if not h.get("manual")]
+            self.assertEqual(len(titles), len(set(titles)), titles)
+            for h in plaques:
+                self.assertIsInstance(h["also"], list)
+                if h["also"]:
+                    self.assertIn(f"One of {len(h['also']) + 1} in league history.", h["text"])
+
     def test_playoff_history(self):
         ph = self.tr["playoff_history"]
         self.assertEqual(sum(s["titles"] for s in ph["seed_wins"]), 11)
         self.assertEqual(len(ph["brackets"]), 11)
+
+
+class Insights(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.lg = support.stats()
+
+    def test_rank_is_the_standing(self):
+        """teams[].rank = the regular-season standing as of the week (wins + ties/2, then points for), finished
+        seasons included; final_rank is the playoff finish."""
+        for yr, w in ((2026, None), (2026, 6), (2025, None), (2025, 9), (2017, None)):
+            ins = S.insights(self.lg, yr, w)
+            sv = self.lg.season(yr)
+            wk = None if w is None else w
+            order = sv.seed_order(min(sv.reg_weeks, wk) if wk else (None if not sv.finished else sv.reg_weeks))
+            self.assertEqual([t["pid"] for t in ins["teams"]], order)
+            self.assertEqual([t["rank"] for t in ins["teams"]], list(range(1, len(order) + 1)))
+            if sv.finished and w is None:
+                self.assertEqual({t["pid"]: t["final_rank"] for t in ins["teams"]}, dict(sv.yahoo_rank))
+
+    def test_odds_text(self):
+        for yr, w in ((2026, None), (2026, 12), (2025, 13), (2025, None)):
+            for t in S.insights(self.lg, yr, w)["teams"]:
+                o = t["odds"]
+                if not o:
+                    continue
+                for k in ("playoff", "bye", "title", "last"):
+                    txt = o["text"][k]
+                    self.assertRegex(txt, r"^(<1|>99|\d{1,3})%$")
+                    if txt == "100%":
+                        self.assertTrue(o["clinched"] or o["plate_clinched"] or self.lg.season(yr).finished)
+                    if txt == "0%":
+                        self.assertTrue(o["eliminated"] or o["plate_safe"] or self.lg.season(yr).finished)
+                if not o["clinched"] and o["playoff"] >= 0.995:
+                    self.assertEqual(o["text"]["playoff"], ">99%")
 
 
 if __name__ == "__main__":
