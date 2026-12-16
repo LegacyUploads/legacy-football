@@ -29,7 +29,7 @@ async function pgHome() {
   const champ = champions().slice(-1)[0];
   const rowA = finished && champ && +champ.season === +season
     ? `<div class="c8">${championSpotlight(champ, T)}</div><div class="c4">${finalStandingsPanel(season)}</div>`
-    : `<div class="c8 stretch">${weeklyTeaser(W, games, season, week)}</div><div class="c4 stretch">${playoffPicturePanel(I, season, spots)}</div>`;
+    : `<div class="c8">${weeklyTeaser(W, games, season, week)}</div><div class="c4">${playoffPicturePanel(I, season, spots)}</div>`;
 
   // ---- row B: stat tiles
   const rowB = `<div class="c12 tiles">${weekTiles(games, W, season)}</div>`;
@@ -60,7 +60,7 @@ function weeklyTeaser(W, games, season, week) {
   const all = games.filter(g => g.final !== false).flatMap(g => [{pid: g.a, pts: g.ap}, {pid: g.b, pts: g.bp}]);
   const plot = all.length ? `<div class="teaser-plot" aria-label="Every score this week">${stripPlot(all, median(all.map(s => s.pts)), {frac: .62, H: 104})}</div>` : "";
   if (W && W.headline) {
-    const facts = (W.awards || []).slice(0, 3).map(a => `<li><span class="lf-k">${esc2(a.name)}</span><span class="lf-v">${mname(a.pid, 20, false)} <b>${esc2(a.value)}</b></span><span class="lf-c">${esc2(a.context || "")}</span></li>`).join("");
+    const facts = (W.awards || []).slice(0, 6).map(a => `<li><span class="lf-k">${esc2(a.name)}</span><span class="lf-v">${mname(a.pid, 20, false)} <b>${esc2(awardVal(a.value))}</b></span><span class="lf-c">${esc2(a.context || "")}</span></li>`).join("");
     return `<a class="panel teaser" href="${href}"><div class="teaser-k">${icon("news")}The Weekly · Week ${week}</div>
       <h2 class="teaser-h">${esc2(W.headline)}</h2><p class="teaser-l">${esc2(W.lede || "")}</p>${plot}<ul class="labeled">${facts}</ul>
       <span class="teaser-go">Read the full recap</span></a>`;
@@ -75,7 +75,7 @@ function weeklyTeaser(W, games, season, week) {
     <h2 class="teaser-h">${esc2(`${pname(hi.pid)} leads the week with ${f1(hi.p)}`)}</h2>${plot}
     <ul class="labeled">
       <li><span class="lf-k">Top score</span><span class="lf-v">${mname(hi.pid, 20, false)} <b>${f1(hi.p)}</b></span><span class="lf-c">vs ${esc2(pname(hi.o))} (${f1(hi.op)})</span></li>
-      <li><span class="lf-k">Closest game</span><span class="lf-v">${mname(w(close)[0], 20, false)} <b>by ${f1(Math.abs(close.ap - close.bp))}</b></span><span class="lf-c">over ${esc2(pname(w(close)[1]))}</span></li>
+      <li><span class="lf-k">Closest game</span><span class="lf-v">${mname(w(close)[0], 20, false)} <b>by ${pmargin(close.ap, close.bp)}</b></span><span class="lf-c">over ${esc2(pname(w(close)[1]))}</span></li>
       <li><span class="lf-k">Lowest score</span><span class="lf-v">${mname(lo.pid, 20, false)} <b>${f1(lo.p)}</b></span><span class="lf-c">${lo.p < lo.op ? "lost" : "won anyway"} vs ${esc2(pname(lo.o))}</span></li>
     </ul><span class="teaser-go">Open The Weekly</span></a>`;
 }
@@ -89,7 +89,7 @@ function playoffPicturePanel(I, season, spots) {
   const t = [...I.teams].sort((a, b) => a.rank - b.rank), od = x => x.odds || {};
   const cl = t.filter(x => od(x).clinched), inPos = t.filter(x => !od(x).clinched && !od(x).eliminated && x.rank <= spots);
   const bub = t.filter(x => !od(x).clinched && !od(x).eliminated && x.rank > spots).slice(0, 3), el = t.filter(x => od(x).eliminated);
-  const row = x => `<div class="lrow">${mchip(x.pid, {season, team: x.team, size: 28})}<span class="end">${meter(od(x).playoff, {label: "Playoff odds"})}</span></div>`;
+  const row = x => `<div class="lrow">${mchip(x.pid, {season, team: x.team, size: 28})}<span class="end">${meter(od(x).playoff, {label: "Playoff odds", flags: oddsFlags(od(x), "playoff", I.finished)})}</span></div>`;
   const grp = (name, list) => list.length ? `<div class="lgroup">${esc2(name)}</div>${list.map(row).join("")}` : "";
   return panel("Playoff picture", `<div class="lrows">${grp("Clinched", cl)}${grp("In position", inPos)}${grp("On the bubble", bub)}</div>` +
     (el.length ? `<p class="note">${plural(el.length, "team")} eliminated: ${el.map(x => esc2(pname(x.pid))).join(", ")}.</p>` : ""),
@@ -118,7 +118,7 @@ function weekTiles(games, W, season) {
   const winner = g => g.ap >= g.bp ? {w: g.a, wp: g.ap, l: g.b, lp: g.bp, wwp: g.a_wp} : {w: g.b, wp: g.bp, l: g.a, lp: g.ap, wwp: g.b_wp};
   const cw = winner(close);
   const t1 = tile({label: "Top score", value: f1(hi.p), count: hi.p, dec: 1, sub: `${mname(hi.pid, 20)}<span>vs ${esc2(pname(hi.o))}</span>`});
-  const t2 = tile({label: "Closest game", value: f1(Math.abs(close.ap - close.bp)), sub: `<span class="duo">${avatar(cw.w, 24)}${avatar(cw.l, 24)}</span><span>${esc2(pname(cw.w))} ${f1(cw.wp)} – ${esc2(pname(cw.l))} ${f1(cw.lp)}</span>`});
+  const t2 = tile({label: "Closest game", value: close.ap === close.bp ? "Tie" : pmargin(close.ap, close.bp), sub: `<span class="duo">${avatar(cw.w, 24)}${avatar(cw.l, 24)}</span><span>${esc2(pname(cw.w))} ${ps(cw.wp, cw.wp, cw.lp)} – ${esc2(pname(cw.l))} ${ps(cw.lp, cw.wp, cw.lp)}</span>`});
   const withWp = done.filter(g => winner(g).wwp != null);
   let t3;
   if (withWp.length) {
@@ -130,7 +130,7 @@ function weekTiles(games, W, season) {
   }
   const award = W && (W.awards || []).find(a => /self|bench/i.test(a.id || ""));
   let t4;
-  if (award) t4 = tile({label: award.name, value: esc2(award.value), sub: `${mname(award.pid, 20)}<span>${esc2(award.context || "")}</span>`});
+  if (award) t4 = tile({label: award.name, value: esc2(awardVal(award.value)), sub: `${mname(award.pid, 20)}<span>${esc2(award.context || "")}</span>`});
   else {
     const wins = done.map(winner), luck = by(wins, x => -x.wp);
     t4 = tile({label: "Luckiest win", value: f1(luck.wp), sub: `${mname(luck.w, 20)}<span>the week's lowest winning score</span>`});
@@ -140,11 +140,11 @@ function weekTiles(games, W, season) {
 
 // ---------------------------------------------------------------- row C
 function miniStandings(I, season, spots) {
-  const rows = I ? [...I.teams].sort((a, b) => a.rank - b.rank).map(t => ({pid: t.pid, team: t.team, rank: t.rank, rec: t.record, pf: t.pf, streak: t.streak, p: (t.odds || {}).playoff}))
+  const rows = I ? [...I.teams].sort((a, b) => a.rank - b.rank).map(t => ({pid: t.pid, team: t.team, rank: t.rank, rec: t.record, pf: t.pf, streak: t.streak, p: (t.odds || {}).playoff, f: oddsFlags(t.odds, "playoff", I.finished)}))
                  : tableFromGames(season).map(r => ({pid: r.pid, rank: r.rank, rec: r, pf: r.pf, streak: r.streak, p: null}));
   if (!rows.length) return panel("Standings", stateBox("No games yet", "Standings appear after week 1."));
   const body = rows.map(r => `<tr class="${r.rank === spots ? "pl-after" : ""}"><td class="num rk">${r.rank}</td><td>${mchip(r.pid, {season, team: r.team, size: 24})}</td>
-    <td class="num">${recTxt(r.rec)}</td><td class="num">${f1(r.pf)}</td><td>${streakPill(r.streak)}</td>${I ? `<td>${meter(r.p, {label: "Playoff odds"})}</td>` : ""}</tr>`).join("");
+    <td class="num">${recTxt(r.rec)}</td><td class="num">${f1(r.pf)}</td><td>${streakPill(r.streak)}</td>${I ? `<td>${meter(r.p, {label: "Playoff odds", flags: r.f})}</td>` : ""}</tr>`).join("");
   return panel("Standings", `<div class="mini-tbl"><table><thead><tr><th class="num">#</th><th>Team</th><th class="num">W-L</th><th class="num">PF</th><th>Streak</th>${I ? "<th>Playoffs</th>" : ""}</tr></thead><tbody>${body}</tbody></table></div>
     <p class="note pl-note">Dashed line: playoff cut (${spots} teams).</p>`, {link: ["#/standings", "Full standings"], cls: "flush"});
 }
@@ -223,8 +223,7 @@ function plateCard(W, I, season) {
   if (P.active === false || plateSince() == null) return "";   // the league doesn't track the Plate (yet)
   const watch = plateWatchRows(W, I, season);
   if (!P.holder && !watch) return panel(plateName(), stateBox("Nobody has it yet", "Last place at the end of the regular season gets it."));
-  const gb = g => g > 0 ? `${fmt(g, g % 1 ? 1 : 0)} GB` : "last";
-  const rows = watch ? `<div class="lgroup">${esc2(plateName())} watch: ${plural(regWeeks(season) - (lastFinalWeek(season) || 0), "week")} left</div>${watch.rows.map(r => `<div class="lrow">${mchip(r.pid, {season, size: 28, primary: "name"})}<span class="end"><span class="small tnum">${recTxt(r.record)} · ${gb(r.games_back)}</span>${r.odds != null ? meter(r.odds, {label: `${plateName()} odds`, tone: "bad"}) : ""}</span></div>`).join("")}${watch.text ? `<p class="note">${esc2(watch.text)}</p>` : ""}` : "";
+  const rows = watch ? `<div class="lgroup">${esc2(plateName())} watch: ${plural(regWeeks(season) - (lastFinalWeek(season) || 0), "week")} left</div>${watch.rows.map(r => `<div class="lrow">${mchip(r.pid, {season, size: 28, primary: "name"})}<span class="end"><span class="small tnum">${recTxt(r.record)} · ${clearOfLast(r.games_back, watch.rows)}</span>${r.odds != null ? meter(r.odds, {label: `${plateName()} odds`, tone: "bad", flags: plateFlagsFor(I, r.pid)}) : ""}</span></div>`).join("")}${watch.text ? `<p class="note">${esc2(watch.text)}</p>` : ""}` : "";
   return panel(plateName(), `${P.holder ? `<a class="plate-mini" href="#/trophies" aria-label="${esc2(plateName())} in the Trophy Room">${plateSvg(P.holder, P.holder_season, {w: 300})}</a>
       <p class="plate-cap">${mname(P.holder, 24)}<span>${P.decided ? `lost the ${esc2(P.holder_season)} regular season` : `has it until this regular season ends`}</span></p>` : ""}${rows}`, {link: ["#/trophies", "Trophy Room"]});
 }
@@ -252,8 +251,8 @@ function talkAboutGame(T) {
   if (!po.length) return panel("Games we still talk about", stateBox("No playoff games yet", ""));
   const g = by(po, x => -Math.abs(x.ap - x.bp)), [w, l, wp, lp] = g.ap > g.bp ? [g.a, g.b, g.ap, g.bp] : [g.b, g.a, g.bp, g.ap];
   return `<a class="panel story" href="#/h2h/${encodeURIComponent(w)}/${encodeURIComponent(l)}"><div class="bc-k">Games we still talk about</div>
-    <div class="story-n">${f1(wp - lp)}<small>point margin</small></div>
-    <p class="small">${esc2(g.season)} playoffs, week ${g.week}: ${esc2(pname(w))} survived ${esc2(pname(l))} ${f1(wp)}–${f1(lp)}, the closest playoff game on record.</p>
+    <div class="story-n">${pmargin(wp, lp)}<small>point margin</small></div>
+    <p class="small">${esc2(g.season)} playoffs, week ${g.week}: ${esc2(pname(w))} survived ${esc2(pname(l))} ${ps(wp, wp, lp)}–${ps(lp, wp, lp)}, the closest playoff game on record.</p>
     <div class="story-f"><span class="duo">${avatar(w, 24)}${avatar(l, 24)}</span></div></a>`;
 }
 

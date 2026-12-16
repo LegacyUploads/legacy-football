@@ -40,6 +40,18 @@ Line height 1.2 display, 1.5 body; prose ≤ 72 characters wide. `font-variant-n
 Eyebrows (small condensed caps with +0.08em tracking) are allowed as the broadcast vernacular, but only above H1s,
 on award-card header strips and in broadcast mode. Everything else is sentence case.
 
+## Numbers (shared rules with the engine)
+
+- **Points:** 1 decimal, rounded half-up. When two scores in a pair would read the same at 1 decimal, or the margin is
+  under 0.1, both scores and the margin get 2 decimals (112.08–112.07, won by 0.01). Applies to every pair: score strip,
+  matchup cards, scoreboard, versus, H2H, records, broadcast.
+- **Probabilities:** "<1%" for 0 < p < 0.005 and ">99%" for p ≥ 0.995; "100%" only when clinched (or the season is
+  over) and "0%" only when eliminated (or over). Meters are full or empty only in those cases. Playoff, bye, title and
+  Plate odds all follow this. American odds only for 1% ≤ p ≤ 99%; otherwise "Clinched", "Out" or "—".
+- **Standings:** `rank` is the regular-season standing (record, then points for); `final_rank` is the playoff finish.
+  Finished seasons name the best record (with the tiebreak when needed) and the champion separately.
+- **The Plate's name in running text:** "the Plate" mid-sentence; "The Plate" only in titles and at a sentence start.
+
 ## Manager identity kit (do first)
 
 - Every manager (pid) has a fixed identity color (12-color set, from `/api/history` `people[].color`), a monogram

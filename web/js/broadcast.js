@@ -97,14 +97,14 @@ function buildSlides(season, week, W, I, games) {
     ${W && W.lede ? `<p class="bs-lede">${esc2(firstWords(W.lede, 40))}</p>` : ""}<div class="bs-league">${esc2(lgName)}</div></div>`);
   // 2. score strip
   if (games.length) S.push(`<div class="bs-h"><h2>Week ${week} scores</h2></div><div class="bs-scores n${Math.min(games.length, 8)}">${games.map(g => {
-    const fin = g.final !== false, aw = g.ap > g.bp, bw = g.bp > g.ap, tags = gameTags(g);
-    const row = (pid, pts, win) => `<div class="bsr ${fin && !win && g.ap !== g.bp ? "lose" : ""}">${avatar(pid, 56)}<div class="bsr-t"><b>${esc2(pname(pid))}</b><span>${esc2(teamOf(pid, season))}</span></div><span class="bsr-s">${fin && win ? '<i class="tri"></i>' : ""}${f1(pts)}</span></div>`;
-    return `<div class="bsm">${row(g.a, g.ap, aw)}${row(g.b, g.bp, bw)}<div class="bsm-f">${fin ? `Won by ${f1(Math.abs(g.ap - g.bp))}` : "In progress"}${tags.slice(0, 2).map(mtag).join("")}</div></div>`;
+    const fin = g.final !== false, aw = g.ap > g.bp, bw = g.bp > g.ap, tags = gameTags(g), d = pairDec(g.ap, g.bp);
+    const row = (pid, pts, win) => `<div class="bsr ${fin && !win && g.ap !== g.bp ? "lose" : ""}">${avatar(pid, 56)}<div class="bsr-t"><b>${esc2(pname(pid))}</b><span>${esc2(teamOf(pid, season))}</span></div><span class="bsr-s">${fin && win ? '<i class="tri"></i>' : ""}${fmt(pts, d)}</span></div>`;
+    return `<div class="bsm">${row(g.a, g.ap, aw)}${row(g.b, g.bp, bw)}<div class="bsm-f">${fin ? (g.ap === g.bp ? "Tie" : `Won by ${pmargin(g.ap, g.bp)}`) : "In progress"}${tags.slice(0, 2).map(mtag).join("")}</div></div>`;
   }).join("")}</div>`);
   // 3. game of the week
   const G = W && W.gotw;
   if (G) {
-    const side = (pid, pts, win) => `<div class="gw-side ${win ? "" : "lose"}">${avatar(pid, 160)}<div class="gw-n">${esc2(pname(pid))}</div><div class="gw-t">${esc2(teamOf(pid, season))}</div><div class="gw-s">${f1(pts)}</div></div>`;
+    const side = (pid, pts, win) => `<div class="gw-side ${win ? "" : "lose"}">${avatar(pid, 160)}<div class="gw-n">${esc2(pname(pid))}</div><div class="gw-t">${esc2(teamOf(pid, season))}</div><div class="gw-s">${ps(pts, G.ap, G.bp)}</div></div>`;
     S.push(`<div class="bs-h"><div class="bs-eye">Game of the Week</div></div><div class="bs-gotw">${side(G.a, G.ap, G.ap >= G.bp)}<div class="gw-vs">vs</div>${side(G.b, G.bp, G.bp >= G.ap)}</div>
       <p class="bs-text">${esc2(firstWords(G.text, 40))}</p>${G.series ? `<p class="bs-sub">All-time series: ${esc2(pname(G.a))} ${G.series.a_wins}, ${esc2(pname(G.b))} ${G.series.b_wins}${G.series.ties ? `, ${G.series.ties} tied` : ""}</p>` : ""}`);
   } else if (hiS) {
@@ -127,19 +127,21 @@ function buildSlides(season, week, W, I, games) {
   // 7. playoff odds
   if (I && I.teams.some(t => t.odds)) {
     const t = I.teams.filter(x => x.odds).sort((a, b) => b.odds.playoff - a.odds.playoff || a.rank - b.rank).slice(0, 8);
-    S.push(`<div class="bs-h"><h2>Playoff odds</h2><span class="bs-note">${STATE.oddsFmt === "american" ? "American odds" : "Chance to make the playoffs"}</span></div><div class="bs-odds">${t.map(x => `<div class="bo">${avatar(x.pid, 56)}<b>${esc2(pname(x.pid))}</b><span class="bo-r">${recTxt(x.record)}</span>
-      <span class="bo-bar"><i style="width:${Math.round(100 * x.odds.playoff)}%"></i></span><span class="bo-v">${oddsTxt(x.odds.playoff)}</span>${x.odds.clinched ? `<span class="status-chip clinched">Clinched</span>` : x.odds.eliminated ? `<span class="status-chip elim">Out</span>` : "<span></span>"}</div>`).join("")}</div>`);
+    S.push(`<div class="bs-h"><h2>Playoff odds</h2><span class="bs-note">${STATE.oddsFmt === "american" ? "American odds" : "Chance to make the playoffs"}</span></div><div class="bs-odds">${t.map(x => { const f = oddsFlags(x.odds, "playoff", I.finished), v = oddsView(x.odds.playoff, f);
+      return `<div class="bo">${avatar(x.pid, 56)}<b>${esc2(pname(x.pid))}</b><span class="bo-r">${recTxt(x.record)}</span>
+      <span class="bo-bar"><i style="width:${(100 * v.w).toFixed(1)}%"></i></span><span class="bo-v">${oddsTxt(x.odds.playoff, f)}</span>${x.odds.clinched ? `<span class="status-chip clinched">Clinched</span>` : x.odds.eliminated ? `<span class="status-chip elim">Out</span>` : "<span></span>"}</div>`; }).join("")}</div>`);
   }
   // the Plate: watch late in the regular season, the ceremony when it's decided
   const pn = plateName(), pwt = W && W.plate_watch && (W.plate_watch.teams || []);
   if (pwt && pwt.length) S.push(`<div class="bs-h"><h2>${esc2(pn)} watch</h2><span class="bs-note">Last place when the regular season ends puts it on their car</span></div>
-    <div class="bs-odds plate">${pwt.map(t => `<div class="bo">${avatar(t.pid, 56)}<b>${esc2(pname(t.pid))}</b><span class="bo-r">${recTxt(t.record)}</span>
-      <span class="bo-bar"><i style="width:${Math.round(100 * (t.odds || 0))}%"></i></span><span class="bo-v">${oddsTxt(t.odds)}</span><span class="bo-r">${t.games_back > 0 ? fmt(t.games_back, t.games_back % 1 ? 1 : 0) + " GB" : "Last"}</span></div>`).join("")}</div>
+    <div class="bs-odds plate">${pwt.map(t => { const f = plateFlagsFor(I, t.pid), v = oddsView(t.odds, f);
+      return `<div class="bo">${avatar(t.pid, 56)}<b>${esc2(pname(t.pid))}</b><span class="bo-r">${recTxt(t.record)}</span>
+      <span class="bo-bar"><i style="width:${(100 * v.w).toFixed(1)}%"></i></span><span class="bo-v">${oddsTxt(t.odds, f)}</span><span class="bo-r">${clearOfLast(t.games_back, pwt)}</span></div>`; }).join("")}</div>
     ${W.plate_watch.text ? `<p class="bs-sub">${esc2(firstWords(W.plate_watch.text, 30))}</p>` : ""}`);
   const pc = W && W.plate_ceremony;
   if (pc && pc.pid) S.push(`<div class="bs-cer"><div class="bs-cer-plate">${plateSvg(pc.pid, season, {w: 760})}</div><div class="bs-cer-copy"><div class="bs-eye">${esc2(pn)} ceremony</div>
     <div class="bs-cer-hand">${pc.from ? `${avatar(pc.from, 96, {plate: false})}<span class="bs-arrow">${icon("next")}</span>` : ""}${avatar(pc.pid, 128, {plate: false})}</div>
-    <h2>${esc2(pname(pc.pid))} gets ${esc2(pn)}</h2><p class="bs-text">${esc2(firstWords(pc.text, 40))}</p></div></div>`);
+    <h2>${esc2(pname(pc.pid))} gets ${esc2(inSentence(pn))}</h2><p class="bs-text">${esc2(firstWords(pc.text, 40))}</p></div></div>`);
   // 8. records watch
   const rw = (W && W.records_watch) || [];
   if (rw.length) S.push(`<div class="bs-h"><h2>Records watch</h2></div><div class="bs-list">${rw.slice(0, 4).map(r => `<div class="bl">${r.pid ? avatar(r.pid, 64) : ""}<p>${esc2(r.text)}</p></div>`).join("")}</div>`);

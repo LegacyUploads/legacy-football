@@ -212,7 +212,7 @@ function careerFinish(fins, o = {}) {
   s += `<path d="${pts.map((f, i) => (i ? "L" : "M") + x(i) + "," + y(f.rank)).join("")}" fill="none" stroke="#6F84AB" stroke-width="2" stroke-linejoin="round"/>`;
   pts.forEach((f, i) => {
     const col = f.last ? C.neg : f.champion || f.rank === 1 ? C.gold : C.ink2;
-    s += `<g ${tipAttr(`${f.season}: finished ${ordinal(f.rank)}${f.teams ? " of " + f.teams : ""}${f.champion || f.rank === 1 ? ", champion" : ""}${f.last ? `, got ${plateName()}` : ""}`)}>
+    s += `<g ${tipAttr(`${f.season}: finished ${ordinal(f.rank)}${f.teams ? " of " + f.teams : ""}${f.champion || f.rank === 1 ? ", champion" : ""}${f.last ? `, got ${inSentence(plateName())}` : ""}`)}>
       <circle cx="${x(i)}" cy="${y(f.rank)}" r="14" fill="transparent"/><circle cx="${x(i)}" cy="${y(f.rank)}" r="${f.rank === 1 || f.last ? 7 : 5}" fill="${col}" stroke="${C.surface}" stroke-width="2"/></g>
       <text x="${x(i)}" y="${H - 8}" text-anchor="middle">${String(xs[i]).slice(-2) === String(xs[i]) ? xs[i] : "'" + String(xs[i]).slice(2)}</text>`;
   });
@@ -229,11 +229,11 @@ function oddsMultiples(hist, pids, o = {}) {
     if (!pts.length) return "";
     const d = pts.map((p, k) => (k ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1)).join("");
     const area = d + `L${pts[pts.length - 1][0]},${y(0)}L${pts[0][0]},${y(0)}Z`, last = v.filter(p => p != null).pop();
-    const tip = `${pname(pid)} playoff odds: ` + hist.map((h, i) => v[i] == null ? null : `Wk ${h.week} ${pctTxt(v[i])}`).filter(Boolean).join(", ");
-    return `<figure class="sm" ${tipAttr(tip)}><figcaption>${mname(pid, 20)}<span class="sm-v">${oddsTxt(last)}</span></figcaption>
-      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc2(pname(pid))}, playoff odds by week, now ${pctTxt(last)}">
+    const tip = `${pname(pid)} playoff odds: ` + hist.map((h, i) => v[i] == null ? null : `Wk ${h.week} ${oddsView(v[i]).pct}`).filter(Boolean).join(", ");
+    return `<figure class="sm" ${tipAttr(tip)}><figcaption>${mname(pid, 20)}<span class="sm-v">${oddsTxt(last, (o.flags || {})[pid] || {})}</span></figcaption>
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc2(pname(pid))}, playoff odds by week, now ${oddsTxt(last, (o.flags || {})[pid] || {}, "pct")}">
       <line x1="0" x2="${W}" y1="${y(.5)}" y2="${y(.5)}" stroke="${C.grid}" stroke-dasharray="3 3"/><line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="${C.axis}"/>
-      <path d="${area}" fill="rgba(79,163,255,.12)"/><path d="${d}" fill="none" stroke="${last >= .999 ? C.gold : "#4FA3FF"}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>
+      <path d="${area}" fill="rgba(79,163,255,.12)"/><path d="${d}" fill="none" stroke="${((o.flags || {})[pid] || {}).clinched ? C.gold : "#4FA3FF"}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>
       <div class="sm-x"><span>Wk ${hist[0].week}</span><span>Wk ${hist[n - 1].week}</span></div></figure>`;
   }).join("")}</div>`;
 }

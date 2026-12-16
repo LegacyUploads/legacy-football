@@ -8,8 +8,8 @@ async function pgWeekly(ctx) {
   if (as && syncPickers(+as, aw != null ? +aw : null)) { /* pickers now match the URL */ }
   const season = STATE.season, week = resolveWeek(season);
   setHashQuiet(`#/weekly/${season}/${week}`);
-  const wk = await settle(getWeekly(season, week, STATE.tone));
-  const W = wk.ok ? wk.v : null;
+  const [wk, ins] = await Promise.all([settle(getWeekly(season, week, STATE.tone)), settle(getInsights(season))]);
+  const W = wk.ok ? wk.v : null, I = ins.ok ? absorbInsights(ins.v) : null;
   const games = await weekScoreboard(season, week, W);
   const weeks = weeksFor(season), wi = weeks.indexOf(week);
   const prevW = wi > 0 ? weeks[wi - 1] : null, nextW = wi >= 0 && wi < weeks.length - 1 ? weeks[wi + 1] : null;
@@ -26,7 +26,7 @@ async function pgWeekly(ctx) {
     const body = games.length ? `<div class="panel">${stripPlot(games.filter(g => g.final !== false).flatMap(g => [{pid: g.a, pts: g.ap}, {pid: g.b, pts: g.bp}]), median(games.flatMap(g => [g.ap, g.bp])))}</div>
       <div class="mu-grid">${games.map(g => matchupCard(g, {season})).join("")}</div>` : stateBox("No games this week", "Pick another week in the top bar.");
     return {html: head + tools + `<div class="wk-missing">${unavailable(wk.e, "The written recap")}</div>` + body,
-            after: el => bindWeekly(el, season, week, null, games)};
+            after: el => bindWeekly(el, season, week, null, games, I)};
   }
   const head = `<header class="ledger"><div class="eyebrow">The Legacy Ledger · Week ${week} · ${season}${W.final === false ? " · In progress" : ""}</div>
     <h1>${esc2(W.headline)}</h1><p class="lede">${esc2(W.lede || "")}</p></header>`;
@@ -41,7 +41,7 @@ async function pgWeekly(ctx) {
           <a class="cer-side" href="${profileHref(pc.pid)}">${avatar(pc.pid, 40, {plate: false})}<span><small>Puts it on</small><b>${esc2(pname(pc.pid))}</b></span></a></div>
         <p class="prose">${esc2(pc.text || "")}</p></div></section>` : "";
   const watch = pw && (pw.teams || []).length ? `<section><h2 class="sec-h">${esc2(pn)} watch</h2><div class="panel">${pw.text ? `<p class="prose sm">${esc2(pw.text)}</p>` : ""}
-      ${pw.teams.map(t => `<div class="lrow">${mchip(t.pid, {season, size: 28, primary: "name"})}<span class="end"><span class="small tnum">${recTxt(t.record)} · ${t.games_back > 0 ? fmt(t.games_back, t.games_back % 1 ? 1 : 0) + " GB" : "last"}</span>${meter(t.odds, {label: `${pn} odds`, tone: "bad"})}</span></div>`).join("")}
+      ${pw.teams.map(t => `<div class="lrow">${mchip(t.pid, {season, size: 28, primary: "name"})}<span class="end"><span class="small tnum">${recTxt(t.record)} · ${clearOfLast(t.games_back, pw.teams)}</span>${meter(t.odds, {label: `${pn} odds`, tone: "bad", flags: plateFlagsFor(I, t.pid)})}</span></div>`).join("")}
       <a class="panel-link" href="#/odds">${esc2(pn)} odds</a></div></section>` : "";
 
   // ---- main column
@@ -55,7 +55,7 @@ async function pgWeekly(ctx) {
   const paras = (W.managers || []).length ? `<section><h2 class="sec-h">Manager by manager</h2><div class="mgr-paras">${W.managers.slice().sort((a, b) => b.score - a.score).map(m => {
     const res = m.result === "W" ? "w" : m.result === "L" ? "l" : "t";
     return `<article class="mpara"><div class="mp-h">${mchip(m.pid, {team: m.team, size: 40})}<span class="grow"></span>
-      <span class="result ${res}" aria-label="${m.result === "W" ? "Won" : m.result === "L" ? "Lost" : "Tied"} ${f1(m.score)} to ${f1(m.opp_score)}">${esc2(m.result)} ${f1(m.score)}–${f1(m.opp_score)}</span></div>
+      <span class="result ${res}" aria-label="${m.result === "W" ? "Won" : m.result === "L" ? "Lost" : "Tied"} ${ps(m.score, m.score, m.opp_score)} to ${ps(m.opp_score, m.score, m.opp_score)}">${esc2(m.result)} ${ps(m.score, m.score, m.opp_score)}–${ps(m.opp_score, m.score, m.opp_score)}</span></div>
       <p class="prose">${esc2(m.paragraph || "")}</p><div class="mp-f">vs ${mname(m.opp, 20)}</div></article>`;
   }).join("")}</div></section>` : "";
 
@@ -68,7 +68,7 @@ async function pgWeekly(ctx) {
   const pp = W.playoff_picture;
   const picture = pp ? `<section><h2 class="sec-h">Playoff picture</h2><div class="panel">${pp.text ? `<p class="prose sm">${esc2(pp.text)}</p>` : ""}
       ${ppList("Clinched", pp.clinched)}${ppList("On the bubble", pp.bubble)}${ppList("Eliminated", pp.eliminated)}
-      ${(pp.swings || []).length ? `<div class="lgroup">Biggest swings</div>${pp.swings.map(s => `<div class="lrow">${mname(s.pid, 24)}<span class="end tnum">${oddsTxt(s.from)} → <b>${oddsTxt(s.to)}</b>${delta(Math.round(100 * (s.to - s.from)), {fmt: v => v + " pts"})}</span></div>`).join("")}` : ""}
+      ${(pp.swings || []).length ? `<div class="lgroup">Biggest swings</div>${pp.swings.map(s => `<div class="lrow">${mname(s.pid, 24)}<span class="end tnum">${oddsTxt(s.from)} → <b>${oddsTxt(s.to, I ? oddsFlags((I.teams.find(x => x.pid === s.pid) || {}).odds, "playoff", I.finished) : {})}</b>${delta(Math.round(100 * (s.to - s.from)), {fmt: v => v + " pts"})}</span></div>`).join("")}` : ""}
       <a class="panel-link" href="#/odds">Playoff odds</a></div></section>` : "";
   const notes = (W.rivalry_notes || []).length ? `<section><h2 class="sec-h">Next week</h2><div class="panel">${W.rivalry_notes.map(r => `<div class="lrow rw"><span class="duo">${avatar(r.a, 28)}${avatar(r.b, 28)}</span><p>${esc2(r.text)}</p></div>`).join("")}</div></section>` : "";
   const otd = W.on_this_day && W.on_this_day.text ? `<section><h2 class="sec-h">On this day</h2><div class="panel"><div class="otd"><span class="otd-y">${esc2(W.on_this_day.season)}</span><p>${esc2(W.on_this_day.text)}</p></div></div></section>` : "";
@@ -79,17 +79,17 @@ async function pgWeekly(ctx) {
   const fc = W.facts_check && W.facts_check.ok === false ? `<p class="note warn">${icon("alert")}Fact check flagged ${plural((W.facts_check.problems || []).length, "number")} in this recap: ${esc2((W.facts_check.problems || []).slice(0, 3).join("; "))}</p>` : "";
 
   return {html: head + tools + banner + fc + `<div class="wk-grid"><div class="wk-main">${ceremony}${gotw}${strip}${cards}${paras}</div><aside class="wk-rail" aria-label="This week at a glance">${awards}${watch}${power}${picture}${notes}${rw}${otd}${tx}${tally}</aside></div>`,
-          after: el => bindWeekly(el, season, week, W, games)};
+          after: el => bindWeekly(el, season, week, W, games, I)};
 }
 const ppList = (name, pids) => (pids || []).length ? `<div class="lgroup">${esc2(name)}</div><div class="pp-row">${pids.map(p => `<a href="${profileHref(p)}" class="mchip inline">${avatar(p, 24)}<span class="mchip-1">${esc2(pname(p))}</span></a>`).join("")}</div>` : "";
 
-function bindWeekly(el, season, week, W, games) {
+function bindWeekly(el, season, week, W, games, I) {
   bindBroadcastButtons(el, season, week);
   bindRosterBanner(el, W);
   const seg = el.querySelector('[data-seg="tone"]');
   if (seg) seg.onclick = e => { const b = e.target.closest("button[data-v]"); if (!b) return; STATE.tone = b.dataset.v; store.set("tone", STATE.tone); rerender(); };
   el.querySelectorAll('.wk-nav a[aria-disabled="true"]').forEach(a => a.addEventListener("click", e => e.preventDefault()));
-  $("wkCopy").onclick = async () => { const ok = await copyText(groupChatText(season, week, W, games)); toast(ok ? "Copied. Paste it in the group chat." : "Couldn't reach the clipboard. Try again."); };
+  $("wkCopy").onclick = async () => { const ok = await copyText(groupChatText(season, week, W, games, I)); toast(ok ? "Copied. Paste it in the group chat." : "Couldn't reach the clipboard. Try again."); };
   $("wkExport").onclick = async () => {
     const b = $("wkExport"); b.disabled = true;
     try { const r = await exportWeek(season, week); toast(`Saved ${shortPath(r.md_path)} and ${shortPath(r.json_path)}`, 6000); }
@@ -100,16 +100,16 @@ function bindWeekly(el, season, week, W, games) {
 const shortPath = p => String(p || "").split(/[\\/]/).slice(-2).join("/");
 
 // plain text for the group chat: no markdown, short lines
-function groupChatText(season, week, W, games) {
+function groupChatText(season, week, W, games, I) {
   const L = [];
   if (W) { L.push(`THE LEGACY LEDGER, WEEK ${week} (${season})`, W.headline, "", W.lede, ""); }
   else L.push(`Week ${week} scores (${season})`, "");
   games.forEach(g => { const [w, l, wp, lp] = g.ap >= g.bp ? [g.a, g.b, g.ap, g.bp] : [g.b, g.a, g.bp, g.ap];
-    L.push(`${pname(w)} ${f1(wp)} - ${pname(l)} ${f1(lp)}${g.final === false ? " (in progress)" : ""}`); });
-  if (W && W.gotw) L.push("", `Game of the Week: ${pname(W.gotw.a)} ${f1(W.gotw.ap)}, ${pname(W.gotw.b)} ${f1(W.gotw.bp)}`);
-  if (W && (W.awards || []).length) { L.push("", "Awards:"); W.awards.forEach(a => L.push(`- ${a.name}: ${pname(a.pid)} (${a.value})${a.context ? ", " + a.context : ""}`)); }
+    L.push(`${pname(w)} ${ps(wp, wp, lp)} - ${pname(l)} ${ps(lp, wp, lp)}${g.final === false ? " (in progress)" : ""}`); });
+  if (W && W.gotw) L.push("", `Game of the Week: ${pname(W.gotw.a)} ${ps(W.gotw.ap, W.gotw.ap, W.gotw.bp)}, ${pname(W.gotw.b)} ${ps(W.gotw.bp, W.gotw.ap, W.gotw.bp)}`);
+  if (W && (W.awards || []).length) { L.push("", "Awards:"); W.awards.forEach(a => L.push(`- ${a.name}: ${pname(a.pid)} (${awardVal(a.value)})${a.context ? ", " + a.context : ""}`)); }
   if (W && W.plate_ceremony && W.plate_ceremony.pid) L.push("", `${plateName()}: ${pname(W.plate_ceremony.pid)} gets it${W.plate_ceremony.from ? " from " + pname(W.plate_ceremony.from) : ""}.`);
-  else if (W && W.plate_watch && (W.plate_watch.teams || []).length) L.push("", `${plateName()} watch: ` + W.plate_watch.teams.map(t => `${pname(t.pid)} ${pctTxt(t.odds)}`).join(", "));
+  else if (W && W.plate_watch && (W.plate_watch.teams || []).length) L.push("", `${plateName()} watch: ` + W.plate_watch.teams.map(t => `${pname(t.pid)} ${oddsView(t.odds, plateFlagsFor(I, t.pid)).pct} (${clearOfLast(t.games_back, W.plate_watch.teams)})`).join(", "));
   if (W && (W.power || []).length) { L.push("", "Power top 3: " + W.power.slice().sort((a, b) => a.rank - b.rank).slice(0, 3).map(p => `${p.rank}. ${pname(p.pid)}`).join("  ")); }
   return L.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }

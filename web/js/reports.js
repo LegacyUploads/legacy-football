@@ -116,14 +116,14 @@ function renderSummary(rep, rows) {
         type: r.consolation === "1" ? "consolation" : r.playoffs === "1" ? "playoffs" : "regular", final: r.status === "postevent"})).join("")}</div></div>` : null;
     const mc = done.map(r => {
       const a = N(r.pts1), b = N(r.pts2), wa = a >= b;
-      const row = (n, p, win) => `<div class="mrow"><span class="nm" style="${win ? "font-weight:700" : "color:var(--muted)"}">${esc2(n)}</span><span class="sc">${f1(p)}</span>
+      const row = (n, p, win) => `<div class="mrow"><span class="nm" style="${win ? "font-weight:700" : "color:var(--muted)"}">${esc2(n)}</span><span class="sc">${ps(p, a, b)}</span>
         <div class="mbar" style="width:${100 * p / mx}%;background:${win ? C.s1 : C.mute}" ${tipAttr(`${n}: ${f1(p)}`)}></div></div>`;
-      return `<div class="mcard">${row(r.team1, a, wa)}${row(r.team2, b, !wa)}<div class="small" style="margin-top:4px">${r.status === "postevent" ? "Final" : "In progress"}, margin ${f1(Math.abs(a - b))}${r.playoffs === "1" ? ", playoffs" : ""}</div></div>`;
+      return `<div class="mcard">${row(r.team1, a, wa)}${row(r.team2, b, !wa)}<div class="small" style="margin-top:4px">${r.status === "postevent" ? "Final" : "In progress"}, margin ${pmargin(a, b)}${r.playoffs === "1" ? ", playoffs" : ""}</div></div>`;
     }).join("");
     const live = rows.some(r => r.status !== "postevent");
     showSummary(`Week ${rows[0].week} scoreboard, ${season}`, cards ? `Every matchup for the week${live ? ", live: scores update when you hit Refresh" : ""}. The gold arrow marks the winner.` : "Every matchup for the week. The winner's bar is blue.",
       [card("Top score", f1(hi.p), `${esc2(hi.t)} vs ${esc2(hi.o)}`), card("Lowest score", f1(lo.p), `${esc2(lo.t)} vs ${esc2(lo.o)}`),
-       card("Closest game", f1(Math.abs(N(close.pts1) - N(close.pts2))), `${esc2(close.team1)} vs ${esc2(close.team2)}`),
+       card("Closest game", pmargin(N(close.pts1), N(close.pts2)), `${esc2(close.team1)} ${ps(N(close.pts1), N(close.pts1), N(close.pts2))}, ${esc2(close.team2)} ${ps(N(close.pts2), N(close.pts1), N(close.pts2))}`),
        card("Biggest blowout", f1(Math.abs(N(blow.pts1) - N(blow.pts2))), `${esc2(N(blow.pts1) > N(blow.pts2) ? blow.team1 : blow.team2)} won`)],
       cards || `<div class="chartbox"><div class="mcards">${mc}</div></div>`);
   } else if (rep === "weekly-points") {
@@ -163,7 +163,7 @@ function renderSummary(rep, rows) {
        card("Biggest win", bw.m > 0 ? `+${f1(bw.m)}` : "—", bw.m > 0 ? `vs ${esc2(bw.opp)}, week ${bw.w}` : ""),
        card("Worst loss", wl.m < 0 ? f1(wl.m) : "—", wl.m < 0 ? `vs ${esc2(wl.opp)}, week ${wl.w}` : "")],
       box("Margin of victory or defeat by week", vbars(g.map(x => ({x: "Wk " + x.w, value: x.m, color: x.m >= 0 ? C.s1 : C.neg,
-        tip: `Week ${x.w} vs ${x.opp}: ${f1(x.me)}–${f1(x.op)} (${x.m >= 0 ? "W" : "L"} by ${f1(Math.abs(x.m))})`})))));
+        tip: `Week ${x.w} vs ${x.opp}: ${ps(x.me, x.me, x.op)}–${ps(x.op, x.me, x.op)} (${x.m >= 0 ? "W" : "L"} by ${pmargin(x.me, x.op)})`})))));
   } else if (rep === "players") {
     const top = rows.slice().sort((a, b) => N(b.fpts) - N(a.fpts)), t1 = top[0];
     const pos = $("position").selectedOptions[0]?.textContent, stt = $("status").selectedOptions[0]?.textContent;
