@@ -32,22 +32,32 @@ Input `{league, refresh?}`. Output as today plus these additions (all optional, 
 {
   "seasons":  [{"season": "2025", "name": "...", "finished": true, "league_key": "461.l.200",
                 "playoff_spots": 4, "playoff_start": 15, "reg_weeks": 14, "current_week": 16,
-                "has_rosters": false}],
+                "has_rosters": false, "plate": "pid"}],
   "people":   [{"id": "pid", "name": "Mike", "teams": [{"season": "2025", "team": "..."}], "latest_team": "...",
                 "logo": "url-or-empty", "color": "#hex", "initials": "MI", "since": 2015, "seasons": 12}],
   "games":    [{"season": 2025, "week": 3, "type": "regular|playoffs|consolation",
                 "a": "pid", "b": "pid", "ap": 120.4, "bp": 98.1, "at": "team name", "bt": "team name",
                 "gotw": false, "ap_proj": 112.0, "bp_proj": 104.5, "a_wp": 0.61, "b_wp": 0.39}],
-  "finishes": [{"season": "2025", "pid": "pid", "team": "...", "rank": 1, "finished": true}]
+  "finishes": [{"season": "2025", "pid": "pid", "team": "...", "rank": 1, "finished": true}],
+  "plate": {"name": "The Plate", "active": true, "holder": "pid", "holder_season": 2025, "decided": true, "since": 2015,
+            "text": "A license plate cover that says \"I suck at Fantasy Football\". ..."}
 }
 ```
 
-`color` is the manager's fixed identity color (one of 12, assigned once in order of first appearance, so it
-never changes between runs); `initials` is a 1-2 letter monogram.
+`seasons[].plate` is that season's Plate loser (section 10), null while its regular season is unfinished or before
+the first Plate season. Top-level `plate` is the holder as of now.
+
+`color` is the manager's fixed identity color (one of 12). People are taken in order of first appearance and each
+gets the lowest of the 12 slots not held by anyone whose seasons overlap theirs, so no two people in the same season
+share a color and a replacement inherits the departed manager's slot; earlier people's colors never change as seasons
+are added. Only a season with more than 12 people (or a departed manager who returns) can force a shared slot, and
+then the slot whose holders overlap the fewest seasons is used. `initials` is a 1-2 letter monogram (unique where
+possible).
 
 ## 2. `/api/insights`: one season's analytics (M; odds use M + settings)
 
-Input `{league, season}`. Output:
+Input `{league, season, week?}`. Without `week` everything is as of the season's latest week; with `week` the
+records, all-play, luck, streaks, power, odds, Elo, the Belt and the Plate are as of the end of that week. Output:
 
 ```json
 {
@@ -63,9 +73,12 @@ Input `{league, season}`. Output:
     "power": {"rank": 2, "prev_rank": 4, "score": 0.71, "tier": 1, "blurb": "One sentence, 20 words or fewer."},
     "odds": {"playoff": 0.97, "bye": 0.41, "title": 0.28, "last": 0.0,
              "prev_playoff": 0.91, "clinched": false, "eliminated": false,
+             "plate_clinched": false, "plate_safe": true,
              "seed_dist": [0.41, 0.30, 0.18, 0.08, 0.03]},
-    "elo": 1588.2, "belt": false
+    "elo": 1588.2, "belt": false, "plate_holder": false
   }],
+  "plate": {"name": "The Plate", "active": true, "holder": "pid", "holder_season": 2025, "decided": false, "since": 2015, "text": "..."},
+  "purse": {"season": 2026, "buy_in": 100, "teams": 12, "pot": 1200, "payouts": [700, 400, 100], "results": null},
   "power_history": [{"week": 1, "ranks": {"pid": 3}}],
   "odds_history":  [{"week": 6, "playoff": {"pid": 0.55}}],
   "median_by_week": {"1": 104.2},
@@ -77,6 +90,8 @@ Formulas (show `how` in an info popover in the UI):
 - **All-play / xW**: each week, xW += share of the other teams this team outscored (ties count half). Luck = wins + ties/2 − xW.
 - **Lucky win**: a win while scoring below that week's median. **Unlucky loss**: a loss while scoring above it.
 - **Power score**: 0.40 × season all-play % + 0.25 × all-play % over the last 3 weeks + 0.20 × points per game scaled 0–1 across the league + 0.15 × actual win %. Tiers: new tier when the gap to the next team's score is > 0.5 × the standard deviation of scores.
+- **Last (`odds.last`)**: the chance of finishing last in the regular-season standings, i.e. of getting the Plate
+  (section 10). 1/0 once the regular season is final. `plate_clinched` / `plate_safe` are on records alone (section 10).
 - **Playoff odds**: 10,000 simulations of the remaining regular season and playoffs. Each weekly score ~ Normal(μ, σ), with μ = (n·team mean + k·league mean)/(n + k), k = 3, and σ = the league's pooled weekly standard deviation. Use Yahoo projections for the current week when present. Seed by record, then points for. Use the league's own playoff team count; byes when the bracket needs them. Use a fixed random seed per (season, week) so results are repeatable. For finished seasons, odds are 1/0 from what happened.
 - **Elo**: start 1500, K = 20, expected E = 1/(1 + 10^((Rb − Ra)/400)); each new season pull ratings 30% back toward 1500. Playoff and consolation games count.
 - **Belt**: the first week of the first season goes to that week's top scorer; after that, the holder's game is the title fight; a loss passes the belt; a tie or a bye keeps it.
@@ -107,12 +122,19 @@ Input `{league, season, week, tone?}` where `tone` is `"broadcast"` (default), `
                 "opp_score": 101.2, "paragraph": "60-110 words",
                 "facts": [{"type": "allplay", "weight": 70, "text": "...", "numbers": [10, 1]}]}],
   "award_tally": [{"pid": "pid", "good": 4, "shame": 2}],
-  "facts_check": {"ok": true, "problems": []}
+  "facts_check": {"ok": true, "problems": []},
+  "plate_watch": {"teams": [{"pid": "pid", "odds": 0.54, "record": {"w": 4, "l": 9, "t": 0}, "games_back": 0}],
+                  "text": "..."},
+  "plate_ceremony": {"pid": "pid", "from": "pid", "text": "40-80 words"},
+  "plate": {"name": "The Plate", "active": true, "holder": "pid", "holder_season": 2025, "decided": false, "since": 2015, "text": "..."},
+  "purse": {"season": 2026, "buy_in": 100, "teams": 12, "pot": 1200, "payouts": [700, 400, 100], "results": null}
 }
 ```
 
-Awards (fixed set; only include an award when its data exists): Top Dog (highest score, M), Sacko of the Week
-(lowest, M), Blowout of the Week (largest margin, M), Nail-Biter (smallest margin, M), Deserved Better (a loser
+`plate_watch` and `plate_ceremony` are null outside the weeks described in section 10. `purse` is section 11.
+
+Awards (fixed set; only include an award when its data exists): Top Dog (highest score, M), Plate Material
+(lowest, M; id `sacko_week`), Blowout of the Week (largest margin, M), Nail-Biter (smallest margin, M), Deserved Better (a loser
 with the best all-play, M), Got Away With It (a winner with the worst all-play, M), Self-Inflicted Wound (the loser
 whose optimal lineup would have won by the most, R), Benchwarmer of the Week (highest-scoring benched player, R).
 Situational, only when triggered: Upset of the Week (lowest pre-game win probability that won, M + `a_wp`/`b_wp`),
@@ -123,7 +145,8 @@ Overachiever/Underachiever (vs projection, P), Waiver Wizard (T + R).
 Manager paragraphs: always the result, score, opponent and margin, plus the "why" (top performer with R; otherwise
 the week's score rank). Then the 2-3 highest-weight facts (records/milestones 100, would-have-won optimal lineup 80,
 all-play 70, playoff-odds swing ≥ 15 points or clinched/eliminated 60, streak ≥ 3 or snapped 50, head-to-head series
-45, dud starter 40, waiver add 35, vs projection 30, draft boom/bust 25). End with a forward look: next opponent and
+45, dud starter 40, waiver add 35, vs projection 30, draft boom/bust 25; the Plate: plate_clinched 90, plate_escape 85,
+plate_odds 60, plate_holder 20, see section 10; purse 55, see section 11). End with a forward look: next opponent and
 the series. 60-110 words. Variety: no fact type in more than 4 paragraphs a week; choose phrasing variants with a
 random generator seeded by (season, week, pid) so re-runs are identical. Margin verb ladder: < 3 survived/squeaked
 past; 3-10 edged; 10-25 handled; 25-50 rolled; 50+ demolished.
@@ -135,7 +158,7 @@ respect a per-manager `dont_mention` list from the lore file.
 ## 4. `/api/managers` and `/api/manager`
 
 `/api/managers {league}` → `[{"pid","name","color","initials","logo","since","seasons","record":{w,l,t},
-"win_pct","titles","playoffs","pf_per_game","luck","best_finish","last_team"}]`
+"win_pct","titles","playoffs","pf_per_game","luck","best_finish","last_team","plates"}]`
 
 `/api/manager {league, pid}` →
 ```json
@@ -143,7 +166,9 @@ respect a per-manager `dont_mention` list from the lore file.
   "pid": "pid", "name": "Dan", "color": "#hex", "initials": "DA", "logo": "", "since": 2015, "seasons": 12,
   "team_names": [{"season": 2025, "team": "..."}],
   "kpis": {"titles": 2, "playoffs": 7, "record": {"w": 98, "l": 60, "t": 1}, "win_pct": 0.62,
-           "pf_per_game": 116.3, "luck": -3.4, "elo_peak": 1650.1, "elo_now": 1588.0, "allplay_pct": 0.58},
+           "pf_per_game": 116.3, "luck": -3.4, "elo_peak": 1650.1, "elo_now": 1588.0, "allplay_pct": 0.58,
+           "plates": 1},
+  "plates": [2019], "plate_close_calls": [2022],
   "seasons_table": [{"season": 2025, "team": "...", "record": {...}, "pf": 1500.2, "pa": 1400.0,
                      "allplay_pct": 0.61, "luck": 0.8, "finish": 2, "playoffs": "Lost final"}],
   "finishes": [{"season": 2025, "rank": 2, "teams": 10, "champion": false, "last": false}],
@@ -164,7 +189,9 @@ respect a per-manager `dont_mention` list from the lore file.
 ```
 Nemesis = lowest win % vs an opponent with at least 5 meetings; victim = highest; rival = most meetings with the
 closest series. Badges (examples): Century Club (a 150+ week), Heartbreaker (lost by < 1), Comeback Kid, Perfect Week
-(won the all-play 100%), Iron Man (every season), Dynasty (back-to-back titles).
+(won the all-play 100%), Iron Man (every season), Dynasty (back-to-back titles), Plate-free (5+ seasons, never got the
+Plate), Escape Artist (last going into the final regular-season week, then escaped). `finishes[].last` = got the
+Plate that season.
 
 ## 5. `/api/trophies`: Trophy Room and Record Book (M; R adds player records)
 
@@ -179,10 +206,20 @@ closest series. Badges (examples): Century Club (a 150+ week), Heartbreaker (los
                    "entries": [{"pid": "pid", "value": 182.6, "index": 151.2, "season": 2023, "week": 7, "text": "..."}]}],
   "playoff_history": {"appearances": [{"pid": "pid", "seasons": [2016, 2017]}], "droughts": [{"pid": "pid", "since": 2019}],
                       "seed_wins": [{"seed": 1, "titles": 3}], "brackets": [{"season": 2025, "games": []}]},
-  "lore": {"trophy_name": "", "sacko_name": ""}
+  "plate": {"name": "The Plate", "active": true, "text": "...", "since": 2015, "holder": "pid", "holder_season": 2025, "decided": true,
+            "history": [{"season": 2025, "pid": "pid", "team": "...", "record": {"w": 4, "l": 10, "t": 0}, "pf": 1163.6,
+                         "from": "pid", "behind": {"pid": "pid", "games": 2, "points": 151.7}, "clinched_week": 13}],
+            "counts": [{"pid": "pid", "plates": 3, "seasons": [2016, 2018, 2019]}],
+            "repeats": [{"pid": "pid", "seasons": [2018, 2019]}],
+            "close_calls": [{"pid": "pid", "season": 2024, "games": 1, "points": -116.0, "text": "..."}],
+            "never": ["pid"]},
+  "lore": {"trophy_name": "", "sacko_name": "The Plate"}
 }
 ```
 `index` is the era-adjusted value: the score ÷ that week's league average × 100. Top 10 per record, raw by default.
+`champions[].sacko` is that season's Plate loser (section 10; null before the Plate started); `toilet_bowl` is
+unchanged. `lore.trophy_name` is "" unless the owner sets one (there is no physical trophy; the UI says "Champion").
+There is no money anywhere in this endpoint (section 11).
 
 ## 6. `/api/elo`
 
@@ -211,10 +248,132 @@ richer recap. Never include keys or tokens.
 
 ## 9. Lore file (optional, never in the repo)
 
-`~/.yff/league_lore.json`:
+`~/.yff/league_lore.json` (demo mode uses its own `~/.yff/demo_league_lore.json`; the two never mix). The owner edits
+the Plate and purse parts from the app (section 12), never by hand:
 ```json
-{"trophy_name": "The Legacy Cup", "sacko_name": "The Sacko",
+{"trophy_name": "The Legacy Cup", "sacko_name": "The Plate",
  "managers": {"<pid>": {"display_name": "", "favorite_team": "", "philosophy": "", "dont_mention": ["..."]}},
- "hall_of_fame_manual": [], "hall_of_shame_manual": [], "commissioner_notes": {"2026-13": "..."}}
+ "hall_of_fame_manual": [], "hall_of_shame_manual": [], "commissioner_notes": {"2026-13": "..."},
+ "plate": {"since": 2019, "text": "...", "overrides": {"2019": "<pid>"}},
+ "money": {"seasons": {"2026": {"buy_in": 100, "payouts": [700, 400, 100]}}}}
 ```
 Endpoints read it when present; it is optional.
+
+## 10. The Plate
+
+The league's losing punishment: last place at the end of the regular season gets "the Plate", a license plate
+cover that says "I suck at Fantasy Football". It stays on their car for a year, then goes to the next season's loser.
+
+- **Loser** of a season = last place in the **regular-season** standings once the regular season is final (every game
+  through `reg_weeks` = `playoff_start - 1`). Order: wins + ties/2, then points for (lower PF ranks lower). Playoff,
+  consolation and toilet-bowl games never matter, and it is not Yahoo's final rank.
+- **Holder**: during season S, until S's regular season is final, the holder is S-1's loser (`decided: false`). Once
+  S's regular season is final, it is S's loser (`decided: true`).
+- **Name** = lore `sacko_name`, default "The Plate". The word "Sacko" never appears in user-facing text.
+- **Lore** (optional): `"plate": {"since": 2019, "text": "...", "overrides": {"2019": "<pid>"}}`. `since` = first
+  Plate season (default: first season in the history). It is league data and is never hard-coded. Before `since`
+  there is no Plate: every `plate` object has `"active": false`, `holder` is null, `plate_watch`/`plate_ceremony` are
+  null and `seasons[].plate`/`champions[].sacko` are null. The first Plate season's history entry has `from: null`.
+  `overrides` = a manual loser for a season when the league ruled differently.
+- `plate_clinched` (records alone): every other team's current wins + ties/2 is greater than this team's maximum
+  possible. `plate_safe`: at least one other team's maximum possible is lower than this team's current total. Once the
+  regular season is final it is decided: the loser is clinched and everyone else is safe.
+- `/api/weekly` `plate_watch`: the bottom 3-4 teams by Plate odds (`odds` = chance of finishing last), from 4 weeks
+  before the end of the regular season (or earlier once anyone's odds reach 50%) until it is decided (clinched by
+  someone, or the regular season is final). `games_back` = wins + ties/2 above the team currently in last place
+  (0 = in last place).
+- `/api/weekly` `plate_ceremony`: only in the recap of the final regular-season week once it is final; it has its own
+  phrasing for a repeat (same manager two years running, `repeat: true`) and for the first Plate year (`first: true`).
+- Fact types in manager paragraphs: `plate_clinched` 90 (clinched or decided that week), `plate_escape` 85 (last going
+  into the final regular-season week and escaped), `plate_odds` 60 (a swing of 15+ points, or odds of 50%+),
+  `plate_holder` 20 (the current holder's paragraph, at most twice a season: the first two losses).
+- `/api/trophies` `plate.history[]`: `from` = the previous holder who hands it over; `behind` = the gap to the
+  next-to-last team (`games` in wins + ties/2, `points` = their PF minus the loser's); `clinched_week` = the first week
+  it was certain on records alone (null when decided on the final week or on points). `close_calls` = next-to-last
+  finishes within 1 game or 25 points of the loser. `never` = managers with 3+ Plate seasons who never got it.
+
+Shapes added for the Plate, by endpoint (the test suite checks these):
+```json
+{"/api/history": {"seasons": [{"plate": "pid"}],
+                  "plate": {"name": "The Plate", "active": true, "holder": "pid", "holder_season": 2025, "decided": true, "since": 2015, "text": ""}},
+ "/api/insights": {"teams": [{"plate_holder": false, "odds": {"last": 0.1, "plate_clinched": false, "plate_safe": true}}],
+                   "plate": {"name": "", "active": true, "holder": "pid", "holder_season": 2025, "decided": false, "since": 2015, "text": ""},
+                   "purse": {"season": 2026, "buy_in": 100, "teams": 12, "pot": 1200, "payouts": [700], "results": null}},
+ "/api/weekly": {"plate_watch": {"teams": [{"pid": "pid", "odds": 0.5, "record": {"w": 0, "l": 0, "t": 0}, "games_back": 0}], "text": ""},
+                 "plate_ceremony": {"pid": "pid", "from": "pid", "text": ""},
+                 "purse": {"season": 2026, "buy_in": 100, "teams": 12, "pot": 1200, "payouts": [700], "results": null}},
+ "/api/trophies": {"plate": {"name": "", "active": true, "text": "", "since": 2015, "holder": "pid", "holder_season": 2025, "decided": true,
+                             "history": [{"season": 2025, "pid": "pid", "team": "", "record": {"w": 0, "l": 0, "t": 0}, "pf": 0.0,
+                                          "from": "pid", "behind": {"pid": "pid", "games": 0, "points": 0.0}, "clinched_week": 13}],
+                             "counts": [{"pid": "pid", "plates": 1, "seasons": [2019]}], "repeats": [{"pid": "pid", "seasons": [2018, 2019]}],
+                             "close_calls": [{"pid": "pid", "season": 2019, "games": 0, "points": 0.0, "text": ""}], "never": ["pid"]}},
+ "/api/manager": {"plates": [2019], "plate_close_calls": [2022], "kpis": {"plates": 1}},
+ "/api/managers": [{"plates": 1}]}
+```
+
+## 11. This season's purse (money, current season only)
+
+Yahoo has no money data; it comes from the lore file. The league isn't about winning money, so money only ever
+appears for the **current season** (the latest season in the history): there are no career, all-time or past-season
+money numbers anywhere (no money in `/api/trophies`, `/api/manager`, `/api/managers`, records, badges or any recap of
+a past season).
+
+- Lore: `"money": {"seasons": {"2026": {"buy_in": 100, "payouts": [700, 400, 100]}}}`; `payouts` by final place (1st,
+  2nd, 3rd, ...), at most 12. Final place = Yahoo's final standings rank (the playoff result), not the regular-season
+  order and not the Plate rule.
+- `/api/insights` and `/api/weekly` `purse`: `{"season", "buy_in", "teams", "pot" (= buy_in x teams), "payouts",
+  "results": [{"place", "pid", "amount"}] | null}`. Null unless the requested season is the current season and its
+  money is entered. `results` fills in once the current season is finished.
+- The Weekly: fact `purse` (weight 55) only in the current season's playoff weeks, for teams still alive ("still alive
+  for the $700 first prize"; before the title game, what first and second pay). The current season's championship-week
+  recap says who won what (a lede sentence plus a `purse` fact for each paid place). Amounts pass the facts check.
+
+## 12. `/api/lore` and `/api/lore/save`
+
+So the owner never edits JSON by hand.
+- `/api/lore {league}` → the effective lore with defaults filled in: `sacko_name` ("The Plate"), `trophy_name` (""),
+  `plate` {`since` (default: first season), `text`, `overrides`}, `money` {`seasons`}, plus any other keys in the file,
+  and `seasons` (the league's seasons), `teams_by_season` ({"2026": 12}) and `current_season` (the form only edits that
+  season's money).
+- `/api/lore/save {league, patch}` → merges only `sacko_name`, `trophy_name`, `plate` (`since`, `text`, `overrides`) and
+  `money` (`seasons`), then returns the same answer as `/api/lore`. `null` removes a value (back to its default);
+  `overrides` and `money.seasons` merge per season (`{"2026": null}` removes that season). Every other key in the file
+  is kept unchanged. Strict checks, each rejected with a plain-English 400: unknown keys; `since` must be one of the
+  league's seasons (an integer) or null; season keys are 4-digit years; override managers must exist; amounts are
+  numbers 0-100,000 with at most 2 decimals; at most 12 payouts; names at most 60 characters, texts at most 300.
+  The write is atomic (temp file, then replace); a lore file that can't be read is never overwritten. Cached
+  analytics that depend on the lore are rebuilt on the next request. X-Token is required as for every POST.
+
+Lore shape (the test suite checks it):
+```json
+{"/api/lore": {"sacko_name": "The Plate", "trophy_name": "", "plate": {"since": 2019, "text": "", "overrides": {}},
+               "money": {"seasons": {}}, "seasons": [2015], "teams_by_season": {"1": 12}, "current_season": 2026}}
+```
+
+## 13. Extra fields the engine returns (additive)
+
+Nothing above is renamed or removed; these extra fields are also returned and may be used:
+- `/api/history`: `seasons[]` `start_week`, `end_week`, `num_teams`, `roster_positions` ([{position, count}]),
+  `schema` (cache schema: 1 = cached before 1.4.0, 2 = full), `roster_weeks`; `people[].teams[].team_key`;
+  `finishes[]` `team_key`, `seed` (Yahoo's playoff seed when given); top-level `upcoming` (this season's games not final
+  yet, same shape as `games` plus `status`; `ap`/`bp` are live points).
+- `/api/insights`: `playoff_start`, `as_of_week`; `teams[]` `name`, `color`, `initials`, `seed`, `final_rank`,
+  `playoff_result` ("Champion", "Lost final", "Missed playoffs", ...); `odds_history[].title`; `how.elo`, `how.belt`,
+  `how.plate`.
+- `/api/weekly`: `scoreboard[]` `text` (one-sentence matchup report), `winner`, `at`, `bt`, `ap_proj`, `bp_proj`,
+  `a_wp`, `b_wp`; `gotw` `words`, `yahoo_flag`; `awards[].player`; `power[]` `tier`, `score`; `managers[]` `name`,
+  `words`, `facts[]` `kind`, `used`; `playoff_picture.alive` (playoff weeks); `roast_target`, `commissioner_note`,
+  `data` ({M, R, T, P, D} availability). A week that isn't final returns a preview (`final: false`, no awards).
+- `/api/manager`: `h2h[]` `meetings`, `win_pct`, `playoff_record`; `kpis` `reg_record`, `playoff_record`;
+  `seasons_table[]` `seed`, `xw`, `finished`; `trophies[]` `id`, `label`, `kind`; `finishes[].plate`.
+- `/api/managers`: `active`, `elo`.
+- `/api/trophies`: `record_book[].entries_adjusted` (top 10 by era-adjusted index, where it applies);
+  `playoff_history` `records` (playoff W-L per manager), `droughts[]` `seasons`, `never`; `brackets[]`
+  `playoff_spots`, `byes`, `seeds`, `games[]` (`week`, `round`, `type`, `a`, `b`, `ap`, `bp`, `a_seed`, `b_seed`,
+  `winner`, `label`); `hall_of_*[].manual` for plaques from the lore file.
+- `/api/elo`: `belt.reigns[]` `weeks`, `current`, `how`; `how`.
+- `/api/rosters/status`: `seasons[].missing_requests`, `stopped`, `scope`, `requests_needed` ({current, all}),
+  `seconds_per_request`, `note`. Rosters also save each season's draft results and transactions once (one request each).
+- `/api/export/week`: the JSON file adds `facts` ({league, managers, names}) and `exported_by`.
+- Every `plate` object also has `active`; `/api/trophies` `plate.history[].override`; `/api/weekly` `plate_ceremony`
+  `season`, `repeat`, `first`, `name`; `plate_watch.teams[].pf`, `plate_watch.as_of_week`; `/api/lore` `path_note`.
