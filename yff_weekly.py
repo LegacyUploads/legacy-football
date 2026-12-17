@@ -29,12 +29,20 @@ from collections import defaultdict
 from decimal import Decimal
 
 import yff_stats as S
+import types
+
+import yff_harsh as H
 import yff_trash as T
 from yff_lore import nfl_team as yff_lore_nfl
 from yff_stats import dgap, num, odds_pct, pair_dec, q, signed
 
-TONES = ("broadcast", "hype", "analyst", "roast")
-DEFAULT_TONE = "roast"  # "Trash talk" in the app
+TONES = ("broadcast", "hype", "analyst", "roast", "friendly")
+DEFAULT_TONE = "roast"  # "Trash talk" in the app (semi-mean and harsh); "friendly" is "Light trash talk"
+_KIT_NAMES = ("JABS", "ROAST_BUT", "ROAST_LINING", "AWARD_ROAST", "HEAD_ROAST", "HEAD_SECOND_ROAST", "CEREMONY_ROAST",
+              "BIT_CONNECTORS", "FAV_GOOD", "FAV_BAD")
+# The two trash-talk voices: "friendly" is yff_trash; "roast" is yff_trash with yff_harsh's lines on top.
+KITS = {"friendly": types.SimpleNamespace(**{k: getattr(T, k) for k in _KIT_NAMES}),
+        "roast": types.SimpleNamespace(**{k: getattr(H, k, getattr(T, k)) for k in _KIT_NAMES})}
 FACT_CAP = 4                # no optional fact type in more than this many paragraphs a week
 MIN_WORDS, MAX_WORDS = 60, 110
 
@@ -173,12 +181,14 @@ class Voice:
 
     def options(self, options):
         if isinstance(options, dict):
+            if self.tone == "friendly":  # light trash talk: its own lines where a table has them, else the trash-talk ones
+                return options.get("friendly") or options.get("roast") or options.get("broadcast") or []
             return options.get(self.tone) or options.get("broadcast") or []
         return list(options or [])
 
     def fallback(self, options):
         """Other tones' phrasings, for when this tone's are used up: the plain ones first."""
-        if not isinstance(options, dict) or self.tone == "roast":
+        if not isinstance(options, dict) or self.tone in KITS:
             return []
         own = self.options(options)
         out = []
@@ -797,7 +807,8 @@ AWARD_CONTEXT = {  # 25 words or fewer; two or more phrasings each, so no award 
 }
 
 
-FAV = {"good": {"roast": T.FAV_GOOD, "broadcast": T.FAV_PLAIN}, "bad": {"roast": T.FAV_BAD, "broadcast": T.FAV_PLAIN}}
+FAV = {"good": {"roast": H.FAV_GOOD, "friendly": T.FAV_GOOD, "broadcast": T.FAV_PLAIN},
+       "bad": {"roast": H.FAV_BAD, "friendly": T.FAV_BAD, "broadcast": T.FAV_PLAIN}}
 
 def _h(pid):
     """A small stable number per manager (spreads nickname and running-joke weeks across managers)."""
@@ -859,6 +870,7 @@ class Week:
                        for pid, m in (self.lore.get("managers") or {}).items()}
         self.book = S.Phrasebook(self.entity_names())
         self.voice = Voice(self.season, self.week, self.tone, self.book)
+        self.kit = KITS.get(self.tone)  # the trash-talk lines for this tone, or None
         self.g = week_index(lg, self.season, self.week)
         self.jokes = set()      # joke ids used this week (no joke twice in a recap)
         self.owner_text = []    # owner-written bits used (left out of the facts check)
@@ -882,14 +894,14 @@ class Week:
         if not nick or not self.final:
             return None
         h = _h(pid)
-        if self.tone == "roast":
+        if self.kit:
             return nick if self.g % 3 == (h + 1) % 3 else None
         return nick if self.g % 6 == h % 6 else None
 
     def bit(self, pid):
         """(index, text) of the owner's running joke for this manager, on about 1 week in 3 (trash talk only)."""
         bits = [str(b).strip() for b in (self.mlore(pid).get("bits") or []) if str(b).strip()]
-        if not bits or self.tone != "roast" or self.g % 3 != _h(pid) % 3:
+        if not bits or not self.kit or self.g % 3 != _h(pid) % 3:
             return None
         prev = self.prev_played(pid)
         if prev is not None and prev % 3 == _h(pid) % 3:
@@ -1129,7 +1141,7 @@ def manager_facts(wk, pid, recs):
         elif left >= 20 and best_b:
             ev = S.half_pct(a["efficiency"] or 0)
             evs = S.share_pct(a["efficiency"] or 0)
-            F(Fact("optimal", "left_lots", numbers=[left, best_b["pts"], ev, _amnum(evs)], left=num(left, d), bp=best_b["name"],
+            F(Fact("optimal", "left_lots", numbers=[q(left, 1), best_b["pts"], ev, _amnum(evs)], left=num(left, 1), bp=best_b["name"],
                    bpp=num(best_b["pts"]), eff=evs, polarity="bad", weight=60))
         elif a["efficiency"] and a["efficiency"] >= 0.9999 and result == "W":
             F(Fact("optimal", "perfect", numbers=[100], polarity="good", weight=45))
@@ -1324,7 +1336,7 @@ def h2h_options(wk, n, o, r, run_k, run_dir):
                 f"{o} still holds a {l}-{w}{tt} edge over {n} all-time."]
     else:
         out += [f"{n} and {o} are level at {w}-{l}{tt} all-time.", f"The all-time series between {n} and {o} is even at {w}-{l}{tt}."]
-    if wk.tone == "roast":
+    if wk.kit:
         jab = (f", and {o} has heard about it." if w > l else f", so {o} keeps the bragging rights." if w < l else ", which settles nothing.")
         out = [f"{n} is {w}-{l}{tt} against {o} all-time" + jab] + out
     elif wk.tone == "hype":
@@ -1407,7 +1419,7 @@ def _lead(wk, pid, facts):
         ws, ls = (b["s"], b["os"]) if res != "L" else (b["os"], b["s"])
         text = f"{b['n']} ({b['t']}) {word} {b['o']}, {ws}-{ls}."
         v.book.claim(text)
-    kick = (KICK_W if res == "W" else KICK_L if res == "L" else {}).get(wk.tone) if wk.tone != "roast" else None
+    kick = (KICK_W if res == "W" else KICK_L if res == "L" else {}).get(wk.tone) if not wk.kit else None
     if kick and "box score" not in text and "Do the math" not in text and not po:
         k = v.pick(f"kick-{res}-{margin_band(m)}", kick[margin_band(m)], pid)
         if k:
@@ -1462,7 +1474,7 @@ def _contrast(wk, pid, facts, used_types):
         if a and "optimal" not in used_types:
             left = dgap(a["optimal"], facts["me"], d)
             if left >= 15:
-                opts.append(("left", dict(left=num(left, d)), [left], None))
+                opts.append(("left", dict(left=num(left, 1)), [q(left, 1)], None))  # the total isn't shown here: 1 decimal
         if g["type"] == "regular":
             if rk > wk.n // 2 and band not in ("low", "mid", "bottom"):
                 opts.append(("rank", dict(rk=ordinal(rk)), [facts["me"], rk], None))
@@ -1480,7 +1492,7 @@ def _contrast(wk, pid, facts, used_types):
         if rk > 1 and band not in ("high", "mid", "low"):
             opts.append(("more", dict(kw=NUMWORDS.get(rk - 1, str(rk - 1)), ks="s" if rk - 1 != 1 else ""), [rk - 1], None))
         opts.append(("one", {}, [1, facts["margin"]], None))
-        table, prefix = (T.ROAST_BUT if wk.tone == "roast" else BUT), "but"
+        table, prefix = (wk.kit.ROAST_BUT if wk.kit else BUT), "but"
     elif facts["result"] == "L":
         if ap["w"] >= (wk.n - 1) / 2 and "allplay" not in used_types:
             opts.append(("allplay", dict(w=ap["w"]), [ap["w"]], None))
@@ -1492,11 +1504,11 @@ def _contrast(wk, pid, facts, used_types):
         if rec and S.win_pct(rec) >= 0.6 and "standing" not in used_types:
             opts.append(("record", dict(rec=rec_str(rec)), rec_nums(rec), None))
         opts.append(("slate", {}, [], None))
-        table, prefix = (T.ROAST_LINING if wk.tone == "roast" else LINING), "lining"
+        table, prefix = (wk.kit.ROAST_LINING if wk.kit else LINING), "lining"
     else:
         return None, None
     for kind, extra, nums, idx in opts:
-        if wk.tone == "roast" and kind == "ahead":
+        if wk.kit and kind == "ahead":
             tpls = table["ahead_one" if idx == [0, 1] else "ahead_many"]
         else:
             tpls = table[kind] if idx is None else [table[kind][i] for i in idx]
@@ -1616,10 +1628,10 @@ JAB_BLOCKS = 5  # a manager's candidates for a pool rotate through 5 disjoint bl
 _PERMS = {}
 
 
-def _perm(pool, key):
-    k = (pool, key)
+def _perm(wk, pool, key):
+    k = (wk.tone, pool, key)
     if k not in _PERMS:
-        order = list(range(len(T.JABS[pool])))
+        order = list(range(len(wk.kit.JABS[pool])))
         random.Random(f"jab-{pool}-{key}").shuffle(order)
         _PERMS[k] = order
     return _PERMS[k]
@@ -1628,11 +1640,11 @@ def _perm(pool, key):
 def pick_jab(wk, pool, key, kw, nums, pids=(), slot=1, weight=1):
     """One joke from a pool for `key` (a manager, or a league-wide spot): from this week's block of that key's
     shuffled pool, not used yet this week, phrased differently from everything else in the recap."""
-    lines = T.JABS.get(pool) or []
+    lines = wk.kit.JABS.get(pool) or []
     if not lines:
         return None
     size = max(1, len(lines) // JAB_BLOCKS)
-    perm = _perm(pool, key)
+    perm = _perm(wk, pool, key)
     start = (wk.g % JAB_BLOCKS) * size
     for k in range(size):
         i = perm[(start + k) % len(lines)]
@@ -1664,7 +1676,7 @@ def _series(facts):
 def _jab_kw(wk, pid, facts, pool):
     """Format values and numbers for a pool, or None when this paragraph lacks what the pool's lines need."""
     b = facts["base"]
-    kw = dict(n=b["n"], o=b["o"], m=b["m"], s=b["s"], os=b["os"], pm=S.plate_mid(wk.lg.plate_name()))
+    kw = dict(n=b["n"], o=b["o"], m=b["m"], s=b["s"], os=b["os"], pm=S.plate_mid(wk.lg.plate_name()), pb=plate_bare(wk.lg.plate_name()))
     nums = list(facts["lead"].numbers)
     by = {}
     for f in facts["list"]:
@@ -1783,10 +1795,10 @@ def roast_jabs(wk, pid, facts, chosen):
             break
     first = got[0].kind.split(".")[0] if got else None
     for pool, slot in _secondary_pools(wk, pid, facts, chosen):
-        if pool == first and pool not in ("w_any", "l_any"):
+        if pool == first and pool not in ("w_any", "l_any", "tie"):
             continue
         kn = _jab_kw(wk, pid, facts, pool)
-        f = kn and pick_jab(wk, pool, pid, kn[0], kn[1], pids, slot=slot, weight=3)
+        f = kn and pick_jab(wk, pool, pid, kn[0], kn[1], pids, slot=slot, weight=10 ** 6 - 1)
         if f:
             got.append(f)
             break
@@ -1807,7 +1819,7 @@ def roast_bit(wk, pid, facts):
     if first[:1].isupper() and first[1:2].islower() and first not in wk.entity_names() and \
             (first.lower() in starters or (first.endswith("s") and len(first) > 3)):
         bit = first[:1].lower() + bit[1:]  # "Classic Dan: still talks about..." (names keep their capital)
-    con = T.BIT_CONNECTORS.get(facts["result"]) or T.BIT_CONNECTORS["T"]
+    con = wk.kit.BIT_CONNECTORS.get(facts["result"]) or wk.kit.BIT_CONNECTORS["T"]
     for c in random.Random(f"bit-{wk.season}-{wk.week}-{pid}").sample(con, len(con)):
         t = c.format(n=facts["base"]["n"], bit=bit)
         if wk.book.claim(c.format(n=facts["base"]["n"], bit="BIT.")):  # the connector, not the bit, must be fresh
@@ -1871,7 +1883,7 @@ def compose_paragraph(wk, pid, facts, type_counts):
         contrast, cfact = None, None
     if cfact:
         cfact.text = contrast
-    if wk.tone == "roast":
+    if wk.kit:
         jabs = roast_jabs(wk, pid, facts, chosen)
         for j in jabs:  # a joke that restates a record replaces the plain sentence about it
             pool = j.kind.split(".")[0]
@@ -1912,7 +1924,7 @@ def compose_paragraph(wk, pid, facts, type_counts):
     for i in range(2):
         if wc(text) >= MIN_WORDS:
             break
-        if wk.tone == "roast":
+        if wk.kit:
             pool = {"W": "w_any", "L": "l_any"}.get(facts["result"], "tie")
             kn = _jab_kw(wk, pid, facts, pool)
             j = pick_jab(wk, pool, pid, kn[0], kn[1], [pid, facts["opp"]], slot=79.5, weight=0.5)
@@ -2121,7 +2133,7 @@ def gotw_text(wk, g, mf):
         who, g2 = (a, g_a) if g_a else (b, g_b)
         add(90, "next1", GOTW_NEXT1, dict(A=wk.name(who), X=wk.name(S.side(g2, who)[1])), [])
 
-    if wk.tone == "roast":
+    if wk.kit:
         j = pick_jab(wk, "gotw", "gotw", {}, [], pids=[a, b])
         if j:
             parts.append([85, j.text, [], 0])
@@ -2228,9 +2240,9 @@ def award_context(wk, a):
     if "since" in i:
         kw.update(fw=i["since"], how={"add": "pickup", "trade": "trade pickup"}.get(i.get("how"), "pickup"))
         nums.append(i["since"])
-    pool = (T.AWARD_ROAST if wk.tone == "roast" else AWARD_CONTEXT).get(a["id"], [])
+    pool = (wk.kit.AWARD_ROAST if wk.kit else AWARD_CONTEXT).get(a["id"], [])
     text = wk.voice.pick("award-" + a["id"], pool, pid, lambda x: _fmt(x, **kw)) or ""
-    if not text and wk.tone == "roast":
+    if not text and wk.kit:
         text = wk.voice.pick("award-" + a["id"] + "-plain", AWARD_CONTEXT.get(a["id"], []), pid, lambda x: _fmt(x, **kw)) or ""
     if wc(text) > 25:
         text = " ".join(text.split()[:25]).rstrip(",;:") + "."
@@ -2323,8 +2335,8 @@ def headline(wk, awards, mf, target, belt_change, ceremony):
         return f"Week {wk.week} is in the books", "plain.0", [wk.week]
     kind, kw, nums, subj = cands[0]
     kw = dict(kw, pm=pm, PC=pname)
-    roast = wk.tone == "roast"
-    tpls = (T.HEAD_ROAST if roast else HEAD_MAIN)[kind]
+    roast = bool(wk.kit)
+    tpls = (wk.kit.HEAD_ROAST if roast else HEAD_MAIN)[kind]
     order = [(rot + i) % len(tpls) for i in range(len(tpls))]
     main, idx = None, 0
     for i in order:
@@ -2361,12 +2373,12 @@ def headline(wk, awards, mf, target, belt_change, ceremony):
         seconds += opts[k0:] + opts[:k0]
     head, hn = main, list(nums)
     for sk, skw, snums, _ in seconds:
-        stp = (T.HEAD_SECOND_ROAST if roast else HEAD_SECOND)[sk]
+        stp = (wk.kit.HEAD_SECOND_ROAST if roast else HEAD_SECOND)[sk]
         t = _fmt(stp[(rot // 2) % len(stp)], **dict(skw, pm=pm))
         if t and len(main) + 2 + len(t) <= 70:
             head, hn = main + "; " + t, hn + snums
             break
-    return head, f"{'r-' if roast else ''}{kind}.{idx}", hn + [wk.week]
+    return head, f"{'r-' if wk.tone == 'roast' else 'f-' if roast else ''}{kind}.{idx}", hn + [wk.week]
 
 
 LEDE_TOP = {"broadcast": ["{A} owned Week {w}, posting {s} points and a {aw}-{al} all-play mark against {B}.",
@@ -2517,7 +2529,7 @@ def build_weekly(lg, season, week=None, tone=DEFAULT_TONE):
     names = wk.entity_names()
     checks = []
     # the power blurbs are the same ones /api/insights shows; the rest of the recap must not repeat them
-    blurbs = S.power_blurbs(lg, wk.season, wk.week, tone="roast" if wk.tone == "roast" else "plain")
+    blurbs = S.power_blurbs(lg, wk.season, wk.week, tone=wk.tone if wk.kit else "plain")
     for blurb, _ in blurbs.values():
         wk.book.claim(blurb)
     # manager paragraphs, the biggest stories first (so the per-type cap leaves room for them)
@@ -2679,7 +2691,7 @@ def plate_watch(wk, odds_week=None):
     if holder["holder"] and not holder["decided"]:
         text += f" {wk.name(holder['holder'])} has held {S.plate_mid(pname)} since the end of {holder['holder_season']}."
         nums.append(holder["holder_season"])
-    if wk.tone == "roast" and odds_week is None:
+    if wk.kit and odds_week is None:
         j = pick_jab(wk, "watch", "watch", {}, [])
         if j:
             text += " " + j.text
@@ -2720,7 +2732,7 @@ def plate_ceremony(wk):
     slogan = f'the cover that reads "{PLATE_SLOGAN}"'
     Slogan = cap1(slogan)
     v = wk.voice
-    if wk.tone == "roast":
+    if wk.kit:
         kind = "first" if prev is None else "repeat" if prev == loser else "handoff"
         n = 1
         y = wk.season - 1
@@ -2731,7 +2743,7 @@ def plate_ceremony(wk):
             nums.append(n + 1)
         kw = dict(L=L, rec=rec, season=wk.season, pm=pm, pb=plate_bare(pname), Slogan=Slogan, slogan=slogan, margin=margin,
                   nth=ordinal(n + 1), P=wk.name(prev) if prev else "")
-        text = v.pick("ceremony-" + kind, T.CEREMONY_ROAST[kind], "ceremony", lambda x: _fmt(x, **kw))
+        text = v.pick("ceremony-" + kind, wk.kit.CEREMONY_ROAST[kind], "ceremony", lambda x: _fmt(x, **kw))
     elif prev is None:
         text = v.pick("ceremony-first", [
             f"{L} finishes the {wk.season} regular season {rec}, last in the league, and becomes the first manager ever to get {pm}. "
@@ -3063,8 +3075,10 @@ def to_markdown(w, lg):
     return "\n".join(lines).rstrip() + "\n"
 
 
-# The trash-talk tone's phrasings (yff_trash.ROAST) replace each table's "roast" list.
+# The trash-talk phrasings (yff_trash.ROAST) become each table's "friendly" and "roast" lists; yff_harsh.ROAST
+# replaces some of the "roast" ones.
 for _key, _lst in T.ROAST.items():
     _tab, _, _kind = _key.partition(".")
     _obj = globals()[_tab]
-    (_obj[_kind] if _kind else _obj)["roast"] = list(_lst)
+    (_obj[_kind] if _kind else _obj)["friendly"] = list(_lst)
+    (_obj[_kind] if _kind else _obj)["roast"] = list(H.ROAST.get(_key, _lst))

@@ -121,9 +121,9 @@ Formulas (show `how` in an info popover in the UI):
 
 ## 3. `/api/weekly`: The Weekly recap (M; R, T, P add detail)
 
-Input `{league, season, week, tone?}` where `tone` is `"roast"` (the default: the app calls it **Trash talk**),
-`"broadcast"`, `"hype"` or `"analyst"`. The id stays `"roast"` for compatibility. `/api/export/week` uses the same
-default.
+Input `{league, season, week, tone?}` where `tone` is `"roast"` (the default: the app calls it **Trash talk**, semi-mean
+and harsh), `"friendly"` (**Light trash talk**), `"broadcast"`, `"hype"` or `"analyst"`. The id stays `"roast"` for
+compatibility. `/api/export/week` uses the same default.
 
 ```json
 {
@@ -188,24 +188,28 @@ Tone rules: roast decisions and results, never people (no jobs, money, family, h
 factual; winners get a "but", losers get a silver lining; nobody is the main roast target more than 2 weeks running;
 respect a per-manager `dont_mention` list from the lore file (it covers jokes and running jokes too).
 
-**Trash talk** (`tone: "roast"`, the default): the same facts in a group-chat voice, plus jokes from tracked pools
-(`yff_trash.py`). Every paragraph has at least one joke and most have two: one about the result right after it (a
-blowout, a nail-biter, a lucky win, an upset the projection missed, a bad loss), one tied to a fact in the paragraph
-(bench points, a dud starter, a streak, the series, the Belt, the Plate, the playoff odds, a missed projection) or the
-situation. Winners get needled too. Jokes appear in `managers[].facts` as `{"type": "jab", "kind": "<pool>.<n>"}`. No
-joke repeats within a week, and the same joke never comes back for the same manager within 4 weeks (each manager's
-candidates rotate through 5 disjoint blocks of each pool, seeded by pool and manager). The voice also covers the
-headline (`headline_pattern` starts with `r-`), the lede, the Game of the Week, award contexts, power blurbs (the
-trash-talk set; the other tones show the plain blurbs `/api/insights` shows), the Plate watch and the Plate ceremony.
-Nothing about anyone's real life, looks, job, family, intelligence or money outside the league; no slurs and no
-profanity (the test suite checks a banned-word list). The trash-talk tone never falls back to another tone's wording.
+**Trash talk** (`tone: "roast"`, the default) and **Light trash talk** (`tone: "friendly"`): the same facts in a
+group-chat voice, plus jokes from tracked pools. Both voices share the fact phrasings and the machinery; their joke
+lines differ: `yff_harsh.py` for Trash talk (semi-mean and harsh: no cushioning, backhanded silver linings, winners
+roasted for luck, weak opponents and bench points; it may question fantasy judgment, lineups, waiver moves, the draft,
+the record and league history, and mock the roster as a fantasy team) and `yff_trash.py` for Light trash talk. Every
+Trash talk paragraph has two jokes and every Light trash talk paragraph at least one: one about the result right after
+it, one tied to a fact in the paragraph (bench points, a dud starter, a streak, the series, the Belt, the Plate, the
+playoff odds, a missed projection, a playoff result) or the situation. Jokes appear in `managers[].facts` as
+`{"type": "jab", "kind": "<pool>.<n>"}`. No joke repeats within a week, and the same joke never comes back for the same
+manager within 4 weeks (each manager's candidates rotate through 5 disjoint blocks of each pool, seeded by pool and
+manager). The voice also covers the headline (`headline_pattern` starts with `r-` for Trash talk, `f-` for Light trash
+talk), the lede, the Game of the Week, award contexts, power blurbs (each voice has its own set; the other tones show
+the plain blurbs `/api/insights` shows), the Plate watch and the Plate ceremony. Never anything about anyone's real
+life, looks, job, family, health, money or intelligence outside fantasy, or protected traits; no slurs and no profanity
+(the test suite checks a banned-word list against both voices). Neither voice falls back to another tone's wording.
 
 Manager details from the lore file (section 12) feed it:
 - **nickname**: used in place of the name in the result sentence on about 1 week in 3 (1 in 6 in the other tones),
   never two weeks running, at most once per paragraph.
 - **favorite_team**: with rosters only, a fact (`type: "fav"`, weight 34) when a starter from that NFL team scored 15+
   ("loyalty paid off") or under 5 ("loyalty hurts"). Never anything that isn't in the week's data.
-- **bits** (the owner's running jokes): trash talk only, at most one per paragraph (`type: "bit"`), on about 1 week in
+- **bits** (the owner's running jokes): both trash-talk tones only, at most one per paragraph (`type: "bit"`), on about 1 week in
   3 per manager and never in two of that manager's games in a row; consecutive uses rotate through the list. Woven in
   with a connector ("Classic Tony: starts a kicker on bye at least once a year."); the text is the owner's, verbatim
   (only a leading verb may lose its capital), and numbers in it never count toward the facts check.

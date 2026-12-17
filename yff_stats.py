@@ -17,6 +17,7 @@ from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
 
 import yff_rosters
+import yff_harsh
 import yff_trash
 
 K_SHRINK = 3            # playoff odds: weeks of league-average scoring blended into each team's mean
@@ -1273,7 +1274,7 @@ def power_blurb_options(lg, year, week, pid, row, streak=None, tone="plain"):
     kw = {"rank": rank, "ap": ap, "l3": l3, "ppg": ppg, "rec": rec_str(rec), "n": n}
     nums = [rank, ap, l3, float(q(row["ppg"])), rec["w"], rec["l"], rec["t"], 3, n]
     groups = []
-    G = yff_trash.BLURB_ROAST if tone == "roast" else {
+    G = yff_harsh.BLURB_ROAST if tone == "roast" else yff_trash.BLURB_ROAST if tone == "friendly" else {
         "up": BLURB_UP, "down": BLURB_DOWN, "top": BLURB_TOP, "bottom": BLURB_BOTTOM, "unlucky": BLURB_UNLUCKY,
         "lucky": BLURB_LUCKY, "hot": BLURB_HOT, "cold": BLURB_COLD, "steady": BLURB_STEADY, "any": BLURB_ANY}
     if prev and prev - rank >= 2:
@@ -1299,7 +1300,7 @@ def power_blurb_options(lg, year, week, pid, row, streak=None, tone="plain"):
     if prev == rank:
         groups.append(G["steady"])
     groups.append(G["any"])
-    if tone == "roast":  # the plain ones back the trash talk up, so a week never runs dry
+    if tone in ("roast", "friendly"):  # the plain ones back the trash talk up, so a week never runs dry
         groups.append(BLURB_ANY)
     out = []
     for grp in groups:

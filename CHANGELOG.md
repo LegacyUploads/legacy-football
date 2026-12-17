@@ -7,6 +7,12 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.7.0 (2026-12-17)
+
+- **Trash talk got mean.** The default write-up voice is now semi-mean and harsh: no soft landings for losers, winners get called lucky, and everyone takes at least two shots a week. It stays on fantasy only: lineup calls, waiver moves, drafts, records, series history, the Plate. Never anyone's real life, and no profanity so you can add your own. The Plate ceremony is brutal.
+- The friendlier voice from 1.6 is still there as **Light trash talk**.
+- Bench points in a write-up show 1 decimal unless they sit next to a 2-decimal score.
+
 ## 1.6.2 (2026-12-16)
 
 Fixes from a code review:
