@@ -1141,7 +1141,7 @@ def manager_facts(wk, pid, recs):
         elif left >= 20 and best_b:
             ev = S.half_pct(a["efficiency"] or 0)
             evs = S.share_pct(a["efficiency"] or 0)
-            F(Fact("optimal", "left_lots", numbers=[left, best_b["pts"], ev, _amnum(evs)], left=num(left, d), bp=best_b["name"],
+            F(Fact("optimal", "left_lots", numbers=[q(left, 1), best_b["pts"], ev, _amnum(evs)], left=num(left, 1), bp=best_b["name"],
                    bpp=num(best_b["pts"]), eff=evs, polarity="bad", weight=60))
         elif a["efficiency"] and a["efficiency"] >= 0.9999 and result == "W":
             F(Fact("optimal", "perfect", numbers=[100], polarity="good", weight=45))
@@ -1474,7 +1474,7 @@ def _contrast(wk, pid, facts, used_types):
         if a and "optimal" not in used_types:
             left = dgap(a["optimal"], facts["me"], d)
             if left >= 15:
-                opts.append(("left", dict(left=num(left, d)), [left], None))
+                opts.append(("left", dict(left=num(left, 1)), [q(left, 1)], None))  # the total isn't shown here: 1 decimal
         if g["type"] == "regular":
             if rk > wk.n // 2 and band not in ("low", "mid", "bottom"):
                 opts.append(("rank", dict(rk=ordinal(rk)), [facts["me"], rk], None))
