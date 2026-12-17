@@ -276,7 +276,7 @@ Nemesis = lowest win % vs an opponent with at least 5 meetings; victim = highest
 Plate), Escape Artist (last going into the final regular-season week, then escaped). `finishes[].last` = got the
 Plate that season.
 
-## 5. `/api/trophies`: Trophy Room and Record Book (M; R adds player records)
+## 5. `/api/trophies`: Hall of Champions and Record Book (M; R adds player records)
 
 ```json
 {

@@ -19,7 +19,7 @@ const PAGES = [
   {id: "transactions", label: "Transactions", group: "Season", icon: "swapx", report: "transactions"},
   {id: "draft", label: "Draft", group: "Season", icon: "draft", report: "draft"},
   {id: "managers", label: "Managers", group: "History", icon: "managers", render: pgManagers},
-  {id: "trophies", label: "Trophy Room", group: "History", icon: "pennant", render: pgTrophies},
+  {id: "trophies", label: "Hall of Champions", group: "History", icon: "pennant", render: pgTrophies},
   {id: "records", label: "Record Book", group: "History", icon: "book", render: pgRecords},
   {id: "h2h", label: "Head-to-head", group: "History", icon: "h2h", hist: "h2h"},
   {id: "grid", label: "Rivalry grid", group: "History", icon: "grid", hist: "grid"},

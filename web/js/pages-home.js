@@ -105,7 +105,7 @@ function championSpotlight(champ, T) {
 }
 function finalStandingsPanel(season) {
   const fs = H.finishes.filter(f => +f.season === +season && f.rank).sort((a, b) => a.rank - b.rank).slice(0, 6);
-  return panel(`${season} final standings`, `<div class="lrows">${fs.map(f => `<div class="lrow">${mchip(f.pid, {season, team: f.team})}<span class="end"><b class="tnum">${ordinal(f.rank)}</b></span></div>`).join("")}</div>`, {link: ["#/trophies", "Trophy Room"]});
+  return panel(`${season} final standings`, `<div class="lrows">${fs.map(f => `<div class="lrow">${mchip(f.pid, {season, team: f.team})}<span class="end"><b class="tnum">${ordinal(f.rank)}</b></span></div>`).join("")}</div>`, {link: ["#/trophies", "Hall of Champions"]});
 }
 const titlesOf = pid => champions().filter(c => c.pid === pid).length;
 
@@ -224,8 +224,8 @@ function plateCard(W, I, season) {
   const watch = plateWatchRows(W, I, season);
   if (!P.holder && !watch) return panel(plateName(), stateBox("Nobody has it yet", "Last place at the end of the regular season gets it."));
   const rows = watch ? `<div class="lgroup">${esc2(plateName())} watch: ${plural(regWeeks(season) - (lastFinalWeek(season) || 0), "week")} left</div>${watch.rows.map(r => `<div class="lrow">${mchip(r.pid, {season, size: 28, primary: "name"})}<span class="end"><span class="small tnum">${recTxt(r.record)} · ${clearOfLast(r.games_back, watch.rows)}</span>${r.odds != null ? meter(r.odds, {label: `${plateName()} odds`, tone: "bad", flags: plateFlagsFor(I, r.pid)}) : ""}</span></div>`).join("")}${watch.text ? `<p class="note">${esc2(watch.text)}</p>` : ""}` : "";
-  return panel(plateName(), `${P.holder ? `<a class="plate-mini" href="#/trophies" aria-label="${esc2(plateName())} in the Trophy Room">${plateSvg(P.holder, P.holder_season, {w: 300})}</a>
-      <p class="plate-cap">${mname(P.holder, 24)}<span>${P.decided ? `lost the ${esc2(P.holder_season)} regular season` : `has it until this regular season ends`}</span></p>` : ""}${rows}`, {link: ["#/trophies", "Trophy Room"]});
+  return panel(plateName(), `${P.holder ? `<a class="plate-mini" href="#/trophies" aria-label="${esc2(plateName())} in the Hall of Champions">${plateSvg(P.holder, P.holder_season, {w: 300})}</a>
+      <p class="plate-cap">${mname(P.holder, 24)}<span>${P.decided ? `lost the ${esc2(P.holder_season)} regular season` : `has it until this regular season ends`}</span></p>` : ""}${rows}`, {link: ["#/trophies", "Hall of Champions"]});
 }
 
 // ---------------------------------------------------------------- row F
