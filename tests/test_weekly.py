@@ -8,6 +8,7 @@ from collections import Counter, defaultdict
 from decimal import Decimal
 
 import support  # noqa: F401
+import yff_harsh as H
 import yff_stats as S
 import yff_trash as T
 import yff_weekly as W
@@ -353,15 +354,34 @@ class TrashTalk(unittest.TestCase):
         self.assertEqual(self.out[(2026, 13)]["tone"], "roast")
         self.assertEqual(support.api("/api/weekly", season=2026, week=13)["tone"], "roast")
 
-    def test_every_paragraph_has_a_joke(self):
-        lines = {f"{pool}.{i}": t for pool, ts in T.JABS.items() for i, t in enumerate(ts)}
+    def test_every_paragraph_has_two_harsh_jokes(self):
+        lines = {f"{pool}.{i}": t for pool, ts in H.JABS.items() for i, t in enumerate(ts)}
         for (yr, w), r in self.out.items():
             for m in r["managers"]:
                 jabs = [f for f in m["facts"] if f["used"] and f["type"] == "jab"]
-                self.assertTrue(jabs, (yr, w, m["paragraph"]))
+                self.assertGreaterEqual(len(jabs), 2, (yr, w, m["paragraph"]))
                 for f in jabs:
+                    pool, i = f["kind"].split(".")
                     self.assertIn(f["kind"], lines)
                     self.assertIn(f["text"], m["paragraph"])
+                    self.assertNotIn(H.JABS[pool][int(i)], T.JABS[pool])  # the harsh line, not the light one
+
+    def test_light_trash_talk_has_its_own_lines(self):
+        self.assertIn("friendly", W.TONES)
+        harsh = {t for ts in H.JABS.values() for t in ts}
+        for w in (3, 9, 13):
+            r = W.build_weekly(self.lg, 2026, w, "friendly")
+            self.assertEqual(r["tone"], "friendly")
+            self.assertTrue(r["facts_check"]["ok"])
+            self.assertTrue(r["headline_pattern"].startswith("f-"))
+            for m in r["managers"]:
+                jabs = [f for f in m["facts"] if f["used"] and f["type"] == "jab"]
+                self.assertTrue(jabs, m["paragraph"])
+                for f in jabs:
+                    pool, i = f["kind"].split(".")
+                    self.assertNotIn(T.JABS[pool][int(i)], harsh)
+            roast = self.out[(2026, w)]
+            self.assertNotEqual([m["paragraph"] for m in r["managers"]], [m["paragraph"] for m in roast["managers"]])
 
     def test_no_joke_twice_in_a_week_or_within_4_weeks_for_a_manager(self):
         by_pid = defaultdict(list)
@@ -379,20 +399,25 @@ class TrashTalk(unittest.TestCase):
                     self.assertFalse(js & js2, (pid, g, g2, js & js2))
 
     def test_pools_are_big_enough(self):
-        for pool in ("w_any", "l_any"):
-            self.assertGreaterEqual(len(T.JABS[pool]), 40)
-        for pool, lines in T.JABS.items():
-            self.assertGreaterEqual(len(lines), 6, pool)
-            self.assertEqual(len(lines), len(set(lines)), pool)
-        every = [t for ts in T.JABS.values() for t in ts]
-        self.assertEqual(len(every), len(set(every)))  # no line in two pools
+        for K in (T, H):
+            self.assertEqual(set(K.JABS), set(T.JABS))
+            for pool in ("w_any", "l_any"):
+                self.assertGreaterEqual(len(K.JABS[pool]), 40)
+            for pool, lines in K.JABS.items():
+                self.assertGreaterEqual(len(lines), 6, pool)
+                self.assertEqual(len(lines), len(set(lines)), pool)
+            every = [t for ts in K.JABS.values() for t in ts]
+            self.assertEqual(len(every), len(set(every)))  # no line in two pools
 
     def test_banned_words(self):
         banned = re.compile(r"\b(" + "|".join(re.escape(b.strip()) for b in T.BANNED) + r")\b", re.I)
-        every = [t for ts in T.JABS.values() for t in ts] + [t for v in T.ROAST.values() for t in v] \
-            + [t for v in T.AWARD_ROAST.values() for t in v] + [t for v in T.HEAD_ROAST.values() for t in v] \
-            + [t for v in T.BLURB_ROAST.values() for t in v] + [t for v in T.CEREMONY_ROAST.values() for t in v] \
-            + [t for v in list(T.ROAST_BUT.values()) + list(T.ROAST_LINING.values()) for t in v]
+        every = [t for v in T.ROAST.values() for t in v]
+        for K in (T, H):  # both trash-talk voices
+            every += [t for ts in K.JABS.values() for t in ts] + [t for v in K.AWARD_ROAST.values() for t in v] \
+                + [t for v in K.HEAD_ROAST.values() for t in v] + [t for v in K.BLURB_ROAST.values() for t in v] \
+                + [t for v in K.CEREMONY_ROAST.values() for t in v] + [t for v in K.BIT_CONNECTORS.values() for t in v] \
+                + [t for v in list(K.ROAST_BUT.values()) + list(K.ROAST_LINING.values()) for t in v] + K.FAV_GOOD + K.FAV_BAD
+        every += [t for v in H.ROAST.values() for t in v]
         for t in every:
             self.assertNotRegex(t, banned)
         for r in self.out.values():

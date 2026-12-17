@@ -1,7 +1,7 @@
 // pages-weekly.js - The Weekly: the league's weekly recap ("The Legacy Ledger").
 // Route: #/weekly/<season>/<week>. Data: /api/weekly (tone switch), scores from history as a fallback.
 
-const TONES = [["roast", "Trash talk"], ["broadcast", "Broadcast"], ["hype", "Hype"], ["analyst", "Analyst"]];
+const TONES = [["roast", "Trash talk"], ["friendly", "Light trash talk"], ["broadcast", "Broadcast"], ["hype", "Hype"], ["analyst", "Analyst"]];
 
 async function pgWeekly(ctx) {
   const [as, aw] = ctx.args || [];

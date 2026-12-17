@@ -423,7 +423,7 @@ def api(path, body):
         yr = _season_arg(lg, body)
         tone = body.get("tone") or yff_weekly.DEFAULT_TONE
         if tone not in yff_weekly.TONES:
-            yff.die("tone must be roast (trash talk, the default), broadcast, hype or analyst")
+            yff.die("tone must be roast (trash talk, the default), friendly (light trash talk), broadcast, hype or analyst")
         return yff_weekly.public(yff_weekly.build_weekly(lg, yr, _week_arg(lg, yr, body), tone))
     if path == "/api/managers":
         return yff_stats.managers_list(get_stats(_league_key(body.get("league"))))
