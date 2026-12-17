@@ -17,6 +17,7 @@ from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
 
 import yff_rosters
+import yff_trash
 
 K_SHRINK = 3            # playoff odds: weeks of league-average scoring blended into each team's mean
 SIMS = 10000            # simulations for the current odds
@@ -1261,7 +1262,7 @@ BLURB_ANY = ["Sits No. {rank} on a {ap}% all-play and {ppg} points a game.",
              "Scoring {ppg} a game, good for No. {rank}."]
 
 
-def power_blurb_options(lg, year, week, pid, row, streak=None):
+def power_blurb_options(lg, year, week, pid, row, streak=None, tone="plain"):
     """Candidate blurbs (20 words or fewer) in order of preference, each with the numbers it uses."""
     rng = random.Random(f"power-{year}-{week}-{pid}")
     rank, prev = row["rank"], row.get("prev_rank")
@@ -1272,29 +1273,34 @@ def power_blurb_options(lg, year, week, pid, row, streak=None):
     kw = {"rank": rank, "ap": ap, "l3": l3, "ppg": ppg, "rec": rec_str(rec), "n": n}
     nums = [rank, ap, l3, float(q(row["ppg"])), rec["w"], rec["l"], rec["t"], 3, n]
     groups = []
+    G = yff_trash.BLURB_ROAST if tone == "roast" else {
+        "up": BLURB_UP, "down": BLURB_DOWN, "top": BLURB_TOP, "bottom": BLURB_BOTTOM, "unlucky": BLURB_UNLUCKY,
+        "lucky": BLURB_LUCKY, "hot": BLURB_HOT, "cold": BLURB_COLD, "steady": BLURB_STEADY, "any": BLURB_ANY}
     if prev and prev - rank >= 2:
         kw["d"] = prev - rank
-        groups.append(BLURB_UP)
+        groups.append(G["up"])
     if prev and rank - prev >= 2:
         kw["d"] = rank - prev
-        groups.append(BLURB_DOWN)
+        groups.append(G["down"])
     if prev:
         nums += [prev, abs(prev - rank)]
     if rank == 1:
-        groups.append(BLURB_TOP)
+        groups.append(G["top"])
     if rank == n:
-        groups.append(BLURB_BOTTOM)
+        groups.append(G["bottom"])
     if win_pct(rec) + 0.15 < row["allplay_pct"]:
-        groups.append(BLURB_UNLUCKY)
+        groups.append(G["unlucky"])
     elif win_pct(rec) > row["allplay_pct"] + 0.15:
-        groups.append(BLURB_LUCKY)
+        groups.append(G["lucky"])
     if streak and streak[0] in "WL" and int(streak[1:]) >= 3:
         kw["k"] = int(streak[1:])
         nums.append(kw["k"])
-        groups.append(BLURB_HOT if streak[0] == "W" else BLURB_COLD)
+        groups.append(G["hot"] if streak[0] == "W" else G["cold"])
     if prev == rank:
-        groups.append(BLURB_STEADY)
-    groups.append(BLURB_ANY)
+        groups.append(G["steady"])
+    groups.append(G["any"])
+    if tone == "roast":  # the plain ones back the trash talk up, so a week never runs dry
+        groups.append(BLURB_ANY)
     out = []
     for grp in groups:
         opts = list(grp)
@@ -1309,10 +1315,10 @@ def power_blurb_options(lg, year, week, pid, row, streak=None):
     return out or [(f"No. {rank}.", nums)]
 
 
-def power_blurbs(lg, year, week, book=None):
+def power_blurbs(lg, year, week, book=None, tone="plain"):
     """pid -> (blurb, numbers) for every team in a week, no phrasing used twice (a Phrasebook may be shared
     with the rest of a recap)."""
-    key = ("blurbs", year, week)
+    key = ("blurbs", year, week, tone)
     if book is None and key in lg._cache:
         return lg._cache[key]
     sv = lg.season(year)
@@ -1321,7 +1327,7 @@ def power_blurbs(lg, year, week, book=None):
     book = book or Phrasebook()
     out = {}
     for pid, row in sorted(rows.items(), key=lambda kv: kv[1]["rank"]):
-        opts = power_blurb_options(lg, year, week, pid, row, streak_of(sv.results_seq(pid, week)))
+        opts = power_blurb_options(lg, year, week, pid, row, streak_of(sv.results_seq(pid, week)), tone)
         pick = next((o for o in opts if book.claim(o[0])), None)
         out[pid] = pick or opts[-1]
     if own:
