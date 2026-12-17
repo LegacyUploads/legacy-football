@@ -444,7 +444,7 @@ a.rowl:hover b { text-decoration:underline; text-decoration-color:var(--text-3);
 .lore-form { max-width:880px; display:flex; flex-direction:column; gap:16px; }
 .lf-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:16px 20px; }
 .lf-grid label, .lf-money label { color:var(--text-1); font-weight:600; font-size:14px; }
-.lf-grid input, .lf-grid select, .lf-money input { width:100%; }
+.lf-grid input, .lf-grid select, .lf-grid textarea, .lf-money input { width:100%; }
 .lf-help { font-size:13px; color:var(--text-2); font-weight:400; }
 .lf-money { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:14px; }
 input[aria-invalid="true"] { border-color:var(--loss); }
@@ -464,3 +464,5 @@ input[aria-invalid="true"] { border-color:var(--loss); }
 .pl-also { margin:8px 0 0 !important; font-size:13px !important; color:var(--text-2) !important; }
 .pl-also span { font-weight:600; color:var(--text-1); }
 .pl-also a { color:var(--text-1); text-decoration:none; } .pl-also a:hover { text-decoration:underline; }
+
+.lf-mgr { border-top:1px solid var(--hairline); padding:8px 0; }

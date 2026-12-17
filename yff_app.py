@@ -20,7 +20,6 @@ import sys
 import threading
 import time
 import traceback
-import urllib.error
 import webbrowser
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

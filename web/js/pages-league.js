@@ -25,13 +25,13 @@ async function pgLeagueDetails() {
   const mstart = Object.fromEntries(people.map(p => { const m = mgrs[p.id] || {};
     return [p.id, {nick: m.nickname || "", team: m.favorite_team || "", bits: (m.bits || []).join("\n"), dont: (m.dont_mention || []).join("\n")}]; }));
   const mrow = p => { const m = mstart[p.id], has = m.nick || m.team || m.bits || m.dont;
-    return `<details class="lf-mgr" data-pid="${esc2(p.id)}" style="border-top:1px solid var(--line, #ddd);padding:8px 0">
+    return `<details class="lf-mgr" data-pid="${esc2(p.id)}">
       <summary style="cursor:pointer;display:flex;align-items:center;gap:10px">${mchip(p.id, {size: 28, primary: "name", link: false})}${has ? `<span class="small">${esc2(m.nick || "details saved")}</span>` : ""}</summary>
       <div class="lf-grid" style="margin-top:10px">
         <label>Nickname <input class="lfmNick" type="text" maxlength="30" value="${esc2(m.nick)}" autocomplete="off"></label>
         <label>Favorite NFL team <input class="lfmTeam" type="text" maxlength="30" value="${esc2(m.team)}" placeholder="Dolphins or MIA" autocomplete="off"></label>
-        <label>Running jokes <textarea class="lfmBits" rows="4" style="width:100%">${esc2(m.bits)}</textarea><span class="lf-help">One per line, up to 8, 140 characters each.</span></label>
-        <label>Never mention <textarea class="lfmDont" rows="3" style="width:100%">${esc2(m.dont)}</textarea><span class="lf-help">One per line, up to 8. The Weekly never writes these about this manager.</span></label>
+        <label>Running jokes <textarea class="lfmBits" rows="4">${esc2(m.bits)}</textarea><span class="lf-help">One per line, up to 8, 140 characters each.</span></label>
+        <label>Never mention <textarea class="lfmDont" rows="3">${esc2(m.dont)}</textarea><span class="lf-help">One per line, up to 8. The Weekly never writes these about this manager.</span></label>
       </div></details>`; };
   const html = head + `<form class="lore-form" id="loreForm" novalidate>
     ${STATUS.demo ? `<p class="note">${icon("info")}<span>Demo mode: these are the demo league's own details, kept separate from your real league's.</span></p>` : ""}
@@ -120,8 +120,14 @@ function bindLeagueDetails(el, start) {
     } catch (err) {
       status.textContent = "";
       check();   // re-enable Save first; then show what to fix (check() clears old messages)
-      showErr($("lfErr"), isMissing(err) ? "Saving needs the new stats engine (1.4). Nothing was saved." : `Couldn't save: ${err.message}. Fix that and press Save again.`);
+      showErr($("lfErr"), isMissing(err) ? "Saving needs the new stats engine (1.4). Nothing was saved." : `Couldn't save: ${friendlyLoreError(err.message)}. Fix that and press Save again.`);
     }
   });
   check();
+}
+
+// "managers[DEMO3].favorite_team: ..." reads better as "Steve's favorite NFL team: ..."
+function friendlyLoreError(msg) {
+  const label = {nickname: "nickname", favorite_team: "favorite NFL team", bits: "running jokes", dont_mention: "never-mention list"};
+  return String(msg || "").replace(/managers\[([^\]]+)\]\.(\w+)(\[\d+\])?/g, (m, pid, f) => `${pname(pid)}'s ${label[f] || f.replace(/_/g, " ")}`);
 }

@@ -684,7 +684,7 @@ BUT = {  # winners: a "but", always with a number (or a count spelled out)
     "po": ["But the title is still {kw} win{ks} away for {n}.", "But {n} still needs {kw} more win{ks} for the title."],
     "one": ["But a win by {m} counts the same as a win by 1.", "But the standings award no style points: every win counts as 1.",
             "Still, a win is 1 win in the standings, whatever the margin.", "But {n} gets 1 win in the standings, same as any winner.",
-            "Still, the standings only record that {n} won: 1 win.", "But no win counts for more than 1 in the standings."],
+            "Still, a blowout and a squeaker count the same in the standings.", "But no win counts for more than 1 in the standings."],
 }
 LINING = {  # losers: a silver lining
     "allplay": ["The silver lining: {n}'s {s} would have beaten {w} teams.", "On the bright side, {n}'s score beat {w} teams in the all-play."],
