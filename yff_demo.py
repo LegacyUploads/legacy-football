@@ -664,23 +664,49 @@ def _err(msg):
 
 # --------------------------------------------------------------------------- demo lore and cache versions
 
+DEMO_LORE_VERSION = 2  # 2: sample manager details (nicknames, favorite teams, running jokes)
+DEMO_MANAGERS = {
+    "DEMO1": {"nickname": "The Commish", "favorite_team": "Dolphins",
+              "bits": ["Still talks about the 2015 title", "Sets his lineup one minute before kickoff, every week"]},
+    "DEMO7": {"nickname": "Big Tony", "favorite_team": "Cowboys",
+              "bits": ["Starts a kicker on bye at least once a year", "Treats every trade offer like a scam"]},
+    "DEMO9": {"nickname": "Waiver Jeff", "favorite_team": "Bills",
+              "bits": ["Has never met a waiver claim he didn't like", "Still waiting on that one trade to work out"]},
+    "DEMO12": {"nickname": "Special K", "favorite_team": "Eagles",
+               "bits": ["Swears his team is one move away", "Asks for a rules review after every loss"]},
+}
+
+
 def default_lore():
-    """The demo's lore: the Plate since 2019 and this season's purse ($100 x 12 teams, paid 700/400/100).
-    Money only ever exists for the current season."""
+    """The demo's lore: the Plate since 2019, this season's purse ($100 x 12 teams, paid 700/400/100) and a few
+    managers' nicknames, favorite teams and running jokes. Money only ever exists for the current season."""
     return {"trophy_name": "", "sacko_name": "The Plate",
             "plate": {"since": 2019},
             "money": {"seasons": {str(CUR_SEASON): {"buy_in": 100, "payouts": [700, 400, 100]}}},
-            "demo": True}
+            "managers": json.loads(json.dumps(DEMO_MANAGERS)),
+            "demo": True, "demo_lore_version": DEMO_LORE_VERSION}
 
 
 def ensure_lore(path):
-    """Write the demo lore file if it doesn't exist yet (never touches the real league_lore.json)."""
+    """Write the demo lore file if it doesn't exist yet; an older demo file gets the sample manager details
+    added (managers already there are left alone). Never touches the real league_lore.json."""
+    data = None
     if os.path.exists(path):
-        return
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return
+        if not isinstance(data, dict) or not data.get("demo") or data.get("demo_lore_version", 1) >= DEMO_LORE_VERSION:
+            return
+        ms = data.setdefault("managers", {})
+        for pid, m in DEMO_MANAGERS.items():
+            ms.setdefault(pid, json.loads(json.dumps(m)))
+        data["demo_lore_version"] = DEMO_LORE_VERSION
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(default_lore(), f, indent=2)
+        json.dump(data if data is not None else default_lore(), f, indent=2)
     os.replace(tmp, path)
 
 

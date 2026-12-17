@@ -55,7 +55,7 @@ class LoreEndpoints(unittest.TestCase):
         self.assertEqual(lo["current_season"], 2026)
 
     def test_rejects_bad_input(self):
-        bad = [{"managers": {}}, {"plate": {"since": 2010}}, {"plate": {"since": "2019"}}, {"plate": {"color": 1}},
+        bad = [{"managers": []}, {"managers": {"nobody": {}}}, {"bios": {}}, {"plate": {"since": 2010}}, {"plate": {"since": "2019"}}, {"plate": {"color": 1}},
                {"plate": {"overrides": {"19": "DEMO1"}}}, {"plate": {"overrides": {"2019": "nobody"}}},
                {"money": {"seasons": {"2026": {"buy_in": -5}}}}, {"money": {"seasons": {"2026": {"buy_in": 100.555}}}},
                {"money": {"seasons": {"2026": {"buy_in": 200000}}}}, {"money": {"seasons": {"2026": {"payouts": [1] * 13}}}},
@@ -116,6 +116,64 @@ class LoreEndpoints(unittest.TestCase):
             self.assertEqual(yff_app.load_lore()["sacko_name"], "Demo Plate")
         finally:
             os.remove(real)
+
+
+class ManagerLore(unittest.TestCase):
+    """Per-manager details: nickname, favorite NFL team, running jokes (bits), never-mention list."""
+    PIDS = {"DEMO1", "DEMO7"}
+
+    def test_validation(self):
+        ok = yff_lore.validate({"managers": {"DEMO1": {"nickname": " The\x07 Commish ", "favorite_team": "MIA",
+                                                       "bits": ["Still talks about 2015", "  "], "dont_mention": ["kicker"]}}},
+                               [2026], self.PIDS)
+        m = ok["managers"]["DEMO1"]
+        self.assertEqual(m["nickname"], "The  Commish")          # control characters out
+        self.assertEqual(m["bits"], ["Still talks about 2015"])   # blank lines dropped
+        for name in ("Dolphins", "Miami Dolphins", "miami", "mia", "Washington Commanders", "WSH", "49ers"):
+            self.assertIsNotNone(yff_lore.nfl_team(name), name)
+        bad = [{"DEMO99": {"nickname": "x"}},
+               {"DEMO1": {"nickname": "x" * 31}},
+               {"DEMO1": {"favorite_team": "Ottawa Rough Riders"}},
+               {"DEMO1": {"bits": ["a"] * 9}},
+               {"DEMO1": {"bits": ["a" * 141]}},
+               {"DEMO1": {"dont_mention": ["a"] * 9}},
+               {"DEMO1": {"dont_mention": ["a" * 61]}},
+               {"DEMO1": {"bits": "not a list"}},
+               {"DEMO1": {"shoe_size": 11}}]
+        for b in bad:
+            with self.assertRaises(yff.YffError, msg=b):
+                yff_lore.validate({"managers": b}, [2026], self.PIDS)
+
+    def test_merge_per_manager_keeps_the_rest(self):
+        lore = {"managers": {"DEMO1": {"display_name": "Danny", "nickname": "Old", "bits": ["a"]},
+                             "DEMO7": {"nickname": "Big Tony"}}, "other": 1}
+        clean = yff_lore.validate({"managers": {"DEMO1": {"nickname": "New", "favorite_team": "Bills"}}}, [2026], self.PIDS)
+        out = yff_lore.merge(lore, clean)
+        self.assertEqual(out["managers"]["DEMO1"], {"display_name": "Danny", "nickname": "New", "bits": ["a"],
+                                                    "favorite_team": "Bills"})
+        self.assertEqual(out["managers"]["DEMO7"], {"nickname": "Big Tony"})
+        self.assertEqual(out["other"], 1)
+        out = yff_lore.merge(out, yff_lore.validate({"managers": {"DEMO1": None}}, [2026], self.PIDS))
+        self.assertEqual(out["managers"]["DEMO1"], {"display_name": "Danny"})  # only the editable fields cleared
+        out = yff_lore.merge(out, yff_lore.validate({"managers": {"DEMO7": {"nickname": ""}}}, [2026], self.PIDS))
+        self.assertNotIn("DEMO7", out["managers"])
+
+    def test_save_endpoint(self):
+        support.demo_on()
+        path = yff_app.lore_path()
+        yff_app.load_lore()
+        with open(path) as f:
+            saved = f.read()
+        try:
+            r = support.api("/api/lore/save", patch={"managers": {"DEMO7": {"bits": ["Owes the league 42 wings"]}}})
+            self.assertEqual(r["managers"]["DEMO7"]["bits"], ["Owes the league 42 wings"])
+            self.assertEqual(r["managers"]["DEMO7"]["nickname"], "Big Tony")  # the demo's sample stays
+            with self.assertRaises(yff.YffError):
+                support.api("/api/lore/save", patch={"managers": {"DEMO7": {"favorite_team": "Toronto"}}})
+        finally:
+            with open(path, "w") as f:
+                f.write(saved)
+            yff_app.load_lore()
 
 
 class DemoCaches(unittest.TestCase):

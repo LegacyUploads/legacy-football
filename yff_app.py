@@ -20,7 +20,6 @@ import sys
 import threading
 import time
 import traceback
-import urllib.error
 import webbrowser
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -275,8 +274,9 @@ def _week_arg(lg, yr, body):
     return w
 
 
-def export_week(lg, yr, week, tone="broadcast"):
+def export_week(lg, yr, week, tone=None):
     """Write exports/<season>-week-<NN>.json (full weekly + facts) and .md next to the app."""
+    tone = tone or yff_weekly.DEFAULT_TONE
     w = yff_weekly.build_weekly(lg, yr, week, tone)
     os.makedirs(EXPORT_DIR, exist_ok=True)
     stem = os.path.join(EXPORT_DIR, f"{yr}-week-{int(week):02d}")
@@ -418,9 +418,9 @@ def api(path, body):
     if path == "/api/weekly":
         lg = get_stats(_league_key(body.get("league")))
         yr = _season_arg(lg, body)
-        tone = body.get("tone") or "broadcast"
+        tone = body.get("tone") or yff_weekly.DEFAULT_TONE
         if tone not in yff_weekly.TONES:
-            yff.die("tone must be broadcast, hype, analyst or roast")
+            yff.die("tone must be roast (trash talk, the default), broadcast, hype or analyst")
         return yff_weekly.public(yff_weekly.build_weekly(lg, yr, _week_arg(lg, yr, body), tone))
     if path == "/api/managers":
         return yff_stats.managers_list(get_stats(_league_key(body.get("league"))))
@@ -444,7 +444,7 @@ def api(path, body):
     if path == "/api/export/week":
         lg = get_stats(_league_key(body.get("league")))
         yr = _season_arg(lg, body)
-        return export_week(lg, yr, _week_arg(lg, yr, body), body.get("tone") or "broadcast")
+        return export_week(lg, yr, _week_arg(lg, yr, body), body.get("tone") or yff_weekly.DEFAULT_TONE)
     if path == "/api/report":
         key = body.get("report")
         if key not in REPORTS:

@@ -121,7 +121,9 @@ Formulas (show `how` in an info popover in the UI):
 
 ## 3. `/api/weekly`: The Weekly recap (M; R, T, P add detail)
 
-Input `{league, season, week, tone?}` where `tone` is `"broadcast"` (default), `"hype"`, `"analyst"` or `"roast"`.
+Input `{league, season, week, tone?}` where `tone` is `"roast"` (the default: the app calls it **Trash talk**),
+`"broadcast"`, `"hype"` or `"analyst"`. The id stays `"roast"` for compatibility. `/api/export/week` uses the same
+default.
 
 ```json
 {
@@ -182,9 +184,32 @@ plate_odds 60, plate_holder 20, see section 10; purse 55, see section 11). End w
 the series. 60-110 words. Variety: no fact type in more than 4 paragraphs a week; choose phrasing variants with a
 random generator seeded by (season, week, pid) so re-runs are identical. Margin verb ladder: < 3 survived/squeaked
 past; 3-10 edged; 10-25 handled; 25-50 rolled; 50+ demolished.
-Tone rules: roast decisions and results, never people (no jobs, money, family, health, appearance); every jab carries
-a number; winners get a "but", losers get a silver lining; nobody is the main roast target more than 2 weeks running;
-respect a per-manager `dont_mention` list from the lore file.
+Tone rules: roast decisions and results, never people (no jobs, money, family, health, appearance); every number is
+factual; winners get a "but", losers get a silver lining; nobody is the main roast target more than 2 weeks running;
+respect a per-manager `dont_mention` list from the lore file (it covers jokes and running jokes too).
+
+**Trash talk** (`tone: "roast"`, the default): the same facts in a group-chat voice, plus jokes from tracked pools
+(`yff_trash.py`). Every paragraph has at least one joke and most have two: one about the result right after it (a
+blowout, a nail-biter, a lucky win, an upset the projection missed, a bad loss), one tied to a fact in the paragraph
+(bench points, a dud starter, a streak, the series, the Belt, the Plate, the playoff odds, a missed projection) or the
+situation. Winners get needled too. Jokes appear in `managers[].facts` as `{"type": "jab", "kind": "<pool>.<n>"}`. No
+joke repeats within a week, and the same joke never comes back for the same manager within 4 weeks (each manager's
+candidates rotate through 5 disjoint blocks of each pool, seeded by pool and manager). The voice also covers the
+headline (`headline_pattern` starts with `r-`), the lede, the Game of the Week, award contexts, power blurbs (the
+trash-talk set; the other tones show the plain blurbs `/api/insights` shows), the Plate watch and the Plate ceremony.
+Nothing about anyone's real life, looks, job, family, intelligence or money outside the league; no slurs and no
+profanity (the test suite checks a banned-word list). The trash-talk tone never falls back to another tone's wording.
+
+Manager details from the lore file (section 12) feed it:
+- **nickname**: used in place of the name in the result sentence on about 1 week in 3 (1 in 6 in the other tones),
+  never two weeks running, at most once per paragraph.
+- **favorite_team**: with rosters only, a fact (`type: "fav"`, weight 34) when a starter from that NFL team scored 15+
+  ("loyalty paid off") or under 5 ("loyalty hurts"). Never anything that isn't in the week's data.
+- **bits** (the owner's running jokes): trash talk only, at most one per paragraph (`type: "bit"`), on about 1 week in
+  3 per manager and never in two of that manager's games in a row; consecutive uses rotate through the list. Woven in
+  with a connector ("Classic Tony: starts a kicker on bye at least once a year."); the text is the owner's, verbatim
+  (only a leading verb may lose its capital), and numbers in it never count toward the facts check.
+- **dont_mention**: nothing written about that manager (fact, joke or bit) may contain these words.
 `facts_check`: every number that appears in any generated text must be traceable to the facts; report problems.
 
 Writing rules (the test suite checks them):
@@ -193,8 +218,9 @@ Writing rules (the test suite checks them):
   all-play and score context, series, standings, odds, the Plate, the purse, power, luck, career, Elo) → the "but" or
   silver lining → the forward look. Every sentence stands on its own (no "That's…"/"It…" pointing back), so a
   dropped fact never strands another.
-- **No phrasing twice in one recap**: across paragraphs, the Game of the Week, the lede, the power blurbs (the same
-  blurbs `/api/insights` shows) and award contexts, no sentence repeats once names and numbers are masked.
+- **No phrasing twice in one recap**: across paragraphs, the Game of the Week, the lede, the power blurbs and award
+  contexts, no sentence repeats once names and numbers are masked. `managers[].facts[].slot` is each sentence's place
+  in the narrative order (jokes sit right after the result or right after the fact they play off).
 - **Forward look**: only next week's actual opponent ("Next up is Rob, and Dan is 9-6 against Rob all-time"), a
   first-round bye ("a first-round bye, then the semifinals"), a rematch, or the end of the season; never a game after
   the week that follows the recap. Series are phrased in full ("Tony has won 4 straight against Alex", "Tony is 3-8
@@ -397,12 +423,19 @@ So the owner never edits JSON by hand.
   `plate` {`since` (default: first season), `text`, `overrides`}, `money` {`seasons`}, plus any other keys in the file,
   and `seasons` (the league's seasons), `teams_by_season` ({"2026": 12}) and `current_season` (the form only edits that
   season's money).
-- `/api/lore/save {league, patch}` → merges only `sacko_name`, `trophy_name`, `plate` (`since`, `text`, `overrides`) and
-  `money` (`seasons`), then returns the same answer as `/api/lore`. `null` removes a value (back to its default);
+- `/api/lore/save {league, patch}` → merges only `sacko_name`, `trophy_name`, `plate` (`since`, `text`, `overrides`),
+  `money` (`seasons`) and `managers`, then returns the same answer as `/api/lore`. `null` removes a value (back to its default);
   `overrides` and `money.seasons` merge per season (`{"2026": null}` removes that season). Every other key in the file
   is kept unchanged. Strict checks, each rejected with a plain-English 400: unknown keys; `since` must be one of the
   league's seasons (an integer) or null; season keys are 4-digit years; override managers must exist; amounts are
   numbers 0-100,000 with at most 2 decimals; at most 12 payouts; names at most 60 characters, texts at most 300.
+- `managers` (per manager id, merged per manager; any other key stored for a manager, like `display_name`, is kept):
+  `{"<pid>": {"nickname": "", "favorite_team": "", "bits": ["running jokes, one short line each"], "dont_mention": []}}`.
+  Checks: the manager must exist; `nickname` at most 30 characters; `favorite_team` an NFL team name, nickname, city or
+  abbreviation ("Dolphins", "Miami Dolphins", "MIA"), at most 30 characters; `bits` at most 8 lines of at most 140
+  characters; `dont_mention` at most 8 lines of at most 60. Control characters are stripped and blank lines dropped.
+  `""` or `[]` clears a field; `"<pid>": null` clears all four fields for that manager. The front end escapes the text
+  on display. Saved in the lore file on this PC only, never in the repo.
   The write is atomic (temp file, then replace); a lore file that can't be read is never overwritten. Cached
   analytics that depend on the lore are rebuilt on the next request. X-Token is required as for every POST.
 

@@ -3,8 +3,8 @@ yff_lore.py - the optional league lore file: defaults, the owner's edits from th
 
 The file is ~/.yff/league_lore.json (demo mode: ~/.yff/demo_league_lore.json). It holds what Yahoo doesn't
 know: the Plate's name and rules, prize money, bios, manual Hall of Fame plaques. The app may only change
-sacko_name, trophy_name, plate (since, text, overrides) and money (seasons); every other key in the file
-is kept exactly as it was. Standard library only.
+sacko_name, trophy_name, plate (since, text, overrides), money (seasons) and managers (per manager: nickname,
+favorite_team, bits, dont_mention); every other key in the file is kept exactly as it was. Standard library only.
 """
 
 import json
@@ -14,9 +14,45 @@ import re
 import yff
 
 DEFAULT_PLATE_NAME = "The Plate"
-EDITABLE = ("sacko_name", "trophy_name", "plate", "money")
+EDITABLE = ("sacko_name", "trophy_name", "plate", "money", "managers")
 MAX_NAME, MAX_TEXT, MAX_AMOUNT, MAX_PAYOUTS = 60, 300, 100000, 12
+MAX_NICK, MAX_TEAM, MAX_BITS, MAX_BIT, MAX_DONT, MAX_DONT_LEN = 30, 30, 8, 140, 8, 60
+MANAGER_FIELDS = ("nickname", "favorite_team", "bits", "dont_mention")
 _YEAR = re.compile(r"^\d{4}$")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+# NFL teams: (abbreviation, city, nickname, other abbreviations Yahoo or people use)
+NFL_TEAMS = [("ARI", "Arizona", "Cardinals", ()), ("ATL", "Atlanta", "Falcons", ()), ("BAL", "Baltimore", "Ravens", ()),
+             ("BUF", "Buffalo", "Bills", ()), ("CAR", "Carolina", "Panthers", ()), ("CHI", "Chicago", "Bears", ()),
+             ("CIN", "Cincinnati", "Bengals", ()), ("CLE", "Cleveland", "Browns", ()), ("DAL", "Dallas", "Cowboys", ()),
+             ("DEN", "Denver", "Broncos", ()), ("DET", "Detroit", "Lions", ()), ("GB", "Green Bay", "Packers", ("GNB",)),
+             ("HOU", "Houston", "Texans", ()), ("IND", "Indianapolis", "Colts", ()), ("JAX", "Jacksonville", "Jaguars", ("JAC",)),
+             ("KC", "Kansas City", "Chiefs", ("KAN",)), ("LV", "Las Vegas", "Raiders", ("LVR", "OAK")),
+             ("LAC", "Los Angeles", "Chargers", ("SD",)), ("LAR", "Los Angeles", "Rams", ("LA", "STL")),
+             ("MIA", "Miami", "Dolphins", ()), ("MIN", "Minnesota", "Vikings", ()), ("NE", "New England", "Patriots", ("NWE",)),
+             ("NO", "New Orleans", "Saints", ("NOR",)), ("NYG", "New York", "Giants", ()), ("NYJ", "New York", "Jets", ()),
+             ("PHI", "Philadelphia", "Eagles", ()), ("PIT", "Pittsburgh", "Steelers", ()), ("SF", "San Francisco", "49ers", ("SFO",)),
+             ("SEA", "Seattle", "Seahawks", ()), ("TB", "Tampa Bay", "Buccaneers", ("TAM",)), ("TEN", "Tennessee", "Titans", ()),
+             ("WAS", "Washington", "Commanders", ("WSH",))]
+
+
+def nfl_team(text):
+    """(abbreviation, display name, {abbreviations}) for an NFL team name, nickname or abbreviation; None if unknown."""
+    t = re.sub(r"\s+", " ", str(text or "")).strip().lower()
+    if not t:
+        return None
+    for abbr, city, nick, other in NFL_TEAMS:
+        names = {abbr.lower(), nick.lower(), f"{city} {nick}".lower()} | {o.lower() for o in other}
+        if city not in ("New York", "Los Angeles"):
+            names.add(city.lower())
+        if t in names:
+            return abbr, nick, {abbr} | set(other)
+    return None
+
+
+def clean_text(v):
+    """Owner-written text: control characters out, spaces trimmed."""
+    return _CONTROL.sub(" ", str(v)).strip()
 
 
 def read(path, strict=False):
@@ -83,13 +119,53 @@ def _text(v, where, limit):
     return v
 
 
+def _lines(v, where, most, limit):
+    if v is None:
+        return None
+    if not isinstance(v, list) or any(not isinstance(x, str) for x in v):
+        yff.die(f"{where} must be a list of short text lines")
+    out = [clean_text(x) for x in v]
+    out = [x for x in out if x]
+    if len(out) > most:
+        yff.die(f"{where} can have at most {most} lines")
+    for x in out:
+        if len(x) > limit:
+            yff.die(f"{where}: each line can be at most {limit} characters")
+    return out
+
+
+def _manager(v, where):
+    if v is None:
+        return None
+    if not isinstance(v, dict):
+        yff.die(f"{where} must be an object with nickname, favorite_team, bits and/or dont_mention")
+    bad = [k for k in v if k not in MANAGER_FIELDS]
+    if bad:
+        yff.die(f"{where} can only have {', '.join(MANAGER_FIELDS)} (not {', '.join(sorted(bad))})")
+    out = {}
+    if "nickname" in v:
+        n = _text(clean_text(v["nickname"]) if isinstance(v["nickname"], str) else v["nickname"], f"{where}.nickname", MAX_NICK)
+        out["nickname"] = n
+    if "favorite_team" in v:
+        t = _text(clean_text(v["favorite_team"]) if isinstance(v["favorite_team"], str) else v["favorite_team"],
+                  f"{where}.favorite_team", MAX_TEAM)
+        if t and not nfl_team(t):
+            yff.die(f"{where}.favorite_team: {t!r} isn't an NFL team (use a name like Dolphins or an abbreviation like MIA)")
+        out["favorite_team"] = t
+    if "bits" in v:
+        out["bits"] = _lines(v["bits"], f"{where}.bits", MAX_BITS, MAX_BIT)
+    if "dont_mention" in v:
+        out["dont_mention"] = _lines(v["dont_mention"], f"{where}.dont_mention", MAX_DONT, MAX_DONT_LEN)
+    return out
+
+
 def _year_key(k, where):
     if not isinstance(k, str) or not _YEAR.match(k):
         yff.die(f"{where}: season keys must be 4-digit years like \"2026\" (got {k!r})")
     return k
 
 
-def validate(patch, seasons, pids):
+def validate(patch, seasons, pids):  # noqa: C901 (one check per editable key)
     """Check a /api/lore/save patch strictly; returns a cleaned copy or raises YffError (plain English)."""
     if not isinstance(patch, dict) or not patch:
         yff.die("nothing to save: send {\"patch\": {...}}")
@@ -161,6 +237,16 @@ def validate(patch, seasons, pids):
                     e["payouts"] = [_amount(x, f"money.seasons[{k}].payouts[{i}]") for i, x in enumerate(p)]
                 cs[k] = e
             out["money"] = {"seasons": cs}
+    if "managers" in patch:
+        ms = patch["managers"]
+        if not isinstance(ms, dict):
+            yff.die("managers must be an object keyed by manager id")
+        cm = {}
+        for pid, v in ms.items():
+            if pid not in pids:
+                yff.die(f"managers: unknown manager {pid!r}")
+            cm[pid] = _manager(v, f"managers[{pid}]")
+        out["managers"] = cm
     return out
 
 
@@ -212,4 +298,21 @@ def merge(lore, clean):
                     ss[k] = e
             m["seasons"] = ss
             out["money"] = m
+    if "managers" in clean:
+        ms = dict(out.get("managers") or {})
+        for pid, v in clean["managers"].items():
+            if v is None:  # clear the editable fields; anything else stored for that manager stays
+                e = {k: x for k, x in dict(ms.get(pid) or {}).items() if k not in MANAGER_FIELDS}
+            else:
+                e = dict(ms.get(pid) or {})
+                for k, x in v.items():
+                    if x in (None, "", []):
+                        e.pop(k, None)
+                    else:
+                        e[k] = x
+            if e:
+                ms[pid] = e
+            else:
+                ms.pop(pid, None)
+        out["managers"] = ms
     return out

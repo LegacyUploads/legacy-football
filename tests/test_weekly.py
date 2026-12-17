@@ -4,11 +4,12 @@ import json
 import os
 import re
 import unittest
-from collections import Counter
+from collections import Counter, defaultdict
 from decimal import Decimal
 
 import support  # noqa: F401
 import yff_stats as S
+import yff_trash as T
 import yff_weekly as W
 
 SAMPLE = [(2026, w) for w in range(1, 14)] + [(2025, w) for w in (1, 7, 14, 15, 16, 17)] + [(2017, w) for w in (2, 15, 16)]
@@ -181,7 +182,7 @@ class Weekly(unittest.TestCase):
         for (yr, w, tone), r in self.out.items():
             for m in r["managers"]:
                 used = [f for f in m["facts"] if f["used"] and f["text"]]
-                pos = sorted((m["paragraph"].find(f["text"]), W.SLOT.get(f["type"], 55), f["type"]) for f in used)
+                pos = sorted((m["paragraph"].find(f["text"]), f["slot"], f["type"]) for f in used)
                 self.assertTrue(all(x[0] >= 0 for x in pos), (yr, w, m["paragraph"]))
                 slots = [x[1] for x in pos]
                 self.assertEqual(slots, sorted(slots), (yr, w, tone, pos))
@@ -338,6 +339,120 @@ class Numbers(unittest.TestCase):
                 self.assertTrue(pct[0].isdigit() and 1 <= int(pct) <= 99, (pct, am))
 
 
+class TrashTalk(unittest.TestCase):
+    """The default voice: jokes in every paragraph, never repeated, nothing off limits, owner bits used lightly."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.lg = support.ensure_rosters()
+        cls.out = {(yr, w): W.build_weekly(cls.lg, yr, w) for yr in (2025, 2026) for w in cls.lg.season(yr).final_weeks}
+        cls.owner = [b for m in (cls.lg.lore.get("managers") or {}).values() for b in m.get("bits", [])]
+
+    def test_default_tone(self):
+        self.assertEqual(W.DEFAULT_TONE, "roast")
+        self.assertEqual(self.out[(2026, 13)]["tone"], "roast")
+        self.assertEqual(support.api("/api/weekly", season=2026, week=13)["tone"], "roast")
+
+    def test_every_paragraph_has_a_joke(self):
+        lines = {f"{pool}.{i}": t for pool, ts in T.JABS.items() for i, t in enumerate(ts)}
+        for (yr, w), r in self.out.items():
+            for m in r["managers"]:
+                jabs = [f for f in m["facts"] if f["used"] and f["type"] == "jab"]
+                self.assertTrue(jabs, (yr, w, m["paragraph"]))
+                for f in jabs:
+                    self.assertIn(f["kind"], lines)
+                    self.assertIn(f["text"], m["paragraph"])
+
+    def test_no_joke_twice_in_a_week_or_within_4_weeks_for_a_manager(self):
+        by_pid = defaultdict(list)
+        for (yr, w), r in sorted(self.out.items()):
+            week = [f["kind"] for m in r["managers"] for f in m["facts"] if f["used"] and f["type"] == "jab"]
+            self.assertEqual(len(week), len(set(week)), (yr, w))
+            g = W.week_index(self.lg, yr, w)
+            for m in r["managers"]:
+                by_pid[m["pid"]].append((g, {f["kind"] for f in m["facts"] if f["used"] and f["type"] == "jab"}))
+        for pid, lst in by_pid.items():
+            for i, (g, js) in enumerate(lst):
+                for g2, js2 in lst[i + 1:]:
+                    if g2 - g > 4:
+                        break
+                    self.assertFalse(js & js2, (pid, g, g2, js & js2))
+
+    def test_pools_are_big_enough(self):
+        for pool in ("w_any", "l_any"):
+            self.assertGreaterEqual(len(T.JABS[pool]), 40)
+        for pool, lines in T.JABS.items():
+            self.assertGreaterEqual(len(lines), 6, pool)
+            self.assertEqual(len(lines), len(set(lines)), pool)
+        every = [t for ts in T.JABS.values() for t in ts]
+        self.assertEqual(len(every), len(set(every)))  # no line in two pools
+
+    def test_banned_words(self):
+        banned = re.compile(r"\b(" + "|".join(re.escape(b.strip()) for b in T.BANNED) + r")\b", re.I)
+        every = [t for ts in T.JABS.values() for t in ts] + [t for v in T.ROAST.values() for t in v] \
+            + [t for v in T.AWARD_ROAST.values() for t in v] + [t for v in T.HEAD_ROAST.values() for t in v] \
+            + [t for v in T.BLURB_ROAST.values() for t in v] + [t for v in T.CEREMONY_ROAST.values() for t in v] \
+            + [t for v in list(T.ROAST_BUT.values()) + list(T.ROAST_LINING.values()) for t in v]
+        for t in every:
+            self.assertNotRegex(t, banned)
+        for r in self.out.values():
+            blob = " ".join([r["headline"], r["lede"], (r["gotw"] or {}).get("text", ""), (r["plate_watch"] or {}).get("text", "")]
+                            + [m["paragraph"] for m in r["managers"]] + [a["context"] for a in r["awards"]] + [p["blurb"] for p in r["power"]])
+            self.assertNotRegex(W.strip_owner(blob, self.owner), banned)
+
+    def test_bits_are_light(self):
+        lore = self.lg.lore.get("managers") or {}
+        self.assertTrue(any(m.get("bits") for m in lore.values()))
+        seen = defaultdict(list)
+        for (yr, w), r in sorted(self.out.items()):
+            self.assertTrue(r["facts_check"]["ok"], (yr, w, r["facts_check"]["problems"][:1]))
+            for m in r["managers"]:
+                b = [f for f in m["facts"] if f["used"] and f["type"] == "bit"]
+                self.assertLessEqual(len(b), 1)
+                if m["pid"] in lore:
+                    seen[m["pid"]].append(bool(b))
+                for f in b:
+                    i = int(f["kind"].split(".")[1])
+                    bit = lore[m["pid"]]["bits"][i]
+                    self.assertIn(bit[1:].rstrip("."), m["paragraph"])  # verbatim (only the first letter's case may change)
+        for pid, flags in seen.items():
+            self.assertLessEqual(sum(flags), len(flags) * 0.36 + 1, pid)
+            self.assertFalse(any(a and b for a, b in zip(flags, flags[1:])), pid)  # never in two games running
+
+    def test_nickname_at_most_once_and_not_every_week(self):
+        lore = self.lg.lore.get("managers") or {}
+        for pid, m in lore.items():
+            nick = m.get("nickname")
+            if not nick:
+                continue
+            hits = [r["managers"][[x["pid"] for x in r["managers"]].index(pid)]["paragraph"].count(nick)
+                    for r in self.out.values() if pid in [x["pid"] for x in r["managers"]]]
+            self.assertLessEqual(max(hits), 1)
+            self.assertTrue(0 < sum(1 for h in hits if h) < len(hits) * 0.5, (pid, sum(1 for h in hits if h), len(hits)))
+
+    def test_dont_mention_covers_jokes_and_bits(self):
+        import yff_app
+        path = yff_app.lore_path()
+        with open(path) as f:
+            saved = f.read()
+        lore = json.loads(saved)
+        lore.setdefault("managers", {})["DEMO7"] = {"nickname": "Big Tony", "bits": ["Still mad about the bench", "Owes the league 42 wings"],
+                                                    "dont_mention": ["bench", "kicker", "Steve"]}
+        with open(path, "w") as f:
+            json.dump(lore, f)
+        try:
+            for w in range(1, 14):
+                r = support.api("/api/weekly", season=2026, week=w)
+                self.assertTrue(r["facts_check"]["ok"], r["facts_check"]["problems"][:1])
+                tony = [m for m in r["managers"] if m["pid"] == "DEMO7"][0]
+                low = tony["paragraph"].lower()
+                for term in ("bench", "kicker", "steve"):
+                    self.assertNotIn(term, low, (w, tony["paragraph"]))
+        finally:
+            with open(path, "w") as f:
+                f.write(saved)
+
+
 class Lore(unittest.TestCase):
     def test_dont_mention_and_names(self):
         import yff_app
@@ -348,7 +463,7 @@ class Lore(unittest.TestCase):
             with open(path) as f:
                 saved = f.read()
         lore = {"trophy_name": "The Legacy Cup", "sacko_name": "The Plate",
-                "managers": {"DEMO7": {"display_name": "Big Tony", "dont_mention": ["career win", "Steve"]}},
+                "managers": {"DEMO7": {"display_name": "Tony the Tiger", "dont_mention": ["career win", "Steve"]}},
                 "hall_of_fame_manual": [{"title": "The comeback", "pid": "DEMO1", "season": 2019, "text": "Never forget.", "kind": "season"}],
                 "commissioner_notes": {"2026-13": "Dues are due."}}
         with open(path, "w") as f:
@@ -356,7 +471,7 @@ class Lore(unittest.TestCase):
         try:
             r = support.api("/api/weekly", season=2026, week=13)
             tony = [m for m in r["managers"] if m["pid"] == "DEMO7"][0]
-            self.assertIn("Big Tony", tony["paragraph"])
+            self.assertIn("Tony the Tiger", tony["paragraph"])
             self.assertNotIn("career win", tony["paragraph"].lower())
             self.assertNotIn("steve", tony["paragraph"].lower())
             self.assertEqual(r["commissioner_note"], "Dues are due.")
@@ -365,14 +480,14 @@ class Lore(unittest.TestCase):
             self.assertEqual(tr["lore"]["trophy_name"], "The Legacy Cup")
             self.assertTrue(any(h.get("manual") for h in tr["hall_of_fame"]))
             h = support.api("/api/history")
-            self.assertEqual([p["name"] for p in h["people"] if p["id"] == "DEMO7"], ["Big Tony"])
+            self.assertEqual([p["name"] for p in h["people"] if p["id"] == "DEMO7"], ["Tony the Tiger"])
         finally:
             os.remove(path)
             if saved is not None:
                 with open(path, "w") as f:
                     f.write(saved)
         r = support.api("/api/weekly", season=2026, week=13)
-        self.assertNotIn("Big Tony", json.dumps(r))
+        self.assertNotIn("Tony the Tiger", json.dumps(r))
 
 
 if __name__ == "__main__":

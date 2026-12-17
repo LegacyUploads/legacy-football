@@ -7,6 +7,12 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.6.0 (2026-12-16)
+
+- **Trash talk is the new default voice of The Weekly**: every number is still checked against the data, but every manager's paragraph now carries a jab or two about bad starts, points left on the bench, streaks, lopsided series, lucky schedules and Plate threats. Winners get needled too. Jokes don't repeat within a week, or for the same manager within about a month. Broadcast, Hype and Analyst are still a click away.
+- **Managers section in League details**: a nickname, favorite NFL team, running jokes and a never-mention list for each person. The Weekly calls back to the running jokes now and then (about one week in three, never two weeks running) and never writes anything on the never-mention list. Saved on your PC only.
+- Text boxes match the rest of the app, and save errors name the person instead of an internal ID.
+
 ## 1.5.0 (2026-12-16)
 
 - **Yahoo status button** in the top bar: green when Yahoo is answering, amber while you wait for Yahoo to turn on access, gray when you're not signed in, red when Yahoo can't be reached. Click it for Yahoo's exact message, when it was last checked, and a Check now button. It works in demo mode too, so you can see the day access turns on without leaving the demo.
