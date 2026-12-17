@@ -27,7 +27,7 @@ The menu on the left groups every page (it collapses to icons; on a phone it ope
 - **Home:** this week's scores, The Weekly teaser, playoff picture, standings, power movers, the Plate, and league history highlights.
 - **This week:** The Weekly (the recap, with tone, export and "copy for group chat") and the Scoreboard.
 - **Season:** Standings, Power Rankings, Playoff Odds, Weekly scoring (heat map), Team vs Team, Team schedule, Rosters, Players, Transactions, Draft.
-- **History:** Managers (and each manager's profile; All-time standings is a tab there), Trophy Room (champions and the Plate), Record Book, Head-to-head, Rivalry grid, Luck Lab, Median scoring, Schedule swap, Elo & the Belt.
+- **History:** Managers (and each manager's profile; All-time standings is a tab there), Hall of Champions (champions and the Plate), Record Book, Head-to-head, Rivalry grid, Luck Lab, Median scoring, Schedule swap, Elo & the Belt.
 - **League:** Teams and managers, Scoring settings, League details (the Plate's name and first season, and this season's buy-in and payouts; saved on this PC only).
 - **Broadcast** (top right) plays the selected week as a full-screen slideshow for the stream: arrow keys step, Space pauses, Esc exits. The expand icon next to it enlarges the current page instead.
 
@@ -116,7 +116,7 @@ Keys and sign-in tokens are stored in `%USERPROFILE%\.yff` on the computer runni
 
 The page talks to the local server with `POST /api/<name>` (JSON in, JSON out, with the per-run token). The full
 contract is in [docs/API.md](docs/API.md). Added in 1.4.0: `/api/insights` (one season's analytics), `/api/weekly`
-(The Weekly), `/api/managers` and `/api/manager` (careers), `/api/trophies` (Trophy Room, Record Book, playoff
+(The Weekly), `/api/managers` and `/api/manager` (careers), `/api/trophies` (Hall of Champions, Record Book, playoff
 history, the Plate), `/api/elo` (Elo and the Belt), `/api/rosters/status` and `/api/rosters/download`,
 `/api/export/week`, and `/api/lore` / `/api/lore/save` (the Plate settings and this season's purse). Added in 1.5.0: `/api/connection` (the Yahoo status button). `/api/history` gained season settings, identity colors and initials, projections, win
 probabilities and the Plate.

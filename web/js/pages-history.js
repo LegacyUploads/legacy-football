@@ -1,4 +1,4 @@
-// pages-history.js - Managers, Manager profile, Trophy Room, Record Book, Luck Lab, Elo & the Belt.
+// pages-history.js - Managers, Manager profile, Hall of Champions, Record Book, Luck Lab, Elo & the Belt.
 // Each page uses its 1.4 endpoint when it's there and falls back to what league history can show.
 
 // ============================================================ shared: career numbers from history
@@ -161,13 +161,13 @@ function managerFromHistory(pid) {
     signature_games: top.map(g => ({season: g.season, week: g.week, text: `scored ${f1(g.me)}`, a: pid, b: g.opp, ap: g.me, bp: g.op})), records_held: []};
 }
 
-// ============================================================ Trophy Room
+// ============================================================ Hall of Champions
 async function pgTrophies() {
   const r = await settle(getTrophies()), T = r.ok ? r.v : null;
   const champs = T && T.champions ? T.champions.slice().sort((a, b) => a.season - b.season)
     : champions().map(c => ({season: c.season, pid: c.pid, team: c.team, runner_up: (H.finishes.find(f => +f.season === c.season && f.rank === 2) || {}).pid}));
   const yrs = seasonNums(), lore = (T && T.lore) || {};
-  if (!champs.length) return pageHead({eyebrow: "History", title: "Trophy Room"}) + stateBox("No champions yet", "The first banner goes up when a season finishes.");
+  if (!champs.length) return pageHead({eyebrow: "History", title: "Hall of Champions"}) + stateBox("No champions yet", "The first banner goes up when a season finishes.");
   const cnt = {}; champs.forEach(c => (cnt[c.pid] ||= []).push(c.season));
   const lead = Object.entries(cnt).sort((a, b) => b[1].length - a[1].length)[0];
   const headline = `${plural(champs.length, "banner")} in the rafters. <b>${esc2(pname(lead[0]))}</b> owns ${lead[1].length} of them${champs.length ? `, and <b>${esc2(pname(champs[champs.length - 1].pid))}</b> is the reigning champion` : ""}.`;
@@ -198,7 +198,7 @@ async function pgTrophies() {
       ppl.map(p => `<tr><th>${mname(p.id, 24)}</th>${yrs.map(y => { const s = app[p.id] && app[p.id].has(y), ch = champOf[y] === p.id, inn = inSeason(p.id, y), open = openY.includes(y);
         if (open && !ch) return `<td class="ag ${s ? "p" : inn ? "m" : "x"}" ${tipAttr(`${p.name}, ${y}: ${s ? "in the playoffs" : inn ? "season in progress" : "not in the league"}`)}>${s ? "●" : inn ? "–" : ""}</td>`;
         return `<td class="ag ${ch ? "t" : s ? "p" : inn ? "m" : "x"}" ${tipAttr(`${p.name}, ${y}: ${ch ? "champion" : s ? "made the playoffs" : inn ? "missed the playoffs" : "not in the league"}`)}>${ch ? "◆" : s ? "●" : inn ? "○" : ""}</td>`; }).join("")}<td class="num"><b>${app[p.id]?.size || 0}</b></td></tr>`).join("")}</tbody></table></div></section>`;
-  return pageHead({eyebrow: `History · ${yrs[0]}–${yrs[yrs.length - 1]}`, title: "Trophy Room", headline}) + rafters + `<div class="two tr-two">${titles}${grid}</div>` + halls;
+  return pageHead({eyebrow: `History · ${yrs[0]}–${yrs[yrs.length - 1]}`, title: "Hall of Champions", headline}) + rafters + `<div class="two tr-two">${titles}${grid}</div>` + halls;
 }
 
 // The Plate: the room's centerpiece. A framed plate with the holder's name, the handoffs newest first, then the records.

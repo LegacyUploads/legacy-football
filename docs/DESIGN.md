@@ -73,7 +73,7 @@ Left sidebar (keep), collapsible to a 64px icon rail, groups:
 - **Home**
 - **This week:** The Weekly, Scoreboard
 - **Season:** Standings, Power Rankings, Playoff Odds, Weekly scoring (heat map), Team vs Team, Team schedule, Rosters, Players, Transactions, Draft
-- **History:** Managers, Trophy Room, Record Book, Head-to-head, Rivalry grid, Luck Lab, Median scoring, Schedule swap, Elo & the Belt
+- **History:** Managers, Hall of Champions, Record Book, Head-to-head, Rivalry grid, Luck Lab, Median scoring, Schedule swap, Elo & the Belt
 - **League:** Teams and managers, Scoring settings
 
 A global season/week picker in the top bar persists across pages. Ctrl-K opens a quick search over pages and managers.
@@ -128,7 +128,7 @@ point in gold) → the chart → a collapsible "How it's calculated" → the tab
   35% to the surface, giant monogram watermark at ~6% opacity, 96px avatar, "Manager since 2015 · 12 seasons", team-name
   chips, title pennants) → KPI tiles → tabs: Overview (career-finish chart, trophy cabinet, nemesis/victim/rival cards,
   signature games, badges) · Seasons · Head-to-head · Records.
-- **Trophy Room**: champion "rafters" (banner per year in the champion's color, a dimmer row for the Sacko), titles
+- **Hall of Champions**: champion "rafters" (banner per year in the champion's color, a dimmer row for the Sacko), titles
   by manager, Hall of Fame / Hall of Shame plaques, playoff appearance grid (manager × season, gold = title).
 - **Record Book**: categories as segmented tabs; top 10 each; raw / era-adjusted toggle.
 - **Luck Lab**: dumbbell chart (actual wins vs xW) for a season, career luck table, unluckiest seasons ever, manager ×
@@ -148,10 +148,10 @@ The display name comes from the API (`plate.name`, default "The Plate"); the wor
 - **Plate visual:** an original plate in a black frame. Off-white plate, navy embossed lettering with the holder's name,
   the season small at the top, two bolts, and the frame's own text "I SUCK AT FANTASY FOOTBALL" along the bottom
   (caps are fine: it's the object's real text). Never imitate a real state's design. Tilted about 2° with a soft drop
-  shadow where it's the hero (Trophy Room, the Weekly ceremony, broadcast).
+  shadow where it's the hero (Hall of Champions, the Weekly ceremony, broadcast).
 - **Color:** the plate's off-white (#F1EEE4) and navy (#1B2A4A) are reserved for the Plate; Plate odds meters and the
   Plate line use the loss color, never gold.
-- **Where it shows:** Trophy Room centerpiece (framed plate hero, handoff lineage newest first with record, PF and how
+- **Where it shows:** Hall of Champions centerpiece (framed plate hero, handoff lineage newest first with record, PF and how
   close it was, then Most Plates / Back-to-back / Close calls / Never had it); Home Plate card (holder + small plate,
   and the bottom 3 with odds in the last 3 weeks of the regular season); a red dashed "Plate line" above last place in
   Standings 2.0 during the regular season; the "<plate name> odds" column in Playoff Odds (with Clinched and Safe

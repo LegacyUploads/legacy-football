@@ -7,6 +7,10 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.6.1 (2026-12-16)
+
+- The Trophy Room is now the **Hall of Champions**, since the league plays for championships, not a trophy.
+
 ## 1.6.0 (2026-12-16)
 
 - **Trash talk is the new default voice of The Weekly**: every number is still checked against the data, but every manager's paragraph now carries a jab or two about bad starts, points left on the bench, streaks, lopsided series, lucky schedules and Plate threats. Winners get needled too. Jokes don't repeat within a week, or for the same manager within about a month. Broadcast, Hype and Analyst are still a click away.

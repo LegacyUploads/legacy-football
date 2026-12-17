@@ -190,7 +190,7 @@ function plateInfo() {
   return {name: plateName(), text: PLATE_TEXT, holder: hs ? L[hs] : null, holder_season: hs || null, active: plateSince() != null,
           decided: hs === seasonNums().slice(-1)[0], since: plateSince(), _derived: true};
 }
-// Trophy Room data for the Plate when /api/trophies doesn't have it: lineage, counts, repeats, close calls, never.
+// Hall of Champions data for the Plate when /api/trophies doesn't have it: lineage, counts, repeats, close calls, never.
 function plateFromHistory() {
   const L = plateLosers(), ys = Object.keys(L).map(Number).sort((a, b) => a - b), base = plateInfo();
   if (!ys.length) return {...base, history: [], counts: [], repeats: [], close_calls: [], never: [], _derived: true};
