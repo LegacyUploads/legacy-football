@@ -159,6 +159,9 @@ def connection_status(refresh=False):
 
 
 def set_demo(on):
+    if yff_rosters.JOB.state.get("running") and bool(on) != DEMO["on"]:
+        yff_rosters.JOB.stop()      # a download started in one mode must not continue in the other
+        yff_rosters.JOB.wait(10)
     DEMO["on"] = bool(on)
     yff.Yahoo.get_raw = yff_demo.get_raw if on else _REAL_GET_RAW
     yff.HISTORY_CACHE = os.path.join(yff.CONFIG_DIR, "demo_history_cache.json") if on else _REAL_CACHE
@@ -444,7 +447,10 @@ def api(path, body):
     if path == "/api/export/week":
         lg = get_stats(_league_key(body.get("league")))
         yr = _season_arg(lg, body)
-        return export_week(lg, yr, _week_arg(lg, yr, body), body.get("tone") or yff_weekly.DEFAULT_TONE)
+        tone = body.get("tone") or yff_weekly.DEFAULT_TONE
+        if tone not in yff_weekly.TONES:
+            raise yff.YffError(f"unknown tone {tone!r}; use one of {', '.join(yff_weekly.TONES)}")
+        return export_week(lg, yr, _week_arg(lg, yr, body), tone)
     if path == "/api/report":
         key = body.get("report")
         if key not in REPORTS:
@@ -504,7 +510,19 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
+    def _local_only(self):
+        """Answer only pages opened as 127.0.0.1 or localhost on this port. A web page that points its own
+        name at this computer (DNS rebinding) would send its own Host or Origin and is turned away."""
+        port = self.server.server_address[1]
+        ok = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        if (self.headers.get("Host") or "").lower() not in ok:
+            return False
+        origin = self.headers.get("Origin")
+        return origin is None or origin.lower() in {f"http://{h}" for h in ok}
+
     def do_GET(self):
+        if not self._local_only():
+            return self._send(403, {"error": "forbidden"})
         path = urlparse(self.path).path
         if path in ("/", "/index.html"):
             return self._send(200, page(), "text/html; charset=utf-8")
@@ -514,11 +532,16 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, {"error": "not found"})
 
     def do_POST(self):
-        if self.headers.get("X-Token") != TOKEN:
+        if not self._local_only() or self.headers.get("X-Token") != TOKEN:
             return self._send(403, {"error": "forbidden"})
         try:
             n = int(self.headers.get("Content-Length") or 0)
-            body = json.loads(self.rfile.read(n) or b"{}")
+            body = json.loads(self.rfile.read(n) or b"{}") if 0 <= n <= 5_000_000 else None
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            return self._send(400, {"error": "bad request: send a JSON object"})
+        try:
             self._send(200, api(urlparse(self.path).path, body))
         except yff.YffError as e:
             self._send(400, {"error": str(e)})
