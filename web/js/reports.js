@@ -56,7 +56,7 @@ function render() {
   const hide = new Set(["player_key", "team_key", "url", "league_key", "logo"]);
   const cols = DATA.columns.filter(c => !hide.has(c));
   $("tbl").tHead.innerHTML = "<tr>" + cols.map(c =>
-    `<th data-c="${c}" class="${sortCol === c ? "sorted" : ""}${isNum(DATA.rows[0]?.[c]) ? " num" : ""}" aria-sort="${sortCol === c ? (sortDir > 0 ? "ascending" : "descending") : "none"}">${c.replace(/_/g, " ")}${sortCol === c ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`).join("") + "</tr>";
+    `<th data-c="${esc2(c)}" class="${sortCol === c ? "sorted" : ""}${isNum(DATA.rows[0]?.[c]) ? " num" : ""}" aria-sort="${sortCol === c ? (sortDir > 0 ? "ascending" : "descending") : "none"}">${esc2(c.replace(/_/g, " "))}${sortCol === c ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`).join("") + "</tr>";
   const esc = s => String(s).replace(/[&<>"]/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]));
   $("tbl").tBodies[0].innerHTML = rows.map(r => "<tr>" + cols.map(c =>
     `<td class="${isNum(r[c]) ? "num" : ""}">${esc(r[c])}</td>`).join("") + "</tr>").join("");

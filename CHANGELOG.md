@@ -7,6 +7,15 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.6.2 (2026-12-16)
+
+Fixes from a code review:
+- The app only answers when it's opened as 127.0.0.1 or localhost, so a malicious web page can't reach it by pointing its own name at your PC.
+- Settings are saved safely: a crash mid-save can't wipe the sign-in, and a Yahoo sign-in refresh during a long download no longer undoes a setting you just changed.
+- Switching demo mode stops a player-detail download that's running, so demo and real data never mix.
+- A dropped connection or timeout is retried (up to 3 times) instead of cancelling a whole history download.
+- Odd requests get a clear "bad request" instead of a server error.
+
 ## 1.6.1 (2026-12-16)
 
 - The Trophy Room is now the **Hall of Champions**, since the league plays for championships, not a trophy.

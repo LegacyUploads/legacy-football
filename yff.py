@@ -25,13 +25,14 @@ import csv
 import json
 import os
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
 
-__version__ = "1.6.1"  # bump this (and CHANGELOG.md) with every release
+__version__ = "1.6.2"  # bump this (and CHANGELOG.md) with every release
 
 API_BASE = "https://fantasysports.yahooapis.com/fantasy/v2/"
 AUTH_URL = "https://api.login.yahoo.com/oauth2/request_auth"
@@ -49,10 +50,18 @@ def load_config():
     return {}
 
 
+CONFIG_LOCK = threading.RLock()
+
+
 def save_config(cfg):
+    """Write the whole file to a temporary file and swap it in, so a crash or a reader in another thread
+    never sees a half-written config (which would lose the sign-in)."""
     os.makedirs(CONFIG_DIR, exist_ok=True)
-    with open(CONFIG_PATH, "w") as f:
-        json.dump(cfg, f, indent=2)
+    with CONFIG_LOCK:
+        tmp = CONFIG_PATH + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(cfg, f, indent=2)
+        os.replace(tmp, CONFIG_PATH)
     try:
         os.chmod(CONFIG_PATH, 0o600)  # tokens live here; keep it private
     except OSError:
@@ -85,11 +94,20 @@ def _token_request(cfg, data):
             tok = json.load(r)
     except urllib.error.HTTPError as e:
         die(f"token request failed ({e.code}): {e.read().decode(errors='replace')}")
-    cfg["access_token"] = tok["access_token"]
+    fields = {"access_token": tok["access_token"],
+              "expires_at": time.time() + int(tok.get("expires_in", 3600)) - 60}
     if tok.get("refresh_token"):
-        cfg["refresh_token"] = tok["refresh_token"]
-    cfg["expires_at"] = time.time() + int(tok.get("expires_in", 3600)) - 60
-    save_config(cfg)
+        fields["refresh_token"] = tok["refresh_token"]
+    cfg.update(fields)
+    # Save only the token fields onto what's on disk now: this cfg may be an old copy (a long roster download
+    # keeps one), and writing it whole would undo settings changed since (demo mode, default league).
+    with CONFIG_LOCK:
+        disk = load_config()
+        if disk.get("client_id", cfg.get("client_id")) == cfg.get("client_id"):
+            disk.update(fields)
+            save_config(disk)
+        else:  # a new sign-in with different keys: this cfg is the newest
+            save_config(cfg)
 
 
 def auth_url(cfg, client_id, client_secret, redirect_uri=None):
@@ -179,6 +197,12 @@ class Yahoo:
                     time.sleep(2 ** (attempt + 1))  # Yahoo uses 999 for rate limiting
                     continue
                 die(f"Yahoo API {e.code} for {path}\n{body[:800]}")
+            except (urllib.error.URLError, OSError):
+                self._last = None
+                if attempt < 3:  # a dropped connection or a timeout: wait and try again
+                    time.sleep(2 ** (attempt + 1))
+                    continue
+                raise
         die("gave up after retries")
 
     _last = None
