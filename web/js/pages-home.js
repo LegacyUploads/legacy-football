@@ -119,7 +119,7 @@ function weekTiles(games, W, season) {
   const cw = winner(close);
   const t1 = tile({label: "Top score", value: f1(hi.p), count: hi.p, dec: 1, sub: `${mname(hi.pid, 20)}<span>vs ${esc2(pname(hi.o))}</span>`});
   const t2 = tile({label: "Closest game", value: close.ap === close.bp ? "Tie" : pmargin(close.ap, close.bp), sub: `<span class="duo">${avatar(cw.w, 24)}${avatar(cw.l, 24)}</span><span>${esc2(pname(cw.w))} ${ps(cw.wp, cw.wp, cw.lp)} – ${esc2(pname(cw.l))} ${ps(cw.lp, cw.wp, cw.lp)}</span>`});
-  const withWp = done.filter(g => winner(g).wwp != null);
+  const withWp = done.filter(g => { const p = winner(g).wwp; return p != null && p > 0 && p < 1; });
   let t3;
   if (withWp.length) {
     const up = by(withWp, g => -winner(g).wwp), u = winner(up);

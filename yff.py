@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
-__version__ = "1.7.0"  # bump this (and CHANGELOG.md) with every release
+__version__ = "1.7.1"  # bump this (and CHANGELOG.md) with every release
 
 API_BASE = "https://fantasysports.yahooapis.com/fantasy/v2/"
 AUTH_URL = "https://api.login.yahoo.com/oauth2/request_auth"
@@ -948,6 +948,12 @@ def _season_summary(s):
             "roster_positions": s.get("roster_positions"), "schema": s.get("schema", 1)}
 
 
+def _pregame_wp(p):
+    """Yahoo's win_probability on a finished game is the final result (1 or 0), not the pre-game chance.
+    Keep it only when it's a real probability between the two."""
+    return p if isinstance(p, (int, float)) and 0 < p < 1 else None
+
+
 def assemble_history(seasons, aliases=None):
     """Turn raw seasons into people (by account), games (per person) and season finishes."""
     aliases = aliases or {}
@@ -985,7 +991,7 @@ def assemble_history(seasons, aliases=None):
                 "a": a, "b": b, "ap": g["p1"], "bp": g["p2"],
                 "at": s["teams"].get(g["t1"], {}).get("team"), "bt": s["teams"].get(g["t2"], {}).get("team"),
                 "gotw": g.get("gotw"), "ap_proj": g.get("proj1"), "bp_proj": g.get("proj2"),
-                "a_wp": g.get("wp1"), "b_wp": g.get("wp2"),
+                "a_wp": _pregame_wp(g.get("wp1")), "b_wp": _pregame_wp(g.get("wp2")),
             }
             if g["final"]:
                 games.append(row)
