@@ -49,6 +49,13 @@ keeping up is about a dozen requests a week, and only when you ask.
 `exports/<season>-week-<NN>.md` (the recap as Markdown) in this folder. They never contain keys or tokens; the
 `exports` folder is ignored by git.
 
+## league_snapshot.json
+
+Whenever the league data, merges or names change, the app writes `league_snapshot.json` into its own folder: the league's
+history with merges applied and the names the app shows, plus split titles and Plate corrections. It's for working out
+numbers outside the app that match what the app shows. It holds no keys, sign-in tokens, money or running jokes, isn't
+written in demo mode, and is safe to delete (it comes back on the next load).
+
 ## League lore (optional)
 
 `%USERPROFILE%\.yff\league_lore.json` holds things Yahoo doesn't know. The Plate's name and rules and this season's purse are

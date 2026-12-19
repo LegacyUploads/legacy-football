@@ -11,5 +11,7 @@ rosters_cache.json
 demo_rosters_cache.json
 league_lore.json
 *.tmp
+# A copy of the league's numbers with merges and names applied (league_snapshot.json)
+league_snapshot.json
 # The Weekly's saved recaps (Export this week)
 exports/

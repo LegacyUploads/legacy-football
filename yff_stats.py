@@ -849,6 +849,11 @@ class LeagueStats:
         self.lore = lore or {}
         self.rosters = rosters if rosters is not None else yff_rosters.CACHE
         self.people = {p["id"]: p for p in history["people"]}
+        mg = (self.lore or {}).get("managers") or {}
+        if any(shown_name(mg.get(pid)) for pid in self.people):   # monograms follow the names the app shows
+            ppl = [dict(p, name=shown_name(mg.get(p["id"])) or p.get("name")) for p in history["people"]]
+            yff._unique_initials(ppl)
+            self.people = {p["id"]: dict(self.people[p["id"]], initials=p["initials"]) for p in ppl}
         self.season_info = {int(s["season"]): s for s in history["seasons"]}
         self.years = sorted(self.season_info)
         self.games = sorted(history["games"], key=lambda g: (g["season"], g["week"], g["a"], g["b"]))
@@ -858,8 +863,9 @@ class LeagueStats:
 
     # ---- basics
     def name(self, pid):
+        """The name the app shows: Name to show, else the nickname, else the Yahoo name."""
         m = (self.lore.get("managers") or {}).get(pid) or {}
-        return m.get("display_name") or (self.people.get(pid) or {}).get("name") or pid
+        return shown_name(m) or (self.people.get(pid) or {}).get("name") or pid
 
     def season(self, year):
         year = int(year)
@@ -1918,6 +1924,16 @@ def manager_trophies(lg, pid):
             out.append({"season": c["season"], "name": "Co-champion", "id": "champion", "label": "Co-champion", "kind": "good",
                         "split": True})
     return out
+
+
+def shown_name(m):
+    """A manager's chosen name from the lore: Name to show, else the nickname; None when neither is set."""
+    m = m if isinstance(m, dict) else {}
+    for k in ("display_name", "nickname"):
+        v = str(m.get(k) or "").strip()
+        if v:
+            return v
+    return None
 
 
 def held_value(name, v):

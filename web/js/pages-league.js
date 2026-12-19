@@ -34,10 +34,10 @@ async function pgLeagueDetails() {
     return `<details class="lf-mgr" data-pid="${esc2(p.id)}">
       <summary style="cursor:pointer;display:flex;align-items:center;gap:10px">${mchip(p.id, {size: 28, primary: "name", link: false})}<span class="small">${esc2(span(mine))}${has ? ` · ${esc2(m.nick || "details saved")}` : ""}</span></summary>
       <div class="lf-grid" style="margin-top:10px">
-        <label>Name to show <input class="lfmShow" type="text" maxlength="30" value="${esc2(m.show)}" placeholder="${esc2(p.yahoo_name || p.name)}" autocomplete="off"><span class="lf-help">Replaces the Yahoo name everywhere. Handy when Yahoo hides someone's name and only a team name shows.</span></label>
+        <label>Name to show <input class="lfmShow" type="text" maxlength="30" value="${esc2(m.show)}" placeholder="${esc2(p.yahoo_name || p.name)}" autocomplete="off"><span class="lf-help">Shown everywhere in the app instead of the Yahoo name. Leave it blank to use the nickname.</span></label>
         <label>Same person as <select class="lfmSame"><option value="">No one else</option>${others.map(o => `<option value="${esc2(o.id)}">${esc2(o.name)} (${esc2(span(yearsOf(o)))})</option>`).join("")}</select><span class="lf-help">Merges this manager's seasons into the one you pick. Only managers who never played in the same season are listed.</span></label>
         ${inc.length ? `<div class="lf-merged" style="grid-column:1/-1">Includes seasons merged in from: ${inc.map(x => `<span class="chip">${esc2(x.name)} ${esc2(span(x.years))} <button type="button" class="btn ghost sm lfUndo" data-pid="${esc2(x.from)}">Undo</button></span>`).join(" ")}</div>` : ""}
-        <label>Nickname <input class="lfmNick" type="text" maxlength="30" value="${esc2(m.nick)}" autocomplete="off"></label>
+        <label>Nickname <input class="lfmNick" type="text" maxlength="30" value="${esc2(m.nick)}" autocomplete="off"><span class="lf-help">Shown everywhere in the app and in The Weekly, unless Name to show is filled in.</span></label>
         <label>Favorite NFL team <input class="lfmTeam" type="text" maxlength="30" value="${esc2(m.team)}" placeholder="Dolphins or MIA" autocomplete="off"></label>
         <label>Running jokes <textarea class="lfmBits" rows="4">${esc2(m.bits)}</textarea><span class="lf-help">One per line, up to 8, 140 characters each.</span></label>
         <label>Never mention <textarea class="lfmDont" rows="3">${esc2(m.dont)}</textarea><span class="lf-help">One per line, up to 8. The Weekly never writes these about this manager.</span></label>
@@ -158,7 +158,7 @@ function bindLeagueDetails(el, start) {
       if (merges.length) { clearApiCache(); HIST_KEY = null; toast("Merged. Reloading the league…"); setTimeout(() => location.reload(), 600); return; }
       LORE = r && typeof r === "object" && !Array.isArray(r) && (r.seasons || r.plate) ? r : LORE;
       Object.assign(start, {name: s.name, since: s.since ? +s.since : null, buy: s.buy, pay: s.pay, mgr: s.mgr, co: {...s.co}});
-      if (Object.values(mp).some(x => x.display_name !== undefined)) { clearApiCache(); HIST_KEY = null; }
+      if (Object.values(mp).some(x => x.display_name !== undefined || x.nickname !== undefined)) { clearApiCache(); HIST_KEY = null; }
       status.innerHTML = `${icon("info", "inl")} Saved`;
       clearApiCache(); HIST_KEY = null;   // the Plate and this season's stakes come from these details: reload them next time
     } catch (err) {
