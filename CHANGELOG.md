@@ -7,6 +7,12 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.15.0 (2026-12-19)
+
+- **A write-up for every matchup.** Each game of the week (besides the Game of the Week, which already had one) gets its own paragraph under its card: how it went, who carried each side, the history between the two managers (series record and streak, their last meeting, the series' biggest beatdown, playoff meetings, total points), what it means for the standings and playoff odds, a joke, and sometimes one of your running jokes. They're in the exported week too.
+- **Trash talk is meaner.** The everyday sentences in the Manager by manager roundups (results, scoring ranks, the all-play, streaks, projections, bench points, playoff odds, what's next) now have harsh versions, and each roundup gets a third joke and a little more room (up to 130 words). Light trash talk is unchanged.
+- Series lines no longer say someone "owns" a rival over a one- or two-game edge.
+
 ## 1.14.0 (2026-12-19)
 
 - **Opens from your computer instead of waiting on Yahoo.** Yahoo's answers are saved the first time they're asked for, so the app and every tab (including the Yahoo reports: Scoreboard, Rosters, Players, Transactions, Draft and the rest) open from disk. Finished seasons are never asked for again. Anything that can still change is shown right away and re-checked with Yahoo in the background (one request at a time, at most every couple of minutes); if something new turned up, the page redraws once and says so.

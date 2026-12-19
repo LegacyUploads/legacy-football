@@ -141,6 +141,7 @@ compatibility. `/api/export/week` uses the same default.
                   "type": "regular", "tags": ["GOTW", "UPSET", "NAIL-BITER", "BLOWOUT", "DOUBLE UP"]}],
   "gotw": {"a": "pid", "b": "pid", "ap": 127.4, "bp": 118.2, "decimals": 1, "text": "90-150 words",
            "series": {"a_wins": 9, "b_wins": 7, "ties": 0}},
+  "matchups": [{"a": "pid", "b": "pid", "ap": 112.6, "bp": 98.4, "decimals": 1, "text": "45-130 words", "words": 96}],
   "awards": [{"id": "top_dog", "name": "Top Dog", "kind": "good|shame", "pid": "pid",
               "value": "148.6", "context": "25 words or fewer", "data": "M"}],
   "power": [{"pid": "pid", "rank": 1, "prev_rank": 3, "blurb": "20 words or fewer"}],
