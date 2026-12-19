@@ -237,6 +237,9 @@ HOW = {
           "half), summed over the regular season. All-play is the same comparison as a record.",
     "luck": "Luck = actual wins + ties/2 - xW. A lucky win is a win while scoring below that week's median; an "
             "unlucky loss is a loss while scoring above it.",
+    "opp_luck": "Opponent luck = gifts - steals. A steal is a loss where you outscored what that opponent usually "
+                "scores (his regular-season average that year, not counting this game), so his big night cost you "
+                "the win. A gift is a win where you scored less than his usual and he laid an egg. Ties count half.",
     "elo": "Elo: everyone starts at 1500; after each game the winner takes K=20 x (1 - expected) points from the "
            "loser, where expected = 1 / (1 + 10^((opponent - you) / 400)). Each new season pulls ratings 30% back "
            "toward 1500. Playoff and consolation games count.",
@@ -412,9 +415,21 @@ class SeasonView:
 
     # ---- luck lab
     def luck_table(self, week=None):
-        """pid -> allplay record, xw, luck, lucky wins, unlucky losses (regular season through week)."""
+        """pid -> allplay record, xw, luck, lucky wins, unlucky losses (regular season through week), and the
+        opponents' side of luck: stolen (losses where you beat what that opponent usually scores; he had a big
+        night), gifted (wins where you didn't, and he laid an egg) and opp_luck = gifted - stolen. "Usually" is the
+        opponent's regular-season average through `week` without this game. Ties count half."""
         week = self.weeks_played if week is None else week
-        out = {p: {"allplay": rec0(), "xw": 0.0, "wins": 0.0, "lucky": 0, "unlucky": 0} for p in self.pids}
+        blank = lambda: {"allplay": rec0(), "xw": 0.0, "wins": 0.0, "lucky": 0, "unlucky": 0, "stolen": 0.0, "gifted": 0.0}
+        out = {p: blank() for p in self.pids}
+        tot, cnt = defaultdict(float), defaultdict(int)
+        for w in self.reg_final_weeks:
+            if w > week:
+                break
+            for pid, v in self.score[w].items():
+                if v is not None:
+                    tot[pid] += v
+                    cnt[pid] += 1
         for w in self.reg_final_weeks:
             if w > week:
                 break
@@ -422,7 +437,7 @@ class SeasonView:
             med = self.median(w)
             n = len(self.score[w])
             for pid, r in ap.items():
-                row = out.setdefault(pid, {"allplay": rec0(), "xw": 0.0, "wins": 0.0, "lucky": 0, "unlucky": 0})
+                row = out.setdefault(pid, blank())
                 for k in ("w", "l", "t"):
                     row["allplay"][k] += r[k]
                 if n > 1:
@@ -436,8 +451,16 @@ class SeasonView:
                     row["lucky"] += 1
                 if me < op and me > med:
                     row["unlucky"] += 1
+                o = g["b"] if g["a"] == pid else g["a"]
+                if cnt[o] > 1:
+                    usual = (tot[o] - op) / (cnt[o] - 1)
+                    if me <= op and me > usual:
+                        row["stolen"] += 1 if me < op else 0.5
+                    elif me >= op and me < usual:
+                        row["gifted"] += 1 if me > op else 0.5
         for row in out.values():
             row["luck"] = row["wins"] - row["xw"]
+            row["opp_luck"] = row["gifted"] - row["stolen"]
         return out
 
     # ---- power rankings
@@ -1158,7 +1181,8 @@ class LeagueStats:
                          "pa": r2(st["pa"]), "allplay_pct": r3((ap["w"] + ap["t"] / 2) / n) if n else None,
                          "luck": r2(lt["luck"]), "finish": sv.yahoo_rank.get(pid),
                          "playoffs": sv.playoff_result(pid), "seed": sv.seeds_final().get(pid) if sv.finished else None,
-                         "teams": len(sv.pids), "finished": sv.finished, "xw": r2(lt["xw"])})
+                         "teams": len(sv.pids), "finished": sv.finished, "xw": r2(lt["xw"]),
+                         "stolen": lt["stolen"], "gifted": lt["gifted"], "opp_luck": lt["opp_luck"]})
         return rows
 
     def manager_summary(self, pid):
@@ -1183,6 +1207,8 @@ class LeagueStats:
         out = {"record": rec, "win_pct": r3(win_pct(rec)), "titles": titles, "playoffs": playoffs,
                "pf_per_game": r2(pf / len(games)) if games else None,
                "luck": r2(sum(r["luck"] or 0 for r in rows)), "best_finish": min(fins) if fins else None,
+               "stolen": sum(r["stolen"] for r in rows), "gifted": sum(r["gifted"] for r in rows),
+               "opp_luck": sum(r["opp_luck"] for r in rows),
                "allplay_pct": r3((ap["w"] + ap["t"] / 2) / n) if n else None, "rows": rows,
                "reg_record": self.career_record(pid, types=("regular",)),
                "playoff_record": self.career_record(pid, types=("playoffs",)), "pf": r2(pf), "games": len(games)}
@@ -1436,6 +1462,7 @@ def insights(lg, year, week=None):
             "rank": rank, "seed": seeds.get(pid), "final_rank": sv.yahoo_rank.get(pid) if sv.finished else None,
             "record": dict(s["record"]), "pf": r2(s["pf"]), "pa": r2(s["pa"]),
             "allplay": dict(l["allplay"]), "xw": r2(l["xw"]), "luck": r2(l["luck"]),
+            "stolen": l["stolen"], "gifted": l["gifted"], "opp_luck": l["opp_luck"],
             "lucky_wins": l["lucky"], "unlucky_losses": l["unlucky"],
             "streak": streak_of(seq), "last5": seq[-5:],
             "pf_by_week": [r2(sv.score.get(w, {}).get(pid)) if week is None or w <= week else None for w in range(1, max_week + 1)],
@@ -1461,7 +1488,7 @@ def insights(lg, year, week=None):
                           "title": {p: r3(v["title"]) for p, v in o.items()}} for w, o in sorted(ob.items())],
         "median_by_week": {str(w): r2(sv.median(w)) for w in sv.final_weeks},
         "belt": lg.belt_as_of(year, last_w if week is not None else None),
-        "how": {k: HOW[k] for k in ("power", "odds", "xw", "luck", "elo", "belt", "plate")},
+        "how": {k: HOW[k] for k in ("power", "odds", "xw", "luck", "opp_luck", "elo", "belt", "plate")},
     }
 
 
@@ -1745,6 +1772,7 @@ def managers_list(lg):
                     "logo": p.get("logo", ""), "since": p.get("since"), "seasons": p.get("seasons"),
                     "record": s["record"], "win_pct": s["win_pct"], "titles": s["titles"], "playoffs": s["playoffs"],
                     "pf_per_game": s["pf_per_game"], "luck": s["luck"], "best_finish": s["best_finish"],
+                    "opp_luck": s["opp_luck"], "stolen": s["stolen"], "gifted": s["gifted"],
                     "last_team": p.get("latest_team"), "active": pid in active, "elo": r2(elo.get(pid)),
                     "plates": sum(1 for x in plates.values() if x == pid)})
     out.sort(key=lambda m: (not m["active"], -(m["titles"] or 0), -(m["win_pct"] or 0)))
@@ -1977,6 +2005,7 @@ def manager_detail(lg, pid):
         "team_names": [{"season": int(t["season"]), "team": t["team"]} for t in p["teams"]],
         "kpis": {"titles": s["titles"], "playoffs": s["playoffs"], "record": s["record"], "win_pct": s["win_pct"],
                  "pf_per_game": s["pf_per_game"], "luck": s["luck"],
+                 "opp_luck": s["opp_luck"], "stolen": s["stolen"], "gifted": s["gifted"],
                  "elo_peak": max((x["elo"] for x in ser), default=None), "elo_now": ser[-1]["elo"] if ser else None,
                  "allplay_pct": s["allplay_pct"], "reg_record": s["reg_record"], "playoff_record": s["playoff_record"],
                  "plates": len(plates)},

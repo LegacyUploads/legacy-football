@@ -87,6 +87,7 @@ records, all-play, luck, streaks, power, odds, Elo, the Belt and the Plate are a
     "pid": "pid", "team": "Two-Point Tribe", "logo": "",
     "rank": 1, "record": {"w": 11, "l": 2, "t": 0}, "pf": 1522.9, "pa": 1271.4,
     "allplay": {"w": 98, "l": 32, "t": 0}, "xw": 9.8, "luck": 1.2,
+    "stolen": 2, "gifted": 1.5, "opp_luck": -0.5,   // opponents' big nights (see how.opp_luck); ties count half
     "lucky_wins": 1, "unlucky_losses": 0,
     "streak": "W3", "last5": ["W", "W", "L", "W", "W"],
     "pf_by_week": [118.2, 97.4, null],
@@ -104,7 +105,7 @@ records, all-play, luck, streaks, power, odds, Elo, the Belt and the Plate are a
   "power_history": [{"week": 1, "ranks": {"pid": 3}}],
   "odds_history":  [{"week": 6, "playoff": {"pid": 0.55}}],
   "median_by_week": {"1": 104.2},
-  "how": {"power": "plain-English formula", "odds": "plain-English model", "xw": "...", "luck": "..."}
+  "how": {"power": "plain-English formula", "odds": "plain-English model", "xw": "...", "luck": "...", "opp_luck": "..."}
 }
 ```
 
@@ -249,7 +250,7 @@ Writing rules (the test suite checks them):
 ## 4. `/api/managers` and `/api/manager`
 
 `/api/managers {league}` → `[{"pid","name","color","initials","logo","since","seasons","record":{w,l,t},
-"win_pct","titles","playoffs","pf_per_game","luck","best_finish","last_team","plates"}]`
+"win_pct","titles","playoffs","pf_per_game","luck","best_finish","last_team","plates","opp_luck","stolen","gifted"}]`
 
 `/api/manager {league, pid}` →
 ```json
@@ -257,12 +258,12 @@ Writing rules (the test suite checks them):
   "pid": "pid", "name": "Dan", "color": "#hex", "initials": "DA", "logo": "", "since": 2015, "seasons": 12,
   "team_names": [{"season": 2025, "team": "..."}],
   "kpis": {"titles": 2, "playoffs": 7, "record": {"w": 98, "l": 60, "t": 1}, "win_pct": 0.62,
-           "pf_per_game": 116.3, "luck": -3.4, "elo_peak": 1650.1, "elo_now": 1588.0, "allplay_pct": 0.58,
+           "pf_per_game": 116.3, "luck": -3.4, "opp_luck": -2.5, "stolen": 11, "gifted": 8.5, "elo_peak": 1650.1, "elo_now": 1588.0, "allplay_pct": 0.58,
            "plates": 1},
   "plates": [2019], "plate_close_calls": [2022],
   "belt_years": [{"title": 2025, "through": null}], "belt_holder": true,
   "seasons_table": [{"season": 2025, "team": "...", "record": {...}, "pf": 1500.2, "pa": 1400.0,
-                     "allplay_pct": 0.61, "luck": 0.8, "finish": 2, "playoffs": "Lost final"}],
+                     "allplay_pct": 0.61, "luck": 0.8, "stolen": 1, "gifted": 1, "opp_luck": 0, "finish": 2, "playoffs": "Lost final"}],
   "finishes": [{"season": 2025, "rank": 2, "teams": 10, "champion": false, "last": false}],
   "trophies": [{"season": 2023, "name": "Champion"}],
   "rivals": {

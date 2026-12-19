@@ -218,21 +218,31 @@ function plateFromHistory() {
 // All-play and expected wins (xW) from scores, the formula in docs/API.md: each week a team earns the share of
 // the other teams it outscored (ties count half). Luck = wins + ties/2 - xW. Regular season only.
 function allPlayFor(season, upto) {
-  const T = {}, weeks = {};
-  gamesOf(season).filter(g => g.type === "regular" && (!upto || g.week <= upto)).forEach(g => {
+  const T = {}, weeks = {}, tot = {}, cnt = {};
+  const reg = gamesOf(season).filter(g => g.type === "regular" && (!upto || g.week <= upto));
+  reg.forEach(g => {
     (weeks[g.week] ||= []).push([g.a, g.ap, g.bp], [g.b, g.bp, g.ap]);
+    for (const [p, v] of [[g.a, g.ap], [g.b, g.bp]]) { tot[p] = (tot[p] || 0) + v; cnt[p] = (cnt[p] || 0) + 1; }
   });
   for (const list of Object.values(weeks)) {
     const n = list.length, med = median(list.map(x => x[1]));
     for (const [pid, pts, opp] of list) {
-      const t = T[pid] || (T[pid] = {pid, w: 0, l: 0, t: 0, apw: 0, apl: 0, apt: 0, xw: 0, lucky: 0, unlucky: 0, pf: 0, games: 0});
+      const t = T[pid] || (T[pid] = {pid, w: 0, l: 0, t: 0, apw: 0, apl: 0, apt: 0, xw: 0, lucky: 0, unlucky: 0, pf: 0, games: 0, stolen: 0, gifted: 0});
       const beat = list.filter(x => x[0] !== pid && x[1] < pts).length, tie = list.filter(x => x[0] !== pid && x[1] === pts).length;
       t.apw += beat; t.apt += tie; t.apl += n - 1 - beat - tie; t.xw += (beat + tie / 2) / Math.max(1, n - 1);
       const r = pts > opp ? "w" : pts < opp ? "l" : "t"; t[r]++; t.pf += pts; t.games++;
       if (r === "w" && pts < med) t.lucky++; if (r === "l" && pts > med) t.unlucky++;
     }
   }
-  Object.values(T).forEach(t => { t.luck = t.w + t.t / 2 - t.xw; t.appct = (t.apw + t.apt / 2) / Math.max(1, t.apw + t.apl + t.apt); });
+  // the opponents' side (same as the engine): a loss where you beat what he usually scores = a win stolen by his big
+  // night; a win where you didn't = a gift. "Usually" = his regular-season average without this game; ties count half.
+  reg.forEach(g => { for (const [me, mp, o, op] of [[g.a, g.ap, g.b, g.bp], [g.b, g.bp, g.a, g.ap]]) {
+    if ((cnt[o] || 0) < 2 || !T[me]) continue;
+    const usual = (tot[o] - op) / (cnt[o] - 1);
+    if (mp <= op && mp > usual) T[me].stolen += mp < op ? 1 : .5;
+    else if (mp >= op && mp < usual) T[me].gifted += mp > op ? 1 : .5;
+  } });
+  Object.values(T).forEach(t => { t.luck = t.w + t.t / 2 - t.xw; t.opp_luck = t.gifted - t.stolen; t.appct = (t.apw + t.apt / 2) / Math.max(1, t.apw + t.apl + t.apt); });
   return T;
 }
 // which manager ran a team (by name) in a season; null when history doesn't know it
