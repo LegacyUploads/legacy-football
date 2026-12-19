@@ -7,6 +7,11 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.9.0 (2026-12-18)
+
+- **Managers are matched properly across seasons.** Yahoo hides account IDs, and for some managers their name too. When a name is hidden, the app now follows the team name across seasons (including slightly changed or cut-off names) instead of treating each season as a new person. It never joins two teams from the same season.
+- **League details, Managers:** each manager now has **Same person as** (merge two managers you know are the same person, with Undo) and **Name to show** (a real name for managers Yahoo only shows as a team name).
+
 ## 1.8.0 (2026-12-18)
 
 - **The Belt now means champion.** Whoever wins the title holds the Belt until next year's champion takes it. A belt icon marks the reigning champion everywhere, the Hall of Champions shows the Belt's full lineage (each title as a handoff from one champion to the next, longest hold, back-to-backs), the title week's write-up gets a Belt ceremony, and manager profiles list their Belt years.

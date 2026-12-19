@@ -154,7 +154,7 @@ class ManagerLore(unittest.TestCase):
         self.assertEqual(out["managers"]["DEMO7"], {"nickname": "Big Tony"})
         self.assertEqual(out["other"], 1)
         out = yff_lore.merge(out, yff_lore.validate({"managers": {"DEMO1": None}}, [2026], self.PIDS))
-        self.assertEqual(out["managers"]["DEMO1"], {"display_name": "Danny"})  # only the editable fields cleared
+        self.assertNotIn("DEMO1", out["managers"])  # every field is editable now (the name to show too), so all cleared
         out = yff_lore.merge(out, yff_lore.validate({"managers": {"DEMO7": {"nickname": ""}}}, [2026], self.PIDS))
         self.assertNotIn("DEMO7", out["managers"])
 

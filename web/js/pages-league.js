@@ -21,13 +21,22 @@ async function pgLeagueDetails() {
   const name = L.sacko_name || (L.plate || {}).name || "The Plate", since = (L.plate || {}).since ?? null;
   const val = v => v == null || v === "" ? "" : String(v);
   const mgrs = L.managers || {};
+  let MG = {merges: []};
+  try { MG = await call("/api/merges", {}); } catch (e) { /* older engine: no merging */ }
+  const yearsOf = p => [...new Set((p.teams || []).map(t => +t.season))].sort((a, b) => a - b);
+  const span = ys => ys.length ? (ys[0] === ys[ys.length - 1] ? `${ys[0]}` : `${ys[0]}–${ys[ys.length - 1]}`) : "";
   const people = ((typeof H !== "undefined" && H && H.people) || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
   const mstart = Object.fromEntries(people.map(p => { const m = mgrs[p.id] || {};
-    return [p.id, {nick: m.nickname || "", team: m.favorite_team || "", bits: (m.bits || []).join("\n"), dont: (m.dont_mention || []).join("\n")}]; }));
-  const mrow = p => { const m = mstart[p.id], has = m.nick || m.team || m.bits || m.dont;
+    return [p.id, {show: m.display_name || "", same: "", nick: m.nickname || "", team: m.favorite_team || "", bits: (m.bits || []).join("\n"), dont: (m.dont_mention || []).join("\n")}]; }));
+  const mrow = p => { const m = mstart[p.id], has = m.nick || m.team || m.bits || m.dont || m.show;
+    const mine = yearsOf(p), others = people.filter(o => o.id !== p.id && !yearsOf(o).some(y => mine.includes(y)));
+    const inc = (MG.merges || []).filter(x => x.into === p.id);
     return `<details class="lf-mgr" data-pid="${esc2(p.id)}">
-      <summary style="cursor:pointer;display:flex;align-items:center;gap:10px">${mchip(p.id, {size: 28, primary: "name", link: false})}${has ? `<span class="small">${esc2(m.nick || "details saved")}</span>` : ""}</summary>
+      <summary style="cursor:pointer;display:flex;align-items:center;gap:10px">${mchip(p.id, {size: 28, primary: "name", link: false})}<span class="small">${esc2(span(mine))}${has ? ` · ${esc2(m.nick || "details saved")}` : ""}</span></summary>
       <div class="lf-grid" style="margin-top:10px">
+        <label>Name to show <input class="lfmShow" type="text" maxlength="30" value="${esc2(m.show)}" placeholder="${esc2(p.yahoo_name || p.name)}" autocomplete="off"><span class="lf-help">Replaces the Yahoo name everywhere. Handy when Yahoo hides someone's name and only a team name shows.</span></label>
+        <label>Same person as <select class="lfmSame"><option value="">No one else</option>${others.map(o => `<option value="${esc2(o.id)}">${esc2(o.name)} (${esc2(span(yearsOf(o)))})</option>`).join("")}</select><span class="lf-help">Merges this manager's seasons into the one you pick. Only managers who never played in the same season are listed.</span></label>
+        ${inc.length ? `<div class="lf-merged" style="grid-column:1/-1">Includes seasons merged in from: ${inc.map(x => `<span class="chip">${esc2(x.name)} ${esc2(span(x.years))} <button type="button" class="btn ghost sm lfUndo" data-pid="${esc2(x.from)}">Undo</button></span>`).join(" ")}</div>` : ""}
         <label>Nickname <input class="lfmNick" type="text" maxlength="30" value="${esc2(m.nick)}" autocomplete="off"></label>
         <label>Favorite NFL team <input class="lfmTeam" type="text" maxlength="30" value="${esc2(m.team)}" placeholder="Dolphins or MIA" autocomplete="off"></label>
         <label>Running jokes <textarea class="lfmBits" rows="4">${esc2(m.bits)}</textarea><span class="lf-help">One per line, up to 8, 140 characters each.</span></label>
@@ -61,6 +70,7 @@ function bindLeagueDetails(el, start) {
   const f = el.querySelector("#loreForm"), save = $("lfSave"), status = $("lfStatus");
   const lines = v => v.split("\n").map(x => x.trim()).filter(Boolean);
   const mstate = () => Object.fromEntries([...f.querySelectorAll(".lf-mgr")].map(d => [d.dataset.pid, {
+    show: d.querySelector(".lfmShow").value.trim(), same: d.querySelector(".lfmSame").value,
     nick: d.querySelector(".lfmNick").value.trim(), team: d.querySelector(".lfmTeam").value.trim(),
     bits: lines(d.querySelector(".lfmBits").value).join("\n"), dont: lines(d.querySelector(".lfmDont").value).join("\n")}]));
   const state = () => ({name: $("lfName").value.trim(), since: $("lfSince").value, buy: $("lfBuy").value.trim(),
@@ -94,6 +104,11 @@ function bindLeagueDetails(el, start) {
     return s;
   }
   f.addEventListener("input", check); f.addEventListener("change", check);
+  f.querySelectorAll(".lfUndo").forEach(b => b.addEventListener("click", async () => {
+    b.disabled = true;
+    try { await call("/api/merges/save", {undo: b.dataset.pid}); clearApiCache(); HIST_KEY = null; location.reload(); }
+    catch (err) { b.disabled = false; showErr($("lfErr"), `Couldn't undo: ${err.message}`); }
+  }));
   f.addEventListener("submit", async e => {
     e.preventDefault();
     const s = check(); if (save.disabled) return;
@@ -104,23 +119,29 @@ function bindLeagueDetails(el, start) {
       const payouts = s.pay.map(v => v === "" ? null : +v); while (payouts.length && payouts[payouts.length - 1] == null) payouts.pop();
       patch.money = {seasons: {[String(start.cur)]: {buy_in: s.buy === "" ? null : +s.buy, payouts}}};
     }
-    const mp = {};
+    const mp = {}, merges = [];
     for (const [pid, m] of Object.entries(s.mgr)) {
-      if (JSON.stringify(m) === JSON.stringify(start.mgr[pid])) continue;
-      mp[pid] = {nickname: m.nick, favorite_team: m.team, bits: m.bits ? m.bits.split("\n") : [], dont_mention: m.dont ? m.dont.split("\n") : []};
+      if (m.same) merges.push({from: pid, into: m.same});
+      const {same, ...rest} = m, {same: _s, ...was} = start.mgr[pid] || {};
+      if (JSON.stringify(rest) === JSON.stringify(was)) continue;
+      mp[pid] = {display_name: m.show, nickname: m.nick, favorite_team: m.team, bits: m.bits ? m.bits.split("\n") : [], dont_mention: m.dont ? m.dont.split("\n") : []};
     }
     if (Object.keys(mp).length) patch.managers = mp;
     save.disabled = true; status.innerHTML = `<span class="spin"></span> Saving…`;
     try {
-      const r = await saveLore(patch);
+      const r = Object.keys(patch).length ? await saveLore(patch) : null;
+      for (const mg of merges) await call("/api/merges/save", {merge: mg});
+      if (merges.length) { clearApiCache(); HIST_KEY = null; toast("Merged. Reloading the league…"); setTimeout(() => location.reload(), 600); return; }
       LORE = r && typeof r === "object" && !Array.isArray(r) && (r.seasons || r.plate) ? r : LORE;
       Object.assign(start, {name: s.name, since: s.since ? +s.since : null, buy: s.buy, pay: s.pay, mgr: s.mgr});
+      if (Object.values(mp).some(x => x.display_name !== undefined)) { clearApiCache(); HIST_KEY = null; }
       status.innerHTML = `${icon("info", "inl")} Saved`;
       clearApiCache(); HIST_KEY = null;   // the Plate and this season's stakes come from these details: reload them next time
     } catch (err) {
       status.textContent = "";
       check();   // re-enable Save first; then show what to fix (check() clears old messages)
       showErr($("lfErr"), isMissing(err) ? "Saving needs the new stats engine (1.4). Nothing was saved." : `Couldn't save: ${friendlyLoreError(err.message)}. Fix that and press Save again.`);
+      clearApiCache(); HIST_KEY = null;
     }
   });
   check();
@@ -128,6 +149,6 @@ function bindLeagueDetails(el, start) {
 
 // "managers[DEMO3].favorite_team: ..." reads better as "Steve's favorite NFL team: ..."
 function friendlyLoreError(msg) {
-  const label = {nickname: "nickname", favorite_team: "favorite NFL team", bits: "running jokes", dont_mention: "never-mention list"};
+  const label = {display_name: "name to show", nickname: "nickname", favorite_team: "favorite NFL team", bits: "running jokes", dont_mention: "never-mention list"};
   return String(msg || "").replace(/managers\[([^\]]+)\]\.(\w+)(\[\d+\])?/g, (m, pid, f) => `${pname(pid)}'s ${label[f] || f.replace(/_/g, " ")}`);
 }

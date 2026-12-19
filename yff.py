@@ -24,6 +24,7 @@ import base64
 import csv
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -32,7 +33,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
-__version__ = "1.8.0"  # bump this (and CHANGELOG.md) with every release
+__version__ = "1.9.0"  # bump this (and CHANGELOG.md) with every release
 
 API_BASE = "https://fantasysports.yahooapis.com/fantasy/v2/"
 AUTH_URL = "https://api.login.yahoo.com/oauth2/request_auth"
@@ -954,22 +955,87 @@ def _pregame_wp(p):
     return p if isinstance(p, (int, float)) and 0 < p < 1 else None
 
 
-def assemble_history(seasons, aliases=None):
-    """Turn raw seasons into people (by account), games (per person) and season finishes."""
-    aliases = aliases or {}
-    seasons = sorted(seasons, key=lambda s: int(s["season"]))
-    people, team_pid, games, finishes, upcoming = {}, {}, [], [], []
+def _team_norm(name):
+    """A team name reduced for matching: lower case, letters and digits only, repeated letters collapsed
+    ("Letssssss goooooo" and "Letsssssssss Goooo" both become "letsgo")."""
+    t = re.sub(r"[^a-z0-9]", "", str(name or "").lower().replace("’", "'"))
+    return re.sub(r"(.)\1+", r"\1", t)
+
+
+def _same_team_name(a, b):
+    """Two team names that are the same team: equal once reduced, or sharing a long start (Yahoo cuts long
+    names, and people tweak the ending: "jeff's Splendid Team" / "jeff's Splendid Sh...")."""
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    n = 0
+    for x, y in zip(a, b):
+        if x != y:
+            break
+        n += 1
+    return n >= 10 or (min(len(a), len(b)) >= 8 and (a.startswith(b) or b.startswith(a)))
+
+
+def _resolve_people(seasons):
+    """Who managed each team, season by season: {(season, team_key): pid}.
+
+    Yahoo hides account ids (guid) for every manager in many leagues, so people are matched by Yahoo
+    nickname. When the nickname is hidden too, the team is matched by its name instead: first to a named
+    manager who used that team name in another season (and isn't already in this season), then to other
+    hidden teams with the same name in other seasons. Anything still unsure stays separate, and the owner can
+    merge it on the League details page."""
+    out, named_team_names, hidden = {}, {}, []
     for s in seasons:
-        for tk in sorted(s["teams"], key=_team_order):
-            t = s["teams"][tk]
+        yr = int(s["season"])
+        for tk, t in s["teams"].items():
             guid, nick = t.get("guid"), t.get("nickname")
             if guid not in HIDDEN:
                 pid = guid
             elif nick not in HIDDEN:
                 pid = "nick:" + str(nick).strip().lower()
             else:
-                pid = "team:" + tk  # can't link across seasons; merge with person_aliases
-            pid = aliases.get(pid, pid)
+                hidden.append((yr, s["season"], tk, _team_norm(t.get("team"))))
+                continue
+            out[(s["season"], tk)] = pid
+            named_team_names.setdefault(pid, set()).add(_team_norm(t.get("team")))
+    in_season = {}
+    for (season, tk), pid in out.items():
+        in_season.setdefault(pid, set()).add(int(season))
+    chains = []  # [{"key", "names", "years"}] for hidden teams nobody named claims
+    for yr, season, tk, norm in sorted(hidden):
+        owners = [pid for pid, names in named_team_names.items()
+                  if yr not in in_season.get(pid, ()) and any(_same_team_name(norm, n) for n in names)]
+        if len(owners) == 1:
+            pid = owners[0]
+        else:
+            chain = next((c for c in chains if yr not in c["years"] and any(_same_team_name(norm, n) for n in c["names"])), None)
+            if chain is None:
+                chain = {"key": "team:" + (norm or tk), "names": set(), "years": set()}
+                chains.append(chain)
+            chain["names"].add(norm)
+            chain["years"].add(yr)
+            pid = chain["key"]
+        out[(season, tk)] = pid
+        in_season.setdefault(pid, set()).add(yr)
+    return out
+
+
+def assemble_history(seasons, aliases=None):
+    """Turn raw seasons into people, games (per person) and season finishes."""
+    aliases = aliases or {}
+    seasons = sorted(seasons, key=lambda s: int(s["season"]))
+    who = _resolve_people(seasons)
+    people, team_pid, games, finishes, upcoming = {}, {}, [], [], []
+    for s in seasons:
+        for tk in sorted(s["teams"], key=_team_order):
+            t = s["teams"][tk]
+            nick = t.get("nickname")
+            pid = who[(s["season"], tk)]
+            for _ in range(10):  # follow merges (a -> b -> c), never in a loop
+                if aliases.get(pid) in (None, pid):
+                    break
+                pid = aliases[pid]
             team_pid[(s["season"], tk)] = pid
             p = people.setdefault(pid, {"id": pid, "name": None, "teams": [], "logo": ""})
             if nick not in HIDDEN:
