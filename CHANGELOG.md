@@ -7,6 +7,11 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.7.1 (2026-12-18)
+
+- The Game of the Week intro and the head-to-head record lines are now as harsh as the rest of Trash talk.
+- Fixed: "Biggest upset" showed 100%. For finished games Yahoo reports the final result (100% or 0%), not the pre-game chance, so those numbers are now ignored everywhere.
+
 ## 1.7.0 (2026-12-17)
 
 - **Trash talk got mean.** The default write-up voice is now semi-mean and harsh: no soft landings for losers, winners get called lucky, and everyone takes at least two shots a week. It stays on fantasy only: lineup calls, waiver moves, drafts, records, series history, the Plate. Never anyone's real life, and no profanity so you can add your own. The Plate ceremony is brutal.

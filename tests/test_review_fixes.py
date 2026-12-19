@@ -82,3 +82,11 @@ class ConfigSaves(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PregameOdds(unittest.TestCase):
+    def test_final_results_are_not_pregame_odds(self):
+        self.assertIsNone(yff._pregame_wp(1.0))
+        self.assertIsNone(yff._pregame_wp(0))
+        self.assertIsNone(yff._pregame_wp(None))
+        self.assertEqual(yff._pregame_wp(0.34), 0.34)

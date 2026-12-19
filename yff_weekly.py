@@ -1336,7 +1336,19 @@ def h2h_options(wk, n, o, r, run_k, run_dir):
                 f"{o} still holds a {l}-{w}{tt} edge over {n} all-time."]
     else:
         out += [f"{n} and {o} are level at {w}-{l}{tt} all-time.", f"The all-time series between {n} and {o} is even at {w}-{l}{tt}."]
-    if wk.kit:
+    if wk.tone == "roast":
+        if w > l:
+            out = [f"{n} owns {o}: {w}-{l}{tt} all-time, and {o} has stopped pretending it's a rivalry.",
+                   f"{n} is {w}-{l}{tt} against {o} all-time, which makes {o} less a rival than a customer.",
+                   f"{o} is {l}-{w}{tt} against {n} all-time, less a rivalry than a subscription."] + out
+        elif w < l:
+            out = [f"{n} is {w}-{l}{tt} against {o} all-time and still acts like this is a rivalry.",
+                   f"{o} owns {n}, {l}-{w}{tt} all-time, and everyone in the league knows it.",
+                   f"{n} trails {o} {w}-{l}{tt} all-time. At some point it's a pattern, not bad luck."] + out
+        else:
+            out = [f"{n} and {o} are {w}-{l}{tt} all-time: two managers equally unable to separate themselves.",
+                   f"{n} vs. {o} is dead even at {w}-{l}{tt}, a rivalry with no winner and plenty of losing."] + out
+    elif wk.kit:
         jab = (f", and {o} has heard about it." if w > l else f", so {o} keeps the bragging rights." if w < l else ", which settles nothing.")
         out = [f"{n} is {w}-{l}{tt} against {o} all-time" + jab] + out
     elif wk.tone == "hype":
@@ -2011,8 +2023,13 @@ GOTW_OPEN = {"broadcast": ["{A} vs. {B} was the week's marquee game, and it deli
                            "All eyes were on {A} and {B} this week."],
              "hype": ["{A} vs. {B} had everything, and it lived up to the billing!", "The Game of the Week: {A} vs. {B}, and what a game!"],
              "analyst": ["Game of the Week: {A} ({ta}) vs. {B} ({tb}).", "The week's featured matchup was {A} ({ta}) against {B} ({tb})."],
-             "roast": ["{A} vs. {B} was billed as the Game of the Week, and somebody had to win it.",
-                       "The Game of the Week: {A} and {B}, with the whole league watching."]}
+             "friendly": ["{A} vs. {B} was billed as the Game of the Week, and somebody had to win it.",
+                          "The Game of the Week: {A} and {B}, with the whole league watching."],
+             "roast": ["Yahoo called {A} vs. {B} the Game of the Week. Yahoo has been wrong before.",
+                       "{A} vs. {B} was the Game of the Week, which says a lot about the rest of the schedule.",
+                       "The whole league tuned in to {A} vs. {B}, and only one of them showed up.",
+                       "{A} and {B} got the Game of the Week spotlight and spent it exposing each other.",
+                       "Game of the Week: {A} vs. {B}. Somebody had to lose it in front of everyone."]}
 GOTW_RESULT = ["{A} ({ta}) {v} {B} ({tb}) {sa}-{sb}, a {m}-point margin.", "{A} ({ta}) {v} {B} ({tb}) by {m}, {sa} to {sb}.",
                "The final: {A} {sa}, {B} {sb}, a {m}-point gap."]
 GOTW_TIE = ["{A} and {B} finished level at {sa}.", "Neither side blinked: {A} {sa}, {B} {sb}."]
