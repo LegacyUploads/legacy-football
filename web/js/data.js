@@ -11,6 +11,18 @@ function apiGet(name, body = {}, o = {}) {
   return p;
 }
 function clearApiCache() { API_CACHE.clear(); }
+// Pages open from answers saved on this computer; the app re-checks anything that can still change with Yahoo in
+// the background. When that finds something new, redraw the page once with it.
+let FRESH_WAIT = null;
+function watchFresh() {
+  if (FRESH_WAIT || STATUS.demo || !STATUS.signed_in) return;
+  const since = STATUS.data_rev ?? 0;
+  FRESH_WAIT = call("/api/fresh", {since, wait: 20}).then(r => {
+    FRESH_WAIT = null;
+    STATUS.data_rev = r.rev;
+    if (r.changed) { clearApiCache(); H = null; HIST_KEY = null; toast("Updated with the latest from Yahoo."); route(); }
+  }, () => { FRESH_WAIT = null; });
+}
 // The league key picked in the sidebar. The server follows Yahoo's "renew" links back from it, so history
 // and insights cover every season of that league; `season` picks which one.
 const anchorLeague = () => $("league").value;

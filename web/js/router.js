@@ -84,7 +84,7 @@ async function route() {
   const el = $("page"), hadContent = el.dataset.page && el.innerHTML.trim();
   $("main").classList.add("busy");
   let slow = null;
-  if (!hadContent || el.dataset.page !== id) slow = setTimeout(() => { if (seq === ROUTE_SEQ) { el.innerHTML = pageHead({eyebrow: eyebrowFor(p), title: p.label}) + loadingLine(H ? "Loading…" : "Pulling your league's history… the first time can take a minute."); $("main").classList.remove("busy"); } }, 260);
+  if (!hadContent || el.dataset.page !== id) slow = setTimeout(() => { if (seq === ROUTE_SEQ) { el.innerHTML = pageHead({eyebrow: eyebrowFor(p), title: p.label}) + loadingLine(H ? "Loading…" : "Loading your league… the very first time it comes from Yahoo and can take a minute."); $("main").classList.remove("busy"); } }, 260);
   try {
     if (!H) await ensureHistory();
     const out = await p.render({args, seq, season: STATE.season});
@@ -102,7 +102,7 @@ async function route() {
     el.innerHTML = pageHead({eyebrow: eyebrowFor(p), title: p.label}) + unavailable(e, p.label);
     el.dataset.page = id;
     console.warn(e);
-  } finally { if (seq === ROUTE_SEQ) $("main").classList.remove("busy"); }
+  } finally { if (seq === ROUTE_SEQ) { $("main").classList.remove("busy"); watchFresh(); } }
 }
 const eyebrowFor = p => p.group === "History" ? `History · ${seasonNums().length ? seasonNums()[0] + "–" + seasonNums().slice(-1)[0] : "every season"}`
   : p.group === "League" ? `League · ${STATE.season || ""} season`
@@ -120,6 +120,7 @@ async function routeClassic(p, args, seq) {
     $("report").value = p.report; toggleFields();
     window.scrollTo(0, 0);
     await go();
+    watchFresh();
   } else {
     $("tab-reports").classList.add("hidden"); $("tab-history").classList.remove("hidden");
     window.scrollTo(0, 0);
@@ -262,8 +263,10 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && document.b
 $("goBtn").onclick = async () => {
   clearApiCache();
   const p = PAGE[(STATE.route || {}).id || "home"];
-  if (p && p.report) return go();
-  if (H) { $("goBtn").disabled = true; try { await loadHistory(false); } finally { $("goBtn").disabled = false; } }
+  if (p && p.report) return go(true);   // ask Yahoo now, not the saved copy
+  $("goBtn").disabled = true;
+  try { await call("/api/history", {league: anchorLeague(), fresh: true}); if (H) await loadHistory(false); }
+  catch (e) { toast(e.message || String(e)); } finally { $("goBtn").disabled = false; }
   rerender();
 };
 $("bcastBtn").onclick = () => openBroadcast();

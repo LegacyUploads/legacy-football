@@ -33,7 +33,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
-__version__ = "1.13.0"  # bump this (and CHANGELOG.md) with every release
+__version__ = "1.14.0"  # bump this (and CHANGELOG.md) with every release
 
 API_BASE = "https://fantasysports.yahooapis.com/fantasy/v2/"
 AUTH_URL = "https://api.login.yahoo.com/oauth2/request_auth"
@@ -168,12 +168,108 @@ def access_token(cfg, force_refresh=False):
 
 # --------------------------------------------------------------------------- API
 
+class ResponseCache:
+    """Yahoo's answers saved on this computer (CONFIG_DIR/yahoo_cache/), so pages open from disk instead of
+    waiting on Yahoo. An answer about a finished season never changes and is kept for good. Anything else is
+    shown straight away and, when it's more than FRESH_SECS old, asked for again in the background (one request
+    at a time); if Yahoo's answer changed, `rev` goes up so the app can redraw the page. Only Yahoo objects made
+    with cache=True use it (the app's pages and reports); the command line, the connection check and the one-time
+    player download always ask Yahoo directly."""
+    FRESH_SECS = 120
+
+    def __init__(self):
+        self.dir = os.path.join(CONFIG_DIR, "yahoo_cache")
+        self.final_keys = set()   # league keys of finished seasons
+        self.rev = 0
+        self._lock = threading.Condition()
+        self._queue, self._queued, self._busy = [], set(), False
+
+    def _file(self, path):
+        import hashlib
+        return os.path.join(self.dir, hashlib.sha1(path.encode("utf-8")).hexdigest() + ".json")
+
+    def read(self, path):
+        try:
+            with open(self._file(path), encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return None
+
+    def write(self, path, data):
+        try:
+            os.makedirs(self.dir, exist_ok=True)
+            tmp = self._file(path) + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"path": path, "t": time.time(), "data": data}, f, separators=(",", ":"))
+            os.replace(tmp, self._file(path))
+        except OSError:
+            pass
+
+    def is_final(self, path):
+        m = re.search(r"\d+\.l\.\d+", path)
+        return bool(m) and m.group(0) in self.final_keys
+
+    def get(self, y, path):
+        hit = self.read(path)
+        if getattr(y, "force_fresh", False) and not self.is_final(path):
+            hit = None   # the Refresh button: ask Yahoo now
+        if hit is not None and "data" in hit:
+            if not self.is_final(path) and time.time() - hit.get("t", 0) > self.FRESH_SECS:
+                self._refresh_later(y, path, json.dumps(hit["data"], sort_keys=True))
+            return hit["data"]
+        data = y.get_raw(path)
+        self.write(path, data)
+        return data
+
+    def _refresh_later(self, y, path, old):
+        with self._lock:
+            if path in self._queued:
+                return
+            self._queued.add(path)
+            self._queue.append((y, path, old))
+            if not self._busy:
+                self._busy = True
+                threading.Thread(target=self._worker, daemon=True).start()
+
+    def _worker(self):
+        while True:
+            with self._lock:
+                if not self._queue:
+                    self._busy = False
+                    self._lock.notify_all()
+                    return
+                y, path, old = self._queue.pop(0)
+            try:
+                data = y.get_raw(path)
+                self.write(path, data)
+                if json.dumps(data, sort_keys=True) != old:
+                    with self._lock:
+                        self.rev += 1
+            except Exception:  # noqa: BLE001  (offline or Yahoo hiccup: the saved answer stays)
+                pass
+            finally:
+                with self._lock:
+                    self._queued.discard(path)
+
+    def wait_idle(self, timeout):
+        """Block until no background refresh is pending (or timeout); returns the current rev."""
+        end = time.time() + timeout
+        with self._lock:
+            while (self._busy or self._queue) and time.time() < end:
+                self._lock.wait(max(0.05, end - time.time()))
+            return self.rev
+
+
+RESPONSES = ResponseCache()
+
+
 class Yahoo:
-    def __init__(self, cfg, verbose=False):
+    def __init__(self, cfg, verbose=False, cache=False):
         self.cfg = cfg
         self.verbose = verbose
         self._settings = None
         self._league_key = None
+        self.cache = cache   # True: answer from RESPONSES first (see ResponseCache)
 
     def get_raw(self, path):
         """GET a Yahoo Fantasy path, return parsed JSON (un-normalized)."""
@@ -209,7 +305,9 @@ class Yahoo:
     _last = None
 
     def get(self, path):
-        return norm(self.get_raw(path)).get("fantasy_content", {})
+        path = path.lstrip("/")
+        raw = RESPONSES.get(self, path) if self.cache else self.get_raw(path)
+        return norm(raw).get("fantasy_content", {})
 
     # ---- keys
     def nfl_game_key(self, season=None):
@@ -837,6 +935,7 @@ def league_history(y, lk, refresh=False, progress=None):
     (entries from older versions lack the newer fields; those simply read as unknown) and are never
     requested again unless refresh=True; the unfinished season is fetched fresh."""
     cache = load_history_cache()
+    RESPONSES.final_keys.update(k for k, v in cache.items() if isinstance(v, dict) and v.get("finished"))
     seasons, key, seen = [], lk, set()
     while key and key not in seen:
         seen.add(key)

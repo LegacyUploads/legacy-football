@@ -1,15 +1,14 @@
 // reports.js - This season reports: load a report, the sortable/filterable table, CSV, summaries.
 
 // ============================================================ load a report
-async function go() {
+async function go(fresh) {
   showErr($("err"), null);
   if (!$("league").value) return showErr($("err"), "Pick a league first.");
   const seq = (go._seq = (go._seq || 0) + 1);
-  const body = {report: $("report").value, league: await leagueFor($("season").value)};
+  const body = {report: $("report").value, league: await leagueFor($("season").value), fresh: fresh === true};
   for (const k of ["team","week","position","status","sort","txtype","count","search"]) body[k] = $(k).value;
   $("goBtn").disabled = true;
-  $("msg").innerHTML = '<span class="spin"></span> Pulling from Yahoo…' +
-     (body.report === "weekly-points" ? "<br><span class='small'>This one makes a call per week, give it a few seconds.</span>" : "");
+  $("msg").innerHTML = '<span class="spin"></span> Loading…<br><span class="small">The first time you open a report it comes from Yahoo and can take a few seconds. After that it opens from your computer.</span>';
   $("msg").classList.remove("hidden"); $("tbl").classList.add("hidden");
   $("summary").classList.add("hidden");
   try {
@@ -20,7 +19,7 @@ async function go() {
       renderVersusHist($("vsyear").value);
     } else if (body.report === "versus") {
       if ($("team").value === $("team2").value) throw new Error("Pick two different teams.");
-      $("msg").innerHTML = '<span class="spin"></span> Pulling every week of the season…';
+      $("msg").innerHTML = '<span class="spin"></span> Loading every week of the season…';
       const [wp, st] = await Promise.all([call("/api/report", {...body, report: "weekly-points"}),
                                           call("/api/report", {...body, report: "standings"})]);
       DATA = versusData(wp, st); sortCol = null; render();
