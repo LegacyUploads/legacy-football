@@ -49,6 +49,12 @@ keeping up is about a dozen requests a week, and only when you ask.
 `exports/<season>-week-<NN>.md` (the recap as Markdown) in this folder. They never contain keys or tokens; the
 `exports` folder is ignored by git.
 
+## Saved answers
+
+So pages open instantly, the app saves Yahoo's answers in `yahoo_cache` and the pages it builds in `page_cache`, both in
+the same settings folder as your sign-in (never the app folder). Finished seasons are never asked for again; anything
+else is re-checked in the background. Refresh in the top bar asks Yahoo right away. Both folders are safe to delete.
+
 ## league_snapshot.json
 
 Whenever the league data, merges or names change, the app writes `league_snapshot.json` into its own folder: the league's

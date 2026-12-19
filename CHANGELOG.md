@@ -7,6 +7,13 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.14.0 (2026-12-19)
+
+- **Opens from your computer instead of waiting on Yahoo.** Yahoo's answers are saved the first time they're asked for, so the app and every tab (including the Yahoo reports: Scoreboard, Rosters, Players, Transactions, Draft and the rest) open from disk. Finished seasons are never asked for again. Anything that can still change is shown right away and re-checked with Yahoo in the background (one request at a time, at most every couple of minutes); if something new turned up, the page redraws once and says so.
+- **Pages that take work to build are saved too** (Playoff odds, The Weekly, the Hall of Champions, managers, Elo), so the next start doesn't rebuild them unless the games, your league details or player details changed.
+- **Refresh** in the top bar asks Yahoo right away for anything that can still change.
+- The very first start after updating still asks Yahoo once while it saves everything.
+
 ## 1.13.0 (2026-12-19)
 
 - **Plain-English explanations everywhere.** Every page has a short line under its title saying what it is. Every panel and chart has an (i) you can click for what it shows. Every button, dropdown and menu item explains itself when you hover over it. They all live in one file (web/js/help.js).

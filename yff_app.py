@@ -211,7 +211,7 @@ def _league_key(lk):
     lk = lk or (yff_demo.lkey(yff_demo.CUR_SEASON) if DEMO["on"] else cfg.get("default_league"))
     if not lk:
         yff.die("pick a league first")
-    return yff.Yahoo(cfg).league_key(lk)
+    return yff.Yahoo(cfg, cache=not DEMO["on"]).league_key(lk)
 
 
 def _with_lore_names(h, lore):
@@ -225,16 +225,25 @@ def _with_lore_names(h, lore):
     return h
 
 
-def get_history(lk, refresh=False, reload=False):
+def get_history(lk, refresh=False, reload=False, fresh=False):
     """The league's assembled history from memory; loads it (cache + current season) when needed."""
     with _LOCK:
         entry = _LEAGUES.get(lk)
         if entry is None or refresh or reload:
-            y = yff.Yahoo(yff.load_config())
+            # saved Yahoo answers first (see yff.ResponseCache); Refresh asks Yahoo directly
+            y = yff.Yahoo(yff.load_config(), cache=not refresh and not DEMO["on"])
+            y.force_fresh = fresh
             h = yff.league_history(y, lk, refresh=refresh, progress=lambda m: print(m))
-            entry = {"history": h, "stats": None, "sig": None}
-            _LEAGUES[lk] = entry
+            sig = _history_sig(h)
+            if entry is None or entry.get("hsig") != sig:   # unchanged: keep the stats already worked out
+                entry = {"history": h, "stats": None, "sig": None, "hsig": sig}
+                _LEAGUES[lk] = entry
         return entry["history"]
+
+
+def _history_sig(h):
+    import hashlib
+    return hashlib.sha1(json.dumps(h, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
 
 def merges_status(lk):
@@ -427,7 +436,8 @@ def run_command(name, **kw):
     for k, v in kw.items():
         if v not in (None, ""):
             setattr(ns, k, v)
-    y = yff.Yahoo(yff.load_config())
+    y = yff.Yahoo(yff.load_config(), cache=not DEMO["on"])
+    y.force_fresh = bool(kw.pop("_fresh", False))
     yff.HANDLERS[name](y, ns)
     rows = [{k: ("" if v is None else v) for k, v in r.items()} for r in ns._collect]
     cols = []
@@ -465,10 +475,77 @@ def _team_manager_names(season_lk):
         return {}
 
 
+# Pages that take real work to build (playoff odds, the Weekly, the Hall of Champions...) are saved on this computer
+# once built (CONFIG_DIR/page_cache/), keyed by everything they're built from: the app version, the league's games,
+# the lore file and the player details. The next start opens them from disk; anything new gets a new key.
+PAGE_CACHED = {"/api/insights", "/api/weekly", "/api/trophies", "/api/managers", "/api/manager", "/api/elo"}
+PAGE_CACHE_DIR = os.path.join(yff.CONFIG_DIR, "page_cache")
+_PAGE_MEM = {}
+
+
+def _page_key(path, body):
+    import hashlib
+    lk = _league_key(body.get("league"))
+    get_history(lk)
+    with _LOCK:
+        hsig = (_LEAGUES.get(lk) or {}).get("hsig")
+    lore = json.dumps(load_lore(), sort_keys=True, default=str)
+    try:
+        rp = yff_rosters.cache_path()
+        rsig = f"{os.path.getmtime(rp)}:{os.path.getsize(rp)}"
+    except OSError:
+        rsig = "-"
+    raw = json.dumps([yff.__version__, path, body, lk, hsig, lore, rsig], sort_keys=True, default=str)
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()
+
+
+def _page_cached(path, body, build):
+    if DEMO["on"] or path not in PAGE_CACHED:
+        return build()
+    key = _page_key(path, body)
+    if key in _PAGE_MEM:
+        return json.loads(_PAGE_MEM[key])
+    f = os.path.join(PAGE_CACHE_DIR, key + ".json")
+    try:
+        with open(f, encoding="utf-8") as fh:
+            txt = fh.read()
+        _PAGE_MEM[key] = txt
+        return json.loads(txt)
+    except (OSError, ValueError):
+        pass
+    out = build()
+    txt = json.dumps(out, separators=(",", ":"), default=str)
+    _PAGE_MEM[key] = txt
+    if len(_PAGE_MEM) > 200:
+        _PAGE_MEM.pop(next(iter(_PAGE_MEM)))
+    try:
+        os.makedirs(PAGE_CACHE_DIR, exist_ok=True)
+        with open(f + ".tmp", "w", encoding="utf-8") as fh:
+            fh.write(txt)
+        os.replace(f + ".tmp", f)
+        olds = sorted((os.path.join(PAGE_CACHE_DIR, n) for n in os.listdir(PAGE_CACHE_DIR) if n.endswith(".json")),
+                      key=os.path.getmtime)
+        for p in olds[:-400]:   # keep the newest 400 pages
+            os.remove(p)
+    except OSError:
+        pass
+    return json.loads(txt)
+
+
 def api(path, body):
+    if path in PAGE_CACHED:
+        return _page_cached(path, body, lambda: _api(path, body))
+    if path == "/api/fresh":
+        # wait (up to ~20s) for saved Yahoo answers being re-checked in the background; changed: redraw the page
+        rev = yff.RESPONSES.wait_idle(min(25.0, float(body.get("wait") or 20)))
+        return {"rev": rev, "changed": rev != body.get("since")}
+    return _api(path, body)
+
+
+def _api(path, body):
     cfg = yff.load_config()
     if path == "/api/status":
-        return {"signed_in": DEMO["on"] or bool(cfg.get("refresh_token")),
+        return {"signed_in": DEMO["on"] or bool(cfg.get("refresh_token")), "data_rev": yff.RESPONSES.rev,
                 "demo": DEMO["on"],
                 "version": yff.__version__,
                 "has_app": bool(cfg.get("client_id")),
@@ -506,7 +583,9 @@ def api(path, body):
         return {"ok": True}
     if path == "/api/history":
         lk = _league_key(body.get("league"))
-        h = get_history(lk, refresh=bool(body.get("refresh")), reload=True)
+        h = get_history(lk, refresh=bool(body.get("refresh")), reload=True, fresh=bool(body.get("fresh")))
+        if body.get("refresh"):
+            _PAGE_MEM.clear()
         yff_rosters.annotate_history(h)
         out = _with_lore_names(json.loads(json.dumps(h)), load_lore())
         lg = get_stats(lk)
@@ -584,7 +663,7 @@ def api(path, body):
             week=num(body.get("week")), team=body.get("team"),
             position=body.get("position"), status=body.get("status"),
             sort=body.get("sort"), search=body.get("search"),
-            count=num(body.get("count")) or 25, type=body.get("txtype"))
+            count=num(body.get("count")) or 25, type=body.get("txtype"), _fresh=bool(body.get("fresh")))
     yff.die("not found")
 
 

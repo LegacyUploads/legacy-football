@@ -9,7 +9,7 @@ async function loadHistory(refresh) {
   showErr($("histErr"), null);
   if (!$("league").value) return showErr($("histErr"), "Pick your league at the top first.");
   $("histLoad").disabled = $("histRefresh").disabled = true;
-  $("histInfo").innerHTML = '<span class="spin"></span> Pulling every season from Yahoo… (first time can take a minute)';
+  $("histInfo").innerHTML = refresh ? '<span class="spin"></span> Asking Yahoo for every season again… (this can take a minute)' : '<span class="spin"></span> Loading every season…';
   try {
     H = await call("/api/history", {league: $("league").value, refresh});
     H.peopleById = Object.fromEntries(H.people.map(p => [p.id, p]));
