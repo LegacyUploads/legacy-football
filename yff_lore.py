@@ -17,7 +17,7 @@ DEFAULT_PLATE_NAME = "The Plate"
 EDITABLE = ("sacko_name", "trophy_name", "plate", "money", "managers")
 MAX_NAME, MAX_TEXT, MAX_AMOUNT, MAX_PAYOUTS = 60, 300, 100000, 12
 MAX_NICK, MAX_TEAM, MAX_BITS, MAX_BIT, MAX_DONT, MAX_DONT_LEN = 30, 30, 8, 140, 8, 60
-MANAGER_FIELDS = ("nickname", "favorite_team", "bits", "dont_mention")
+MANAGER_FIELDS = ("display_name", "nickname", "favorite_team", "bits", "dont_mention")
 _YEAR = re.compile(r"^\d{4}$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -138,11 +138,14 @@ def _manager(v, where):
     if v is None:
         return None
     if not isinstance(v, dict):
-        yff.die(f"{where} must be an object with nickname, favorite_team, bits and/or dont_mention")
+        yff.die(f"{where} must be an object with display_name, nickname, favorite_team, bits and/or dont_mention")
     bad = [k for k in v if k not in MANAGER_FIELDS]
     if bad:
         yff.die(f"{where} can only have {', '.join(MANAGER_FIELDS)} (not {', '.join(sorted(bad))})")
     out = {}
+    if "display_name" in v:
+        out["display_name"] = _text(clean_text(v["display_name"]) if isinstance(v["display_name"], str) else v["display_name"],
+                                    f"{where}.display_name", MAX_NICK)
     if "nickname" in v:
         n = _text(clean_text(v["nickname"]) if isinstance(v["nickname"], str) else v["nickname"], f"{where}.nickname", MAX_NICK)
         out["nickname"] = n

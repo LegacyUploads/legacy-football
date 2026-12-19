@@ -90,3 +90,35 @@ class PregameOdds(unittest.TestCase):
         self.assertIsNone(yff._pregame_wp(0))
         self.assertIsNone(yff._pregame_wp(None))
         self.assertEqual(yff._pregame_wp(0.34), 0.34)
+
+
+class PeopleMatching(unittest.TestCase):
+    """Yahoo hides account ids (and sometimes nicknames): people are matched by nickname, then team name."""
+
+    def season(self, yr, teams):
+        return {"season": str(yr), "name": "L", "finished": True, "league_key": f"x.l.{yr}", "games": [],
+                "teams": {f"x.l.{yr}.t.{i}": {"guid": "--hidden--", "nickname": n, "team": t, "rank": str(i)}
+                          for i, (n, t) in enumerate(teams, 1)}}
+
+    def test_hidden_nicknames_follow_the_team_name(self):
+        seasons = [self.season(2013, [("--hidden--", "Man Ranch"), ("--hidden--", "Sozin")]),
+                   self.season(2014, [("Greg", "Man Ranch"), ("--hidden--", "Sozin")]),
+                   self.season(2015, [("Greg", "Man Ranch"), ("--hidden--", "Letssssss goooooo")]),
+                   self.season(2016, [("Greg", "Man Ranch"), ("--hidden--", "Letsssssssss Goooo")])]
+        who = yff._resolve_people(seasons)
+        self.assertEqual(who[("2013", "x.l.2013.t.1")], "nick:greg")             # hidden, but Greg's team name
+        self.assertEqual(who[("2013", "x.l.2013.t.2")], who[("2014", "x.l.2014.t.2")])  # Sozin both years
+        self.assertEqual(who[("2015", "x.l.2015.t.2")], who[("2016", "x.l.2016.t.2")])  # spelling tweak
+        h = yff.assemble_history(seasons)
+        self.assertEqual(len(h["people"]), 3)
+
+    def test_never_merges_two_teams_from_the_same_season(self):
+        seasons = [self.season(2019, [("Greg", "Man Ranch"), ("--hidden--", "Man Ranch II")])]
+        who = yff._resolve_people(seasons)
+        self.assertNotEqual(who[("2019", "x.l.2019.t.1")], who[("2019", "x.l.2019.t.2")])
+
+    def test_owner_merges_and_undo(self):
+        seasons = [self.season(2013, [("A", "One")]), self.season(2014, [("B", "Two")])]
+        h = yff.assemble_history(seasons, {"nick:a": "nick:b"})
+        self.assertEqual([p["id"] for p in h["people"]], ["nick:b"])
+        self.assertEqual(len(yff.assemble_history(seasons)["people"]), 2)

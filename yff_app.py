@@ -236,6 +236,56 @@ def get_history(lk, refresh=False, reload=False):
         return entry["history"]
 
 
+def merges_status(lk):
+    """Managers the owner has merged ("same person as"), for the League details page. Yahoo hides account ids,
+    so the app matches people by nickname and team name; anything it can't tell apart the owner merges here."""
+    cfg = yff.load_config()
+    info = cfg.get("person_alias_info") or {}
+    al = cfg.get("person_aliases") or {}
+    return {"merges": [{"from": f, "into": t, "name": (info.get(f) or {}).get("name") or f,
+                        "years": (info.get(f) or {}).get("years") or []} for f, t in al.items()]}
+
+
+def merges_save(lk, body):
+    """{"merge": {"from": pid, "into": pid}} joins two managers; {"undo": pid} splits one back out."""
+    h = get_history(lk)
+    people = {p["id"]: p for p in h["people"]}
+    with yff.CONFIG_LOCK:
+        cfg = yff.load_config()
+        al = dict(cfg.get("person_aliases") or {})
+        info = dict(cfg.get("person_alias_info") or {})
+        if body.get("undo"):
+            f = str(body["undo"])
+            if f not in al:
+                yff.die("that manager isn't merged")
+            al.pop(f)
+            info.pop(f, None)
+        else:
+            m = body.get("merge") or {}
+            f, t = str(m.get("from") or ""), str(m.get("into") or "")
+            if f not in people or t not in people:
+                yff.die("pick two managers from this league")
+            if f == t:
+                yff.die("pick two different managers")
+            p = people[f]
+            ya = sorted({int(x["season"]) for x in people[t]["teams"]})
+            yb = sorted({int(x["season"]) for x in p["teams"]})
+            both = sorted(set(ya) & set(yb))
+            if both:
+                yff.die(f"{p['name']} and {people[t]['name']} both had a team in {', '.join(map(str, both))}, "
+                        "so they can't be the same person")
+            for k, v in list(al.items()):  # anything already merged into f moves along with it
+                if v == f:
+                    al[k] = t
+            al[f] = t
+            info[f] = {"name": p["name"], "years": yb}
+        cfg["person_aliases"], cfg["person_alias_info"] = al, info
+        yff.save_config(cfg)
+    with _LOCK:
+        _LEAGUES.clear()
+    return merges_status(lk)
+
+
 def get_stats(lk):
     """LeagueStats for the league, rebuilt when the history, the rosters or the lore change."""
     h = get_history(lk)
@@ -371,6 +421,10 @@ def api(path, body):
         return run_command("leagues", season=body.get("season"))
     if path == "/api/teams":
         return run_command("teams", league=body.get("league"), season=body.get("season"))
+    if path == "/api/merges":
+        return merges_status(_league_key(body.get("league")))
+    if path == "/api/merges/save":
+        return merges_save(_league_key(body.get("league")), body)
     if path == "/api/connection":
         return connection_status(bool(body.get("refresh")))
     if path == "/api/demo":
