@@ -215,12 +215,13 @@ def _league_key(lk):
 
 
 def _with_lore_names(h, lore):
-    names = {pid: (m or {}).get("display_name") for pid, m in (lore.get("managers") or {}).items()}
+    names = {pid: yff_stats.shown_name(m) for pid, m in (lore.get("managers") or {}).items()}
     if any(names.values()):
         for p in h["people"]:
             if names.get(p["id"]):
                 p.setdefault("yahoo_name", p["name"])
                 p["name"] = names[p["id"]]
+        yff._unique_initials(h["people"])   # monograms follow the names shown
     return h
 
 
@@ -296,7 +297,47 @@ def get_stats(lk):
         if entry["stats"] is None or entry["sig"] != sig:
             entry["stats"] = yff_stats.LeagueStats(h, lk, lore)
             entry["sig"] = sig
+            if not DEMO["on"]:
+                threading.Thread(target=write_snapshot, args=(lk, h, lore), daemon=True).start()
         return entry["stats"]
+
+
+SNAPSHOT = os.path.join(APP_DIR, "league_snapshot.json")
+
+
+def write_snapshot(lk, h, lore):
+    """league_snapshot.json in the app folder: the league's history with merges applied and the names the app shows,
+    so a copy of the numbers outside the app matches what the app shows. No keys, tokens, money or running jokes.
+    Best effort: a failure here never affects the app."""
+    try:
+        mgrs = lore.get("managers") or {}
+        al = yff.load_config().get("person_aliases") or {}
+        hist = _with_lore_names(json.loads(json.dumps(h)), lore)
+        out = {"about": "Written by Legacy Football whenever the league data or names change. Safe to delete.",
+               "app_version": yff.__version__, "league_key": lk,
+               "names": {p["id"]: p["name"] for p in hist["people"]},
+               "merged": [{"from": f, "into": t} for f, t in sorted(al.items())],
+               "co_champions": lore.get("co_champions") or {},
+               "plate": {k: v for k, v in (lore.get("plate") or {}).items() if k in ("since", "overrides")},
+               "nicknames": {pid: m.get("nickname") for pid, m in mgrs.items() if isinstance(m, dict) and m.get("nickname")},
+               "history": hist}
+        data = json.dumps(out, indent=1, sort_keys=True)
+        with _SNAP_LOCK:
+            try:
+                with open(SNAPSHOT, encoding="utf-8") as f:
+                    if f.read() == data:
+                        return
+            except OSError:
+                pass
+            tmp = SNAPSHOT + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(data)
+            os.replace(tmp, SNAPSHOT)
+    except Exception as e:  # noqa: BLE001
+        print(f"(couldn't write league_snapshot.json: {e})")
+
+
+_SNAP_LOCK = threading.Lock()
 
 
 def _season_arg(lg, body):
@@ -396,7 +437,32 @@ def run_command(name, **kw):
                 cols.append(k)
     # Rows can differ (kickers and defenses have their own stats); give every row every column.
     rows = [{c: r.get(c, "") for c in cols} for r in rows]
+    if "manager" in cols and "team_id" in cols and y._league_key:
+        names = _team_manager_names(y._league_key)
+        for r in rows:
+            r["manager"] = names.get(str(r["team_id"]), r["manager"])
     return {"columns": cols, "rows": rows}
+
+
+def _team_manager_names(season_lk):
+    """team_id -> the name the app shows for that team's manager (Name to show, nickname, merges), for one season's
+    league key. Yahoo's own rows carry Yahoo's nickname, which may be hidden or not what the league calls them.
+    Uses the league history already loaded; {} when it isn't (the rows then keep Yahoo's names)."""
+    try:
+        with _LOCK:
+            hists = [e["history"] for e in _LEAGUES.values() if e.get("history")]
+        if not hists:
+            return {}
+        lore = load_lore()
+        out, pre = {}, season_lk + ".t."
+        for h in hists:
+            for p in _with_lore_names(json.loads(json.dumps({"people": h["people"]})), lore)["people"]:
+                for t in p.get("teams") or []:
+                    if str(t.get("team_key", "")).startswith(pre):
+                        out[t["team_key"][len(pre):]] = p["name"]
+        return out
+    except Exception:  # noqa: BLE001  (names are cosmetic; never break a report over them)
+        return {}
 
 
 def api(path, body):

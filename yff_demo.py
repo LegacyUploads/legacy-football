@@ -668,7 +668,7 @@ DEMO_LORE_VERSION = 2  # 2: sample manager details (nicknames, favorite teams, r
 DEMO_MANAGERS = {
     "DEMO1": {"nickname": "The Commish", "favorite_team": "Dolphins",
               "bits": ["Still talks about the 2015 title", "Sets his lineup one minute before kickoff, every week"]},
-    "DEMO7": {"nickname": "Big Tony", "favorite_team": "Cowboys",
+    "DEMO7": {"display_name": "Tony", "nickname": "Big Tony", "favorite_team": "Cowboys",
               "bits": ["Starts a kicker on bye at least once a year", "Treats every trade offer like a scam"]},
     "DEMO9": {"nickname": "Waiver Jeff", "favorite_team": "Bills",
               "bits": ["Has never met a waiver claim he didn't like", "Still waiting on that one trade to work out"]},

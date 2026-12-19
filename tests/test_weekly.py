@@ -289,8 +289,12 @@ class Weekly(unittest.TestCase):
             r = self.out.get((yr, w, "broadcast")) or W.build_weekly(self.lg, yr, w)
             ins = S.insights(self.lg, yr, w)
             text = {self.lg.name(t["pid"]): t["odds"]["text"]["playoff"] for t in ins["teams"] if t["odds"]}
-            for name, pct in re.findall(r"([A-Z][a-z]+) \(([<>]?\d+%)\)", r["playoff_picture"]["text"]):
-                self.assertEqual(text[name], pct)
+            pic, hits = r["playoff_picture"]["text"], 0
+            for name, pct in text.items():   # names can be nicknames of several words
+                if f"{name} (" in pic and re.search(re.escape(name) + r" \([<>]?\d+%\)", pic):
+                    self.assertIn(f"{name} ({pct})", pic)
+                    hits += 1
+            self.assertTrue(hits or not re.search(r"\(\d+%\)", pic), pic)
 
 
 class Numbers(unittest.TestCase):
@@ -448,7 +452,9 @@ class TrashTalk(unittest.TestCase):
         lore = self.lg.lore.get("managers") or {}
         for pid, m in lore.items():
             nick = m.get("nickname")
-            if not nick:
+            if nick and not m.get("display_name"):
+                self.assertEqual(self.lg.name(pid), nick)   # no Name to show: the nickname is the name, every week
+            if not nick or not m.get("display_name"):
                 continue
             hits = [r["managers"][[x["pid"] for x in r["managers"]].index(pid)]["paragraph"].count(nick)
                     for r in self.out.values() if pid in [x["pid"] for x in r["managers"]]]

@@ -903,9 +903,10 @@ class Week:
 
     def nickname(self, pid):
         """The manager's nickname on about 1 week in 3 in the trash-talk tone (1 in 6 elsewhere), never two
-        weeks running; None otherwise."""
+        weeks running; None otherwise. With no Name to show, the nickname already is the manager's name everywhere,
+        so there's nothing to swap in."""
         nick = str(self.mlore(pid).get("nickname") or "").strip()
-        if not nick or not self.final:
+        if not nick or not self.final or not str(self.mlore(pid).get("display_name") or "").strip():
             return None
         h = _h(pid)
         if self.kit:

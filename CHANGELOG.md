@@ -7,6 +7,12 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.11.0 (2026-12-19)
+
+- **Nicknames show everywhere.** A manager's nickname (League details → Managers) now replaces the Yahoo name on every page, including Standings, Weekly scoring, Team vs Team, Team schedule, Rosters and Teams, which used to show Yahoo's names. Name to show, if filled in, wins over the nickname. Avatar initials follow the name shown.
+- **league_snapshot.json.** The app keeps a copy of the league's numbers in its folder, with your merges and names applied, so numbers worked out outside the app match what the app shows. It has no keys, sign-in tokens, money or running jokes, and it's safe to delete.
+- Fixed: on some laptop-width screens the top bar and the Record Book ran off the right edge.
+
 ## 1.10.1 (2026-12-19)
 
 - Fixed: the Record Book showed Best win % as a 0 or 1 instead of the percentage. Best win %, Best record and Worst record now show as percentages (61.2%), here and in a manager's League records held.
