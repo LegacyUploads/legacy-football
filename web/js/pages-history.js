@@ -74,7 +74,7 @@ async function pgManager(ctx) {
     ${plateActiveFor(seasonNums().slice(-1)[0]) || plates.length ? tile({label: "Plates", value: String(k.plates ?? plates.length), sub: plates.length ? plates.join(", ") : "Never had it"}) : ""}
     ${tile({label: "Career record", value: recTxt(k.record), sub: k.win_pct != null ? `${fmt(100 * k.win_pct, 1)}% wins` : ""})}
     ${tile({label: "Points per game", value: k.pf_per_game != null ? f1(k.pf_per_game) : "—", sub: k.allplay_pct != null ? `${pctTxt(k.allplay_pct)} all-play` : ""})}
-    ${tile({label: "Career luck", value: k.luck != null ? signed(k.luck) : "—", sub: "wins vs expected"})}
+    ${tile({label: "Career luck", value: k.luck != null ? signed(k.luck) : "—", sub: k.opp_luck != null ? `wins vs expected<span>opponents' big nights ${signed(k.opp_luck, Number.isInteger(k.opp_luck) ? 0 : 1)}</span>` : "wins vs expected"})}
     ${tile({label: "Elo peak", value: k.elo_peak != null ? fmt(k.elo_peak, 0) : "—", sub: k.elo_now != null ? `now ${fmt(k.elo_now, 0)}` : r.ok ? "" : "with the 1.4 engine"})}</div>`;
   const tabs = `<div class="pg-tabs">${segTabs("ptab", [["overview", "Overview"], ["seasons", "Seasons"], ["h2h", "Head-to-head"], ["records", "Records"]], tab, "Profile sections")}</div>`;
   let body = "";
@@ -307,18 +307,24 @@ function recordHeadline(book) {
 async function pgLuck() {
   const season = STATE.season, r = await settle(getInsights(season)), yrs = seasonNums();
   const I = r.ok ? absorbInsights(r.v) : null, ap = allPlayFor(season);
-  const rows = I ? I.teams.map(t => ({pid: t.pid, wins: t.record.w + t.record.t / 2, xw: t.xw, luck: t.luck, lucky: t.lucky_wins, unlucky: t.unlucky_losses, rec: t.record}))
-                 : Object.values(ap).map(a => ({pid: a.pid, wins: a.w + a.t / 2, xw: a.xw, luck: a.luck, lucky: a.lucky, unlucky: a.unlucky, rec: {w: a.w, l: a.l, t: a.t}}));
+  const rows = I ? I.teams.map(t => ({pid: t.pid, wins: t.record.w + t.record.t / 2, xw: t.xw, luck: t.luck, lucky: t.lucky_wins, unlucky: t.unlucky_losses, rec: t.record,
+                                      stolen: t.stolen ?? (ap[t.pid] || {}).stolen ?? 0, gifted: t.gifted ?? (ap[t.pid] || {}).gifted ?? 0}))
+                 : Object.values(ap).map(a => ({pid: a.pid, wins: a.w + a.t / 2, xw: a.xw, luck: a.luck, lucky: a.lucky, unlucky: a.unlucky, rec: {w: a.w, l: a.l, t: a.t}, stolen: a.stolen, gifted: a.gifted}));
+  rows.forEach(x => { x.opp = x.gifted - x.stolen; });
   const head0 = pageHead({eyebrow: `History · Luck`, title: "Luck Lab"});
   if (!rows.length) return head0 + stateBox(`No games in ${season} yet`, "Pick another season in the top bar.");
   rows.sort((a, b) => b.luck - a.luck);
   // every season from the scores (same formula as the engine)
   const all = []; yrs.forEach(y => Object.values(allPlayFor(y)).forEach(a => all.push({season: y, ...a})));
-  const car = {}; all.forEach(a => { const c = car[a.pid] || (car[a.pid] = {pid: a.pid, n: 0, w: 0, t: 0, xw: 0, luck: 0, lucky: 0, unlucky: 0}); c.n++; c.w += a.w; c.t += a.t; c.xw += a.xw; c.luck += a.luck; c.lucky += a.lucky; c.unlucky += a.unlucky; });
+  const car = {}; all.forEach(a => { const c = car[a.pid] || (car[a.pid] = {pid: a.pid, n: 0, w: 0, t: 0, xw: 0, luck: 0, lucky: 0, unlucky: 0, stolen: 0, gifted: 0}); c.n++; c.w += a.w; c.t += a.t; c.xw += a.xw; c.luck += a.luck; c.lucky += a.lucky; c.unlucky += a.unlucky; c.stolen += a.stolen; c.gifted += a.gifted; });
+  Object.values(car).forEach(c => { c.opp = c.gifted - c.stolen; });
   const careers = Object.values(car).sort((a, b) => a.luck - b.luck), worst = careers[0], best = careers[careers.length - 1];
   const lo = rows[rows.length - 1], hi = rows[0];
+  const half = v => Number.isInteger(v) ? String(v) : f1(v);
+  const robbed = careers.slice().sort((a, b) => a.opp - b.opp || b.stolen - a.stolen)[0];
   const headline = `This season <b>${esc2(pname(lo.pid))}</b> has been the unluckiest (${signed(lo.luck)} wins) and <b>${esc2(pname(hi.pid))}</b> the luckiest (${signed(hi.luck)}). ` +
-    `Over ${plural(yrs.length, "season")}, <b>${esc2(pname(worst.pid))}</b> has lost ${f1(-worst.luck)} wins to bad luck.`;
+    `Over ${plural(yrs.length, "season")}, <b>${esc2(pname(worst.pid))}</b> has lost ${f1(-worst.luck)} wins to bad luck` +
+    (robbed && robbed.opp < 0 ? `, and <b>${esc2(pname(robbed.pid))}</b> has lost the most to opponents' big nights (${half(robbed.stolen)} wins stolen, ${half(robbed.gifted)} gifted back).` : ".");
   const hero = heroFig(signed(lo.luck), `<b>${esc2(pname(lo.pid))}</b>: wins below what the scores deserve in ${season}`);
   const tiles = `<div class="tiles">
     ${tile({label: "Luckiest this season", value: signed(hi.luck), sub: `${mname(hi.pid, 20)}<span>${hi.lucky ?? 0} lucky wins</span>`})}
@@ -327,15 +333,23 @@ async function pgLuck() {
     ${tile({label: "Unluckiest career", value: signed(worst.luck), sub: mname(worst.pid, 20)})}</div>`;
   const dumb = panel(`Actual wins vs expected wins, ${season}`, dumbbell(rows.map(x => ({pid: x.pid, wins: x.wins, xw: x.xw}))), {sub: I ? "From the stats engine" : "Worked out from the scores", info: infoBtn("Expected wins", (I && I.how && I.how.xw) || "Each week a team earns the share of the other teams it outscored (ties count half). Add those up for expected wins.")});
   const wins = v => Number.isInteger(v) ? String(v) : f1(v);
-  const careerTbl = panel("Career luck", `<div class="tablewrap" style="max-height:none"><table><thead><tr><th>Manager</th><th class="num">Wins</th><th class="num">Expected</th><th class="num">Luck</th><th class="num" ${tipAttr("Lucky wins / unlucky losses: a win while scoring below the week's median, a loss while scoring above it")}>Lucky / unlucky</th></tr></thead><tbody>${
-    careers.slice().reverse().map(c => `<tr><td>${mname(c.pid, 24)}</td><td class="num">${wins(c.w + c.t / 2)}</td><td class="num">${f1(c.xw)}</td><td class="num">${delta(c.luck, {fmt: v => f1(v), eps: .05, zero: "0.0"})}</td><td class="num">${c.lucky} / ${c.unlucky}</td></tr>`).join("")}</tbody></table></div>`, {cls: "flush-tbl", sub: `${yrs.length} seasons`});
+  const OPP_TIP = "Opponents' big nights: wins they gifted you minus wins they stole. A steal is a loss where you outscored what that opponent usually scores (his average that season, not counting this game). A gift is a win where you scored less than his usual. Ties count half.";
+  const careerTbl = panel("Career luck", `<div class="tablewrap" style="max-height:none"><table><thead><tr><th>Manager</th><th class="num">Wins</th><th class="num">Expected</th><th class="num">Luck</th><th class="num" ${tipAttr("Lucky wins / unlucky losses: a win while scoring below the week's median, a loss while scoring above it")}>Lucky / unlucky</th><th class="num" ${tipAttr(OPP_TIP)}>Opponents</th></tr></thead><tbody>${
+    careers.slice().reverse().map(c => `<tr><td>${mname(c.pid, 24)}</td><td class="num">${wins(c.w + c.t / 2)}</td><td class="num">${f1(c.xw)}</td><td class="num">${delta(c.luck, {fmt: v => f1(v), eps: .05, zero: "0.0"})}</td><td class="num">${c.lucky} / ${c.unlucky}</td><td class="num">${delta(c.opp, {fmt: v => half(v), eps: .05, zero: "0"})}</td></tr>`).join("")}</tbody></table></div>`, {cls: "flush-tbl", sub: `${yrs.length} seasons`});
+  // opponents' big nights: career steals and gifts, worst first
+  const oppRows = careers.slice().sort((a, b) => a.opp - b.opp || b.stolen - a.stolen);
+  const oppTbl = panel("Opponents' big nights", `<div class="tablewrap" style="max-height:none"><table><thead><tr><th>Manager</th><th class="num" ${tipAttr("Losses where you outscored what that opponent usually scores")}>Wins stolen</th><th class="num" ${tipAttr("Wins where you scored less than that opponent usually scores")}>Wins gifted</th><th class="num">Net</th><th class="num">${esc2(season)}</th></tr></thead><tbody>${
+    oppRows.map(c => { const s = rows.find(x => x.pid === c.pid);
+      return `<tr><td>${mname(c.pid, 24)}</td><td class="num">${half(c.stolen)}</td><td class="num">${half(c.gifted)}</td><td class="num">${delta(c.opp, {fmt: v => half(v), eps: .05, zero: "0"})}</td><td class="num">${s ? delta(s.opp, {fmt: v => half(v), eps: .05, zero: "0"}) : "—"}</td></tr>`; }).join("")}</tbody></table></div>`,
+    {cls: "flush-tbl", sub: "Did opponents save their best games for you? Career, regular season", info: infoBtn("Opponents' big nights", (I && I.how && I.how.opp_luck) || OPP_TIP)});
   const unl = all.slice().sort((a, b) => a.luck - b.luck).slice(0, 10);
   const unlTbl = panel("Unluckiest seasons ever", `<div class="lrows">${unl.map((a, i) => `<div class="lrow"><div class="rowl"><span class="rankno sm">${i + 1}</span>${mchip(a.pid, {season: a.season, size: 28, team: `${a.season} · ${a.w}-${a.l}${a.t ? "-" + a.t : ""}, ${f1(a.xw)} expected`, primary: "name"})}</div><span class="end">${delta(a.luck, {fmt: v => f1(v)})}</span></div>`).join("")}</div>`);
   const pids = careers.map(c => c.pid).sort((a, b) => pname(a).localeCompare(pname(b)));
   const heatmap = panel("Luck by manager and season", `<div class="chart-scroll">` + divHeat(pids, yrs, (pid, y) => { const a = all.find(x => x.pid === pid && x.season === y); return a ? a.luck : null; },
     {rowLabel: pname, colLabel: y => "'" + String(y).slice(2), posLabel: "Luckier than the scores", negLabel: "Unluckier", tip: (pid, y, v) => `${pname(pid)}, ${y}: ${signed(v)} wins vs expected`}) + `</div>`, {sub: "Wins minus expected wins, regular season"});
-  return pageHead({eyebrow: `History · Luck · ${season}`, title: "Luck Lab", headline}) + hero + tiles + dumb + `<div class="two">${unlTbl}${careerTbl}</div>` + heatmap +
+  return pageHead({eyebrow: `History · Luck · ${season}`, title: "Luck Lab", headline}) + hero + tiles + dumb + `<div class="two">${unlTbl}${careerTbl}</div>` + oppTbl + heatmap +
     howBox([["Expected wins (xW)", (I && I.how && I.how.xw) || "Each week a team earns the share of the other teams it outscored (ties count half)."], ["Luck", (I && I.how && I.how.luck) || "Wins + ties/2 − expected wins."],
+            ["Opponents' big nights", (I && I.how && I.how.opp_luck) || OPP_TIP],
             ["Lucky win / unlucky loss", "A win while scoring below that week's median, or a loss while scoring above it."], ["Other seasons", "The career table, the worst seasons and the heat map are worked out in the page from every final score, with the same formula."]]);
 }
 
