@@ -212,8 +212,8 @@ function careerFinish(fins, o = {}) {
   s += `<path d="${pts.map((f, i) => (i ? "L" : "M") + x(i) + "," + y(f.rank)).join("")}" fill="none" stroke="#6F84AB" stroke-width="2" stroke-linejoin="round"/>`;
   pts.forEach((f, i) => {
     const col = f.last ? C.neg : f.champion || f.rank === 1 ? C.gold : C.ink2;
-    s += `<g ${tipAttr(`${f.season}: finished ${ordinal(f.rank)}${f.teams ? " of " + f.teams : ""}${f.champion || f.rank === 1 ? ", champion" : ""}${f.last ? `, got ${inSentence(plateName())}` : ""}`)}>
-      <circle cx="${x(i)}" cy="${y(f.rank)}" r="14" fill="transparent"/><circle cx="${x(i)}" cy="${y(f.rank)}" r="${f.rank === 1 || f.last ? 7 : 5}" fill="${col}" stroke="${C.surface}" stroke-width="2"/></g>
+    s += `<g ${tipAttr(`${f.season}: finished ${ordinal(f.rank)}${f.teams ? " of " + f.teams : ""}${f.co_champion ? ", co-champion (split title)" : f.champion || f.rank === 1 ? ", champion" : ""}${f.last ? `, got ${inSentence(plateName())}` : ""}`)}>
+      <circle cx="${x(i)}" cy="${y(f.rank)}" r="14" fill="transparent"/><circle cx="${x(i)}" cy="${y(f.rank)}" r="${f.rank === 1 || f.champion || f.last ? 7 : 5}" fill="${col}" stroke="${C.surface}" stroke-width="2"/></g>
       <text x="${x(i)}" y="${H - 8}" text-anchor="middle">${String(xs[i]).slice(-2) === String(xs[i]) ? xs[i] : "'" + String(xs[i]).slice(2)}</text>`;
   });
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" style="max-width:${W}px" role="img" aria-label="Final finish by season">${s}</svg>`;

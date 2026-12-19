@@ -1,5 +1,5 @@
 // pages-league.js - League details: league facts Yahoo doesn't have, saved by the app on this PC (/api/lore).
-// Fields: the punishment's name, the first Plate season, this season's buy-in and payouts (used only to show
+// Fields: the punishment's name, the first Plate season, a split championship (co_champions), this season's buy-in and payouts (used only to show
 // what's at stake), and per manager a nickname, favorite NFL team, running jokes and a never-mention list (the
 // Weekly's trash talk plays off them). Loads with /api/lore {}, saves with /api/lore/save {patch}.
 
@@ -42,6 +42,14 @@ async function pgLeagueDetails() {
         <label>Running jokes <textarea class="lfmBits" rows="4">${esc2(m.bits)}</textarea><span class="lf-help">One per line, up to 8, 140 characters each.</span></label>
         <label>Never mention <textarea class="lfmDont" rows="3">${esc2(m.dont)}</textarea><span class="lf-help">One per line, up to 8. The Weekly never writes these about this manager.</span></label>
       </div></details>`; };
+  // split championship: one season and its second champion (lore co_champions; Yahoo's rank-1 team stays champion too)
+  const coMap = L.co_champions || {}, coYear = Object.keys(coMap).filter(y => coMap[y]).sort()[0] || "";
+  const finishedYrs = seasons.filter(y => (seasonInfo(y) || {}).finished);
+  const champOfY = y => (H.finishes.find(f => +f.season === +y && f.rank === 1) || {}).pid;
+  const coChoices = y => !y ? [] : H.finishes.filter(f => +f.season === +y && f.pid !== champOfY(y)).sort((a, b) => a.rank - b.rank);
+  const coOpts = (y, sel) => !y ? `<option value="">Pick a season first</option>`
+    : `<option value="">Pick the second champion</option>` + coChoices(y).map(f => `<option value="${esc2(f.pid)}"${f.pid === sel ? " selected" : ""}>${esc2(pname(f.pid))} (${ordinal(f.rank)})</option>`).join("");
+  const coStart = {year: coYear, pid: coYear ? coMap[coYear] : ""};
   const html = head + `<form class="lore-form" id="loreForm" novalidate>
     ${STATUS.demo ? `<p class="note">${icon("info")}<span>Demo mode: these are the demo league's own details, kept separate from your real league's.</span></p>` : ""}
     <section class="panel"><div class="panel-h"><h2>The Plate</h2></div>
@@ -49,6 +57,12 @@ async function pgLeagueDetails() {
         <label>Punishment name <input id="lfName" type="text" maxlength="40" value="${esc2(name)}" autocomplete="off"><span class="lf-help">What the league calls it. Shown everywhere the Plate appears.</span></label>
         <label>First Plate season <select id="lfSince"><option value="">Not tracked</option>${seasons.slice().map(y => `<option value="${y}"${+since === y ? " selected" : ""}>${y}</option>`).join("")}</select>
           <span class="lf-help">That season's last-place finisher was the first to get it.</span></label>
+      </div></section>
+    <section class="panel"><div class="panel-h"><h2>Split championship</h2></div>
+      <p class="lf-help" style="margin-top:-4px">If the league split a title, pick the year and the second champion. Both count as champions everywhere.</p>
+      <div class="lf-grid">
+        <label>Season <select id="lfCoYear"><option value="">None</option>${finishedYrs.map(y => `<option value="${y}"${String(y) === coYear ? " selected" : ""}>${y}${champOfY(y) ? " (Yahoo champion: " + esc2(pname(champOfY(y))) + ")" : ""}</option>`).join("")}</select></label>
+        <label>Second champion <select id="lfCoPid"${coYear ? "" : " disabled"}>${coOpts(coYear, coStart.pid)}</select></label>
       </div></section>
     <section class="panel"><div class="panel-h"><h2>This season's buy-in and payouts</h2><span class="sub-t">${cur} season</span></div>
       <p class="lf-help" style="margin-top:-4px">Used only to show what's at stake this season.</p>
@@ -63,7 +77,7 @@ async function pgLeagueDetails() {
     <div class="lf-actions"><button type="submit" class="btn primary" id="lfSave" disabled>Save</button><span class="lf-status" id="lfStatus" role="status" aria-live="polite"></span>
       <span class="grow"></span><span class="small">${icon("info", "inl")} Saved on this PC only. Never uploaded.</span></div>
     <div id="lfErr" class="err hidden" role="alert"></div></form>`;
-  return {html, after: el => bindLeagueDetails(el, {name, since, cur, teams, buy: val(m.buy_in), pay: [1, 2, 3].map(i => val(pay[i - 1])), mgr: mstart})};
+  return {html, after: el => bindLeagueDetails(el, {name, since, cur, teams, buy: val(m.buy_in), pay: [1, 2, 3].map(i => val(pay[i - 1])), mgr: mstart, co: coStart, coOpts})};
 }
 
 function bindLeagueDetails(el, start) {
@@ -74,7 +88,10 @@ function bindLeagueDetails(el, start) {
     nick: d.querySelector(".lfmNick").value.trim(), team: d.querySelector(".lfmTeam").value.trim(),
     bits: lines(d.querySelector(".lfmBits").value).join("\n"), dont: lines(d.querySelector(".lfmDont").value).join("\n")}]));
   const state = () => ({name: $("lfName").value.trim(), since: $("lfSince").value, buy: $("lfBuy").value.trim(),
-                        pay: [...f.querySelectorAll(".lfPay")].map(i => i.value.trim()), mgr: mstate()});
+                        pay: [...f.querySelectorAll(".lfPay")].map(i => i.value.trim()), mgr: mstate(), co: {year: $("lfCoYear").value, pid: $("lfCoYear").value ? $("lfCoPid").value : ""}});
+  // a new season refills the second-champion list with that season's other managers
+  $("lfCoYear").addEventListener("change", () => { const y = $("lfCoYear").value, sel = $("lfCoPid");
+    sel.innerHTML = start.coOpts(y, y === start.co.year ? start.co.pid : ""); sel.disabled = !y; });
   const bad = v => v !== "" && (isNaN(+v) || +v < 0);
   function check() {
     const s = state();
@@ -82,6 +99,7 @@ function bindLeagueDetails(el, start) {
     let problem = "";
     f.querySelectorAll("input[type=number]").forEach(i => { const b = bad(i.value.trim()); i.setAttribute("aria-invalid", String(b)); if (b && !problem) problem = `${i.closest("label").firstChild.textContent.trim()}: enter 0 or more.`; });
     if (!s.name) problem = problem || "Punishment name: enter a name (for example The Plate).";
+    if (s.co.year && !s.co.pid) problem = problem || `Split championship: pick ${s.co.year}'s second champion, or set the season to None.`;
     for (const [pid, m] of Object.entries(s.mgr)) {
       const who = pname(pid), bits = m.bits ? m.bits.split("\n") : [], dont = m.dont ? m.dont.split("\n") : [];
       if (bits.length > 8) problem = problem || `${who}: at most 8 running jokes.`;
@@ -97,7 +115,7 @@ function bindLeagueDetails(el, start) {
       line.className = "lf-check " + (ok ? "ok" : "warn");
       line.innerHTML = `${icon(ok ? "info" : "alert")}<span>Payouts ${money(paid)} of ${money(pot)} pot (${start.teams} teams × ${money(buy)})${ok ? "" : `: ${paid > pot ? money(paid - pot) + " more than the pot" : money(pot - paid) + " short"}. You can still save.`}</span>`;
     }
-    const changed = JSON.stringify(s) !== JSON.stringify({name: start.name, since: start.since == null ? "" : String(start.since), buy: start.buy, pay: start.pay, mgr: start.mgr});
+    const changed = JSON.stringify(s) !== JSON.stringify({name: start.name, since: start.since == null ? "" : String(start.since), buy: start.buy, pay: start.pay, mgr: start.mgr, co: start.co});
     save.disabled = !changed || !!problem;
     showErr($("lfErr"), problem || null);
     if (changed) status.textContent = "";
@@ -119,6 +137,12 @@ function bindLeagueDetails(el, start) {
       const payouts = s.pay.map(v => v === "" ? null : +v); while (payouts.length && payouts[payouts.length - 1] == null) payouts.pop();
       patch.money = {seasons: {[String(start.cur)]: {buy_in: s.buy === "" ? null : +s.buy, payouts}}};
     }
+    if (s.co.year !== start.co.year || s.co.pid !== start.co.pid) {
+      const cc = {};
+      if (start.co.year && start.co.year !== s.co.year) cc[start.co.year] = null;   // moved or cleared: drop the old season
+      if (s.co.year) cc[s.co.year] = s.co.pid;
+      patch.co_champions = cc;
+    }
     const mp = {}, merges = [];
     for (const [pid, m] of Object.entries(s.mgr)) {
       if (m.same) merges.push({from: pid, into: m.same});
@@ -133,7 +157,7 @@ function bindLeagueDetails(el, start) {
       for (const mg of merges) await call("/api/merges/save", {merge: mg});
       if (merges.length) { clearApiCache(); HIST_KEY = null; toast("Merged. Reloading the league…"); setTimeout(() => location.reload(), 600); return; }
       LORE = r && typeof r === "object" && !Array.isArray(r) && (r.seasons || r.plate) ? r : LORE;
-      Object.assign(start, {name: s.name, since: s.since ? +s.since : null, buy: s.buy, pay: s.pay, mgr: s.mgr});
+      Object.assign(start, {name: s.name, since: s.since ? +s.since : null, buy: s.buy, pay: s.pay, mgr: s.mgr, co: {...s.co}});
       if (Object.values(mp).some(x => x.display_name !== undefined)) { clearApiCache(); HIST_KEY = null; }
       status.innerHTML = `${icon("info", "inl")} Saved`;
       clearApiCache(); HIST_KEY = null;   // the Plate and this season's stakes come from these details: reload them next time

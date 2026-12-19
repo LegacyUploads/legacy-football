@@ -9,7 +9,7 @@ const ID_COLORS = ["#4BA3F7", "#ED756E", "#4CB86A", "#A689F1", "#2CB3B3", "#E274
                    "#89AE37", "#7A97FB", "#E48233", "#25AFD2", "#C77DD8", "#27B892"];
 const PEOPLE = {};          // pid -> merged person record (history, managers endpoint, insights)
 const ID_ORDER = [];        // pids in order of first appearance
-const ROLES = {champ: null, champSeason: null, plate: null, plateSeason: null};   // champ = the reigning champion, who holds the Belt
+const ROLES = {champ: null, champ2: null, champSeason: null, plate: null, plateSeason: null};   // champ = the reigning champion, who holds the Belt
 
 function registerPeople(list) {
   (list || []).forEach(p => {
@@ -59,7 +59,7 @@ const profileHref = pid => "#/manager/" + encodeURIComponent(pid);
 
 function avatar(pid, size = 28, o = {}) {
   const p = person(pid), c = idColor(pid);
-  const champ = o.champ ?? (ROLES.champ && ROLES.champ === pid);
+  const champ = o.champ ?? ((ROLES.champ && ROLES.champ === pid) || (ROLES.champ2 && ROLES.champ2 === pid));
   let plate = o.plate ?? (ROLES.plate && ROLES.plate === pid);
   // small crests carry one badge (the Belt first, then the Plate); 40px and up show both
   if (size < 40 && champ) plate = false;
@@ -68,7 +68,7 @@ function avatar(pid, size = 28, o = {}) {
   const sz = [20, 24, 28, 32, 40, 56, 96].includes(size) ? "" : `;--s:${size}px`;   // other sizes (broadcast) set the size inline
   return `<span class="av s${size}${champ ? " champ" : ""}" style="--c:${c}${sz}"${label}>${esc2(idInitials(pid))}` +
     (logo ? `<img src="${esc2(logo)}" alt="" loading="lazy" onerror="this.remove()">` : "") +
-    (champ && size >= 28 ? `<span class="badge belt" ${tipAttr(`Reigning champion: holds the Belt${ROLES.champSeason ? " (" + ROLES.champSeason + " title)" : ""}`)}>${icon("belt")}</span>` : "") +
+    (champ && size >= 28 ? `<span class="badge belt" ${tipAttr(`Reigning ${ROLES.champ2 ? "co-champion" : "champion"}: holds the Belt${ROLES.champ2 ? " (shared)" : ""}${ROLES.champSeason ? " (" + ROLES.champSeason + " title)" : ""}`)}>${icon("belt")}</span>` : "") +
     (plate && size >= 28 ? `<span class="badge plate" ${tipAttr(plateTip())}>${icon("plate")}</span>` : "") + `</span>`;
 }
 // manager chip: avatar + (team over manager) or (manager over team)

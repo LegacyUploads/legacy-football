@@ -449,7 +449,8 @@ def api(path, body):
             s["plate"] = losers.get(int(s["season"]))
         out["plate"] = lg.plate_as_of()
         b = lg.belt_as_of()
-        out["belt"] = {"holder": b["holder"], "holder_season": b["holder_season"]}
+        out["belt"] = {"holder": b["holder"], "co_holder": b["co_holder"], "holder_season": b["holder_season"]}
+        out["co_champions"] = {str(y): lg.co_champion(y) for y in lg.years if lg.co_champion(y)}
         return out
     if path == "/api/lore":
         lk = _league_key(body.get("league"))
@@ -462,7 +463,7 @@ def api(path, body):
     if path == "/api/lore/save":
         lk = _league_key(body.get("league"))
         lg = get_stats(lk)
-        clean = yff_lore.validate(body.get("patch"), lg.years, set(lg.people))
+        clean = yff_lore.validate(body.get("patch"), lg.years, set(lg.people), league=lg)
         with _LOCK:
             path_ = lore_path()
             current = yff_lore.read(path_, strict=True)

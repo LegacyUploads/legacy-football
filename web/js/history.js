@@ -174,7 +174,7 @@ function renderStandings() {
     if (g.type === "playoffs") { if (r === "W") p.pw++; else if (r === "L") p.pl++; }
   }
   for (const f of H.finishes) if (+f.season >= lo && +f.season <= hi && f.finished && f.rank) {
-    const p = P(f.pid); p.seasons.add(+f.season); if (f.rank === 1) p.titles++; p.best = Math.min(p.best, f.rank);
+    const p = P(f.pid); p.seasons.add(+f.season); if (f.rank === 1 || coChampion(f.season) === f.pid) p.titles++; p.best = Math.min(p.best, f.rank);
   }
   const rows = Object.values(S).map(p => ({id: p.id, name: p.name, seasons: p.seasons.size, w: p.w, l: p.l, t: p.t,
     pct: p.n ? (p.w + p.t / 2) / p.n : 0, pf: p.pf, pa: p.pa, avg: p.n ? p.pf / p.n : 0, diff: p.pf - p.pa,

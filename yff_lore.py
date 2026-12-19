@@ -14,7 +14,7 @@ import re
 import yff
 
 DEFAULT_PLATE_NAME = "The Plate"
-EDITABLE = ("sacko_name", "trophy_name", "plate", "money", "managers")
+EDITABLE = ("sacko_name", "trophy_name", "plate", "money", "managers", "co_champions")
 MAX_NAME, MAX_TEXT, MAX_AMOUNT, MAX_PAYOUTS = 60, 300, 100000, 12
 MAX_NICK, MAX_TEAM, MAX_BITS, MAX_BIT, MAX_DONT, MAX_DONT_LEN = 30, 30, 8, 140, 8, 60
 MANAGER_FIELDS = ("display_name", "nickname", "favorite_team", "bits", "dont_mention")
@@ -86,6 +86,7 @@ def effective(lore, seasons, teams_by_season, plate_text):
     """The lore with every default filled in, for the app's form."""
     out = json.loads(json.dumps(lore or {}))
     out["sacko_name"] = out.get("sacko_name") or DEFAULT_PLATE_NAME
+    out["co_champions"] = dict(out.get("co_champions") or {})
     out["trophy_name"] = out.get("trophy_name") or ""
     pl = dict(out.get("plate") or {})
     pl["since"] = pl.get("since") if pl.get("since") is not None else (min(seasons) if seasons else None)
@@ -168,8 +169,9 @@ def _year_key(k, where):
     return k
 
 
-def validate(patch, seasons, pids):  # noqa: C901 (one check per editable key)
-    """Check a /api/lore/save patch strictly; returns a cleaned copy or raises YffError (plain English)."""
+def validate(patch, seasons, pids, league=None):  # noqa: C901 (one check per editable key)
+    """Check a /api/lore/save patch strictly; returns a cleaned copy or raises YffError (plain English).
+    `league` (yff_stats.LeagueStats) is needed to check co_champions: finished seasons, who played, the champion."""
     if not isinstance(patch, dict) or not patch:
         yff.die("nothing to save: send {\"patch\": {...}}")
     bad = [k for k in patch if k not in EDITABLE]
@@ -240,6 +242,27 @@ def validate(patch, seasons, pids):  # noqa: C901 (one check per editable key)
                     e["payouts"] = [_amount(x, f"money.seasons[{k}].payouts[{i}]") for i, x in enumerate(p)]
                 cs[k] = e
             out["money"] = {"seasons": cs}
+    if "co_champions" in patch:
+        cc = patch["co_champions"]
+        if not isinstance(cc, dict):
+            yff.die("co_champions must be an object like {\"2019\": \"<manager id>\"}")
+        out["co_champions"] = {}
+        for k, v in cc.items():
+            _year_key(k, "co_champions")
+            if v is None:
+                out["co_champions"][k] = None
+                continue
+            if league is None or int(k) not in league.years:
+                yff.die(f"co_champions[{k}]: {k} isn't one of the league's seasons")
+            sv = league.season(int(k))
+            if not sv.finished:
+                yff.die(f"co_champions[{k}]: the {k} season isn't finished, so its title isn't decided yet")
+            if v not in pids or v not in sv.pids:
+                yff.die(f"co_champions[{k}]: {v!r} didn't have a team in {k}")
+            champ = next((p for p, r in sv.yahoo_rank.items() if r == 1), None)
+            if v == champ:
+                yff.die(f"co_champions[{k}]: that manager is already the {k} champion; pick the other champion")
+            out["co_champions"][k] = v
     if "managers" in patch:
         ms = patch["managers"]
         if not isinstance(ms, dict):
@@ -301,6 +324,17 @@ def merge(lore, clean):
                     ss[k] = e
             m["seasons"] = ss
             out["money"] = m
+    if "co_champions" in clean:
+        cc = dict(out.get("co_champions") or {})
+        for k, v in clean["co_champions"].items():
+            if v is None:
+                cc.pop(k, None)
+            else:
+                cc[k] = v
+        if cc:
+            out["co_champions"] = cc
+        else:
+            out.pop("co_champions", None)
     if "managers" in clean:
         ms = dict(out.get("managers") or {})
         for pid, v in clean["managers"].items():

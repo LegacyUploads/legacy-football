@@ -13,9 +13,11 @@ import math
 import random
 import re
 import statistics
+import threading
 from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
 
+import yff
 import yff_rosters
 import yff_harsh
 import yff_trash
@@ -32,6 +34,7 @@ PLATE_TEXT = ('A license plate cover that says "I suck at Fantasy Football". Las
 
 _ODDS_CACHE = {}        # (league key, season, data signature) -> odds by week
 _NORM = []
+_NORM_LOCK = threading.Lock()
 
 
 # --------------------------------------------------------------------------- display numbers (the UI's rules)
@@ -190,9 +193,13 @@ def next_pow2(n):
 
 def norm_table():
     """Inverse-normal lookup table: 65,536 equally likely standard normal values (fast sampling)."""
-    if not _NORM:
-        nd = statistics.NormalDist()
-        _NORM.extend(nd.inv_cdf((i + 0.5) / 65536) for i in range(65536))
+    # built whole, then swapped in under a lock: the server is threaded, and a half-built table read by a second
+    # request (the first page load asks for insights and the Weekly at once) raised IndexError
+    if len(_NORM) < 65536:
+        with _NORM_LOCK:
+            if len(_NORM) < 65536:
+                nd = statistics.NormalDist()
+                _NORM[:] = [nd.inv_cdf((i + 0.5) / 65536) for i in range(65536)]
     return _NORM
 
 
@@ -809,6 +816,8 @@ class SeasonView:
             return "Missed playoffs" if (self.finished or teams) else "In progress"
         if self.finished and self.yahoo_rank.get(pid) == 1:
             return "Champion"
+        if self.finished and self.lg.co_champion(self.year) == pid:
+            return "Co-champion"
         lost = [g for g in self.games if g["type"] == "playoffs" and pid in (g["a"], g["b"])
                 and side(g, pid)[0] < side(g, pid)[2]]
         if lost:
@@ -1030,17 +1039,18 @@ class LeagueStats:
         holds the Belt from the week the title is decided until the next champion is decided."""
         if "belt" in self._cache:
             return self._cache["belt"]
-        out, prev = [], None
+        out, prev, prev_co = [], None, None
         for y in self.years:
             sv = self.season(y)
             ch = sv.champion()
             if not ch:
                 continue
             st = sv.standings(sv.reg_weeks) if sv.reg_weeks else {}
-            out.append({"season": y, "pid": ch, "team": sv.team.get(ch), "from": prev,
+            co = self.co_champion(y)
+            out.append({"season": y, "pid": ch, "co_pid": co, "team": sv.team.get(ch), "from": prev, "from_co": prev_co,
                         "record": dict(st[ch]["record"]) if ch in st else None, "seed": sv.seeds_final().get(ch),
                         "week": sv.title_week()})
-            prev = ch
+            prev, prev_co = ch, co
         self._cache["belt"] = out
         return out
 
@@ -1051,11 +1061,12 @@ class LeagueStats:
         hist = {h["season"]: h for h in self.belt_history()}
         h = hist.get(year)
         if h and (week is None or (h["week"] is not None and week >= h["week"])):
-            return {"holder": h["pid"], "holder_season": year, "decided": True}
+            return {"holder": h["pid"], "co_holder": h["co_pid"], "holder_season": year, "decided": True}
         prev = [y for y in hist if y < year]
         if prev:
-            return {"holder": hist[max(prev)]["pid"], "holder_season": max(prev), "decided": False}
-        return {"holder": None, "holder_season": None, "decided": False}
+            hp = hist[max(prev)]
+            return {"holder": hp["pid"], "co_holder": hp["co_pid"], "holder_season": max(prev), "decided": False}
+        return {"holder": None, "co_holder": None, "holder_season": None, "decided": False}
 
     # ---- head to head
     def h2h(self, a, b, through=None):
@@ -1096,11 +1107,35 @@ class LeagueStats:
                "reg_season_champ": reg[0] if reg and st[reg[0]]["games"] else None,
                "scoring_title": max(sv.pids, key=lambda p: (st[p]["pf"], p)) if sv.pids and any(st[p]["games"] for p in sv.pids) else None,
                "sacko": sv.plate_loser(),
-               "toilet_bowl": sv.toilet_bowl()}
+               "toilet_bowl": sv.toilet_bowl(),
+               "co_champion": self.co_champion(year)}
         return out
 
     def champions(self):
         return [self.season_awards(y) for y in self.years if self.season_info[y]["finished"]]
+
+    def co_champion(self, year):
+        """The second champion of a split title (lore co_champions), or None. Only for a finished season, a manager
+        who had a team that season and isn't already its champion."""
+        pid = ((self.lore.get("co_champions") or {}).get(str(year)))
+        al = yff.load_config().get("person_aliases") or {}
+        for _ in range(10):  # the manager may have been merged into someone since ("Same person as")
+            if al.get(pid) in (None, pid):
+                break
+            pid = al[pid]
+        if not pid or int(year) not in self.season_info:
+            return None
+        sv = self.season(int(year))
+        champ = next((p for p, r in sv.yahoo_rank.items() if r == 1), None)
+        if not sv.finished or pid not in sv.pids or pid == champ:
+            return None
+        return pid
+
+    def title_holders(self, year):
+        """Every champion of a season: [champion] or [champion, co-champion] for a split title."""
+        ch = self.season(year).champion()
+        co = self.co_champion(year) if ch else None
+        return [p for p in (ch, co) if p]
 
     # ---- per manager season rows
     def season_rows(self, pid):
@@ -1128,7 +1163,7 @@ class LeagueStats:
         rec = self.career_record(pid)
         games = self.career_games(pid)
         pf = sum(side(g, pid)[0] for g in games)
-        titles = sum(1 for r in rows if r["finished"] and r["finish"] == 1)
+        titles = sum(1 for r in rows if r["finished"] and (r["finish"] == 1 or self.co_champion(r["season"]) == pid))
         playoffs = sum(1 for y in self.years if pid in self.season(y).playoff_teams_actual())
         fins = [r["finish"] for r in rows if r["finished"] and r["finish"]]
         ap = rec0()
@@ -1838,7 +1873,7 @@ def _badges(lg, pid, summary, trophies, plates=()):
         seq = sv.results_seq(pid, types=("regular",))
         if seq[:3] == ["L", "L", "L"] and pid in sv.playoff_teams_actual():
             comebacks += 1
-            if sv.yahoo_rank.get(pid) == 1:
+            if pid in lg.title_holders(y):
                 title_comebacks += 1
     if comebacks:
         add("comeback_kid", "Comeback Kid", "gold" if title_comebacks else _tier(comebacks, 1, 2, 3),
@@ -1846,7 +1881,7 @@ def _badges(lg, pid, summary, trophies, plates=()):
             + (", and won the title" if title_comebacks else "") + ".")
     if lg.people[pid].get("seasons") == len(lg.years) and len(lg.years) >= 3:
         add("iron_man", "Iron Man", "gold", f"Played all {len(lg.years)} seasons.")
-    champs = sorted(t["season"] for t in trophies if t["name"] == "Champion")
+    champs = sorted(t["season"] for t in trophies if t["name"] in ("Champion", "Co-champion"))
     b2b = [y for y in champs if y - 1 in champs]
     if b2b:
         add("dynasty", "Dynasty", "gold", f"Back-to-back titles ({b2b[0] - 1}-{b2b[0]}).")
@@ -1879,6 +1914,9 @@ def manager_trophies(lg, pid):
             if c.get(k) == pid:
                 out.append({"season": c["season"], "name": nm, "id": "plate" if k == "sacko" else k if k != "pid" else "champion",
                             "label": (lore.get("trophy_name") or nm) if k == "pid" else nm, "kind": "shame" if k == "sacko" else "good"})
+        if c.get("co_champion") == pid:
+            out.append({"season": c["season"], "name": "Co-champion", "id": "champion", "label": "Co-champion", "kind": "good",
+                        "split": True})
     return out
 
 
@@ -1927,9 +1965,11 @@ def manager_detail(lg, pid):
                  "allplay_pct": s["allplay_pct"], "reg_record": s["reg_record"], "playoff_record": s["playoff_record"],
                  "plates": len(plates)},
         "plates": plates, "plate_close_calls": close,
-        "belt_years": belt_years(lg, pid), "belt_holder": lg.belt_as_of()["holder"] == pid,
+        "belt_years": belt_years(lg, pid), "belt_holder": pid in (lg.belt_as_of()["holder"], lg.belt_as_of()["co_holder"]),
         "seasons_table": [{k: v for k, v in r.items() if k not in ("teams",)} for r in s["rows"]],
-        "finishes": [{"season": r["season"], "rank": r["finish"], "teams": r["teams"], "champion": r["finish"] == 1,
+        "finishes": [{"season": r["season"], "rank": r["finish"], "teams": r["teams"],
+                      "champion": r["finish"] == 1 or lg.co_champion(r["season"]) == pid,
+                      "co_champion": lg.co_champion(r["season"]) == pid,
                       "last": r["season"] in plates, "plate": r["season"] in plates}
                      for r in s["rows"] if r["finished"] and r["finish"]],
         "trophies": trophies,
@@ -2208,8 +2248,7 @@ def playoff_history(lg):
                     me, _, op, _, _ = side(g, p)
                     add_result(precord[p], me, op)
         if sv.finished:
-            champ = next((p for p, r in sv.yahoo_rank.items() if r == 1), None)
-            if champ:
+            for champ in lg.title_holders(y):  # a split title counts for both champions' seeds
                 seed_wins[sv.seeds_final().get(champ)] += 1
     latest = lg.latest_year()
     active = set(lg.season(latest).pids) if latest else set()
@@ -2304,8 +2343,9 @@ def trophies(lg):
     by = defaultdict(list)
     champs = lg.champions()
     for c in champs:
-        if c["pid"]:
-            by[c["pid"]].append(c["season"])
+        for p in (c["pid"], c.get("co_champion")):
+            if p:
+                by[p].append(c["season"])
     return {
         "champions": champs,
         "titles_by_manager": sorted(({"pid": p, "titles": len(ys), "seasons": ys} for p, ys in by.items()),
@@ -2322,8 +2362,8 @@ def trophies(lg):
 def belt_report(lg):
     """The champion's Belt: who holds it now and every handoff, newest first."""
     now = lg.belt_as_of()
-    hist = [{k: h[k] for k in ("season", "pid", "team", "from", "record", "seed")} for h in reversed(lg.belt_history())]
-    return {"holder": now["holder"], "holder_season": now["holder_season"], "decided": now["decided"],
+    hist = [{k: h[k] for k in ("season", "pid", "co_pid", "team", "from", "from_co", "record", "seed")} for h in reversed(lg.belt_history())]
+    return {"holder": now["holder"], "co_holder": now["co_holder"], "holder_season": now["holder_season"], "decided": now["decided"],
             "how": HOW["belt"], "history": hist}
 
 
@@ -2333,7 +2373,7 @@ def belt_years(lg, pid):
     hist = lg.belt_history()
     out = []
     for i, h in enumerate(hist):
-        if h["pid"] == pid:
+        if pid in (h["pid"], h["co_pid"]):
             nxt = hist[i + 1]["season"] if i + 1 < len(hist) else None
             out.append({"title": h["season"], "through": nxt})
     return out

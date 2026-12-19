@@ -98,9 +98,10 @@ function playoffPicturePanel(I, season, spots) {
 function championSpotlight(champ, T) {
   const c = T && T.champions ? T.champions.find(x => +x.season === +champ.season) : null;
   const fin = H.finishes.filter(f => +f.season === +champ.season && f.pid === champ.pid)[0];
-  const ru = c && c.runner_up ? `Beat ${esc2(pname(c.runner_up))} in the final.` : "";
+  const co = coChampion(champ.season);
+  const ru = co ? `Split the title with ${esc2(pname(co))}.` : c && c.runner_up ? `Beat ${esc2(pname(c.runner_up))} in the final.` : "";
   return `<a class="panel spotlight" href="${profileHref(champ.pid)}" style="--c:${idColor(champ.pid)}">${avatar(champ.pid, 96, {champ: true})}
-    <div><div class="teaser-k">${champ.season} champion</div><h2 class="teaser-h">${esc2(pname(champ.pid))}</h2>
+    <div><div class="teaser-k">${champ.season} ${co ? "co-champion" : "champion"}</div><h2 class="teaser-h">${esc2(pname(champ.pid))}</h2>
     <p class="teaser-l">${esc2(champ.team || (fin || {}).team || "")}. ${ru} ${titlesOf(champ.pid) > 1 ? `Title number ${titlesOf(champ.pid)}.` : "First title."}</p></div></a>`;
 }
 function finalStandingsPanel(season) {
@@ -231,8 +232,8 @@ function plateCard(W, I, season) {
 // ---------------------------------------------------------------- row F
 function champBanner(champ) {
   if (!champ) return panel("Reigning champion", stateBox("No champion yet", "The first title is still up for grabs."));
-  return `<a class="panel banner-champ" href="${profileHref(champ.pid)}" style="--c:${idColor(champ.pid)}"><div class="bc-k">Reigning champion · ${champ.season}</div>
-    <div class="bc-row">${avatar(champ.pid, 56, {champ: true})}<div><div class="bc-n">${esc2(pname(champ.pid))}</div><div class="small">${esc2(champ.team || "")}</div></div></div></a>`;
+  return `<a class="panel banner-champ" href="${profileHref(champ.pid)}" style="--c:${idColor(champ.pid)}"><div class="bc-k">Reigning ${coChampion(champ.season) ? "co-champions" : "champion"} · ${champ.season}</div>
+    <div class="bc-row">${avatar(champ.pid, 56, {champ: true})}<div><div class="bc-n">${esc2(pname(champ.pid))}${coChampion(champ.season) ? " &amp; " + esc2(pname(coChampion(champ.season))) : ""}</div><div class="small">${coChampion(champ.season) ? "Split title" : esc2(champ.team || "")}</div></div></div></a>`;
 }
 function mostTitles() {
   const c = {}; champions().forEach(x => (c[x.pid] ||= []).push(x.season));

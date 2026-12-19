@@ -43,8 +43,8 @@ async function pgWeekly(ctx) {
   // ---- the Belt: the championship week hands it to the new champion
   const bc = W.belt_ceremony;
   const beltCer = bc && bc.pid ? `<section class="ceremony" aria-label="Belt ceremony"><div class="cer-copy"><div class="sec-k">${icon("belt")}The Belt</div>
-        <div class="cer-hand">${bc.from && bc.from !== bc.pid ? `<a class="cer-side from" href="${profileHref(bc.from)}">${avatar(bc.from, 32, {champ: false})}<span><small>Hands it over</small><b>${esc2(pname(bc.from))}</b></span></a><span class="ln-arrow">${icon("next")}</span>` : ""}
-          <a class="cer-side" href="${profileHref(bc.pid)}">${avatar(bc.pid, 40, {champ: false})}<span><small>${bc.from === bc.pid ? "Keeps it" : "Takes it"}</small><b>${esc2(pname(bc.pid))}</b></span></a></div>
+        <div class="cer-hand">${bc.from && bc.from !== bc.pid ? `<a class="cer-side from" href="${profileHref(bc.from)}">${avatar(bc.from, 32, {champ: false})}<span><small>Hands it over</small><b>${esc2(pname(bc.from))}${bc.from_co ? " &amp; " + esc2(pname(bc.from_co)) : ""}</b></span></a><span class="ln-arrow">${icon("next")}</span>` : ""}
+          <a class="cer-side" href="${profileHref(bc.pid)}">${avatar(bc.pid, 40, {champ: false})}<span><small>${bc.co_pid ? "Share it" : bc.from === bc.pid ? "Keeps it" : "Takes it"}</small><b>${esc2(pname(bc.pid))}</b></span></a>${bc.co_pid ? `<a class="cer-side" href="${profileHref(bc.co_pid)}">${avatar(bc.co_pid, 40, {champ: false})}<span><small>Share it</small><b>${esc2(pname(bc.co_pid))}</b></span></a>` : ""}</div>
         <p class="prose">${esc2(bc.text || "")}</p></div></section>` : "";
   const watch = pw && (pw.teams || []).length ? `<section><h2 class="sec-h">${esc2(pn)} watch</h2><div class="panel">${pw.text ? `<p class="prose sm">${esc2(pw.text)}</p>` : ""}
       ${pw.teams.map(t => `<div class="lrow">${mchip(t.pid, {season, size: 28, primary: "name"})}<span class="end"><span class="small tnum">${recTxt(t.record)} · ${clearOfLast(t.games_back, pw.teams)}</span>${meter(t.odds, {label: `${pn} odds`, tone: "bad", flags: plateFlagsFor(I, t.pid)})}</span></div>`).join("")}
@@ -114,7 +114,7 @@ function groupChatText(season, week, W, games, I) {
     L.push(`${pname(w)} ${ps(wp, wp, lp)} - ${pname(l)} ${ps(lp, wp, lp)}${g.final === false ? " (in progress)" : ""}`); });
   if (W && W.gotw) L.push("", `Game of the Week: ${pname(W.gotw.a)} ${ps(W.gotw.ap, W.gotw.ap, W.gotw.bp)}, ${pname(W.gotw.b)} ${ps(W.gotw.bp, W.gotw.ap, W.gotw.bp)}`);
   if (W && (W.awards || []).length) { L.push("", "Awards:"); W.awards.forEach(a => L.push(`- ${a.name}: ${pname(a.pid)} (${awardVal(a.value)})${a.context ? ", " + a.context : ""}`)); }
-  if (W && W.belt_ceremony && W.belt_ceremony.pid) L.push("", `The Belt: ${pname(W.belt_ceremony.pid)} ${W.belt_ceremony.from === W.belt_ceremony.pid ? "keeps it" : "takes it" + (W.belt_ceremony.from ? " from " + pname(W.belt_ceremony.from) : "")}.`);
+  if (W && W.belt_ceremony && W.belt_ceremony.pid) L.push("", W.belt_ceremony.co_pid ? `The Belt: ${pname(W.belt_ceremony.pid)} and ${pname(W.belt_ceremony.co_pid)} share it after a split title.` : `The Belt: ${pname(W.belt_ceremony.pid)} ${W.belt_ceremony.from === W.belt_ceremony.pid ? "keeps it" : "takes it" + (W.belt_ceremony.from ? " from " + pname(W.belt_ceremony.from) : "")}.`);
   if (W && W.plate_ceremony && W.plate_ceremony.pid) L.push("", `${plateName()}: ${pname(W.plate_ceremony.pid)} gets it${W.plate_ceremony.from ? " from " + pname(W.plate_ceremony.from) : ""}.`);
   else if (W && W.plate_watch && (W.plate_watch.teams || []).length) L.push("", `${plateName()} watch: ` + W.plate_watch.teams.map(t => `${pname(t.pid)} ${oddsView(t.odds, plateFlagsFor(I, t.pid)).pct} (${clearOfLast(t.games_back, W.plate_watch.teams)})`).join(", "));
   if (W && (W.power || []).length) { L.push("", "Power top 3: " + W.power.slice().sort((a, b) => a.rank - b.rank).slice(0, 3).map(p => `${p.rank}. ${pname(p.pid)}`).join("  ")); }
