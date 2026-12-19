@@ -17,6 +17,7 @@ import threading
 from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
 
+import yff
 import yff_rosters
 import yff_harsh
 import yff_trash
@@ -1117,6 +1118,11 @@ class LeagueStats:
         """The second champion of a split title (lore co_champions), or None. Only for a finished season, a manager
         who had a team that season and isn't already its champion."""
         pid = ((self.lore.get("co_champions") or {}).get(str(year)))
+        al = yff.load_config().get("person_aliases") or {}
+        for _ in range(10):  # the manager may have been merged into someone since ("Same person as")
+            if al.get(pid) in (None, pid):
+                break
+            pid = al[pid]
         if not pid or int(year) not in self.season_info:
             return None
         sv = self.season(int(year))

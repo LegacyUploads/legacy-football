@@ -7,6 +7,12 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.10.0 (2026-12-19)
+
+- **Split championships.** On League details, pick the year and the second champion. Both count as champions everywhere: title counts, the Hall of Champions banner (both names on one banner), profiles, records and that season's write-up. The Belt is shared that year and both hand it to the next champion. The Plate isn't affected.
+- Fixed: a fresh start could fail to load The Weekly the first time (two requests building the playoff odds at once).
+- Fixed: a manager's Honors listed each Plate year twice.
+
 ## 1.9.0 (2026-12-18)
 
 - **Managers are matched properly across seasons.** Yahoo hides account IDs, and for some managers their name too. When a name is hidden, the app now follows the team name across seasons (including slightly changed or cut-off names) instead of treating each season as a new person. It never joins two teams from the same season.
