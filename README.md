@@ -12,7 +12,7 @@ A personal, read-only stats tool for one private Yahoo fantasy football league t
 - **Stream mode** for screen-sharing, and **Demo mode** with a made-up 12-team league (rosters, projections, drafts,
   trades, playoffs with byes) for trying everything without Yahoo access.
 - **Analytics engine (1.4.0):** luck (expected wins), power rankings, playoff/title/last-place odds (Monte Carlo), Elo
-  and the Belt, manager careers, trophies and a record book, playoff history, and **the Plate** (the league's
+  ratings, the champion's Belt, manager careers, trophies and a record book, playoff history, and **the Plate** (the league's
   last-place punishment: last in the regular season gets the "I suck at Fantasy Football" plate cover for a year).
 - **The Weekly:** an automatic recap for any week, with awards, power rankings, a playoff picture, a paragraph per
   manager in one of four tones (broadcast, hype, analyst, roast), and a check that every number in the text comes from
@@ -27,7 +27,7 @@ The menu on the left groups every page (it collapses to icons; on a phone it ope
 - **Home:** this week's scores, The Weekly teaser, playoff picture, standings, power movers, the Plate, and league history highlights.
 - **This week:** The Weekly (the recap, with tone, export and "copy for group chat") and the Scoreboard.
 - **Season:** Standings, Power Rankings, Playoff Odds, Weekly scoring (heat map), Team vs Team, Team schedule, Rosters, Players, Transactions, Draft.
-- **History:** Managers (and each manager's profile; All-time standings is a tab there), Hall of Champions (champions and the Plate), Record Book, Head-to-head, Rivalry grid, Luck Lab, Median scoring, Schedule swap, Elo & the Belt.
+- **History:** Managers (and each manager's profile; All-time standings is a tab there), Hall of Champions (champions and the Plate), Record Book, Head-to-head, Rivalry grid, Luck Lab, Median scoring, Schedule swap, Elo ratings.
 - **League:** Teams and managers, Scoring settings, League details (the Plate's name and first season, and this season's buy-in and payouts; saved on this PC only).
 - **Broadcast** (top right) plays the selected week as a full-screen slideshow for the stream: arrow keys step, Space pauses, Esc exits. The expand icon next to it enlarges the current page instead.
 
@@ -90,7 +90,7 @@ Command-line version: `python yff.py --help`
 | `yff_app.py` | The app: a small local web server that answers the page's requests and serves the `web` folder |
 | `yff.py` | Talks to the Yahoo Fantasy Sports API (sign-in, reports, league history), the command-line version, and the version number |
 | `yff_demo.py` | Fake demo league that answers the same requests as Yahoo (rosters, projections, drafts, trades and all) |
-| `yff_stats.py` | The analytics: all-play and luck, power rankings, playoff odds, Elo and the Belt, the Plate, careers, trophies, records |
+| `yff_stats.py` | The analytics: all-play and luck, power rankings, playoff odds, Elo, the champion's Belt, the Plate, careers, trophies, records |
 | `yff_weekly.py` | The Weekly: facts per week and per manager, the templates that write the recap, and the facts check |
 | `yff_rosters.py` | Weekly rosters: the opt-in download, its cache, and the optimal-lineup math |
 | `tests/` | Tests (standard library `unittest`, run against the demo league) |
@@ -117,7 +117,7 @@ Keys and sign-in tokens are stored in `%USERPROFILE%\.yff` on the computer runni
 The page talks to the local server with `POST /api/<name>` (JSON in, JSON out, with the per-run token). The full
 contract is in [docs/API.md](docs/API.md). Added in 1.4.0: `/api/insights` (one season's analytics), `/api/weekly`
 (The Weekly), `/api/managers` and `/api/manager` (careers), `/api/trophies` (Hall of Champions, Record Book, playoff
-history, the Plate), `/api/elo` (Elo and the Belt), `/api/rosters/status` and `/api/rosters/download`,
+history, the Plate), `/api/elo` (Elo ratings), `/api/rosters/status` and `/api/rosters/download`,
 `/api/export/week`, and `/api/lore` / `/api/lore/save` (the Plate settings and this season's purse). Added in 1.5.0: `/api/connection` (the Yahoo status button). `/api/history` gained season settings, identity colors and initials, projections, win
 probabilities and the Plate.
 

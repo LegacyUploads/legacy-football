@@ -233,9 +233,8 @@ HOW = {
     "elo": "Elo: everyone starts at 1500; after each game the winner takes K=20 x (1 - expected) points from the "
            "loser, where expected = 1 / (1 + 10^((opponent - you) / 400)). Each new season pulls ratings 30% back "
            "toward 1500. Playoff and consolation games count.",
-    "belt": "The Belt: the top scorer of the first week of the first season won it. Each week the holder's game "
-            "is a title fight: a loss passes the Belt to the winner; a win or tie is a defense; a bye keeps it. If "
-            "the holder leaves the league, the top scorer of the next week played claims it.",
+    "belt": "The Belt belongs to the reigning champion: the champion of a season holds it from the week the title "
+            "is decided until the next season's champion is decided, then hands it over.",
 }
 
 
@@ -764,6 +763,30 @@ class SeasonView:
                         "winner": win, "label": self.round_label(g)})
         return out
 
+    def title_game(self):
+        """The season's final (playoff final), once played; None otherwise."""
+        fin = [g for g in self.games if g["type"] == "playoffs" and self.round_label(g) == "Final"]
+        return fin[-1] if fin else None
+
+    def champion(self):
+        """The season's champion once the title is decided: Yahoo's final rank 1 for a finished season, else the
+        winner of the final; None before that."""
+        if self.finished:
+            one = [p for p, r in self.yahoo_rank.items() if r == 1]
+            if one:
+                return one[0]
+        g = self.title_game()
+        if g and g["ap"] != g["bp"]:
+            return g["a"] if g["ap"] > g["bp"] else g["b"]
+        return None
+
+    def title_week(self):
+        """The week the title was decided (the final's week); None while undecided."""
+        if not self.champion():
+            return None
+        g = self.title_game()
+        return g["week"] if g else (max(self.final_weeks) if self.final_weeks else None)
+
     def round_label(self, g):
         if g["type"] == "consolation":
             po = self.playoff_teams_actual()
@@ -1001,54 +1024,38 @@ class LeagueStats:
         keys = [k for k in aw if k <= (season, week)]
         return aw[max(keys)] if keys else {}
 
-    def belt(self):
-        """Lineal title. Returns holder after each week, reigns and title-fight log."""
+    # ---- the Belt: the reigning champion's
+    def belt_history(self):
+        """Every decided title, oldest first: {season, pid, team, from, record, seed, week}. The champion of season S
+        holds the Belt from the week the title is decided until the next champion is decided."""
         if "belt" in self._cache:
             return self._cache["belt"]
-        holder, reigns, after, fights = None, [], {}, []
-        weeks = sorted({(g["season"], g["week"]) for g in self.games})
-        by_week = defaultdict(list)
-        for g in self.games:
-            by_week[(g["season"], g["week"])].append(g)
-        for sw in weeks:
-            gs = by_week[sw]
-            season_pids = set(self.season(sw[0]).pids)
-            if holder is None or holder not in season_pids:
-                scores = [(g["ap"], g["a"]) for g in gs] + [(g["bp"], g["b"]) for g in gs]
-                top = max(scores)[1]
-                how = "first" if holder is None else "vacated"
-                holder = top
-                reigns.append({"pid": top, "from": {"season": sw[0], "week": sw[1]},
-                               "to": {"season": sw[0], "week": sw[1]}, "defenses": 0, "how": how})
-                after[sw] = holder
+        out, prev = [], None
+        for y in self.years:
+            sv = self.season(y)
+            ch = sv.champion()
+            if not ch:
                 continue
-            g = next((g for g in gs if holder in (g["a"], g["b"])), None)
-            if g is not None:
-                me, opp, op, _, _ = side(g, holder)
-                fights.append({"season": sw[0], "week": sw[1], "holder": holder, "challenger": opp,
-                               "hp": me, "cp": op, "result": res(me, op)})
-                if me < op:
-                    holder = opp
-                    reigns.append({"pid": opp, "from": {"season": sw[0], "week": sw[1]},
-                                   "to": {"season": sw[0], "week": sw[1]}, "defenses": 0, "how": "won"})
-                else:
-                    reigns[-1]["defenses"] += 1
-            reigns[-1]["to"] = {"season": sw[0], "week": sw[1]}
-            after[sw] = holder
-        idx = {sw: i for i, sw in enumerate(weeks)}
-        for r in reigns:
-            r["weeks"] = idx[(r["to"]["season"], r["to"]["week"])] - idx[(r["from"]["season"], r["from"]["week"])] + 1
-            r["current"] = False
-        if reigns:
-            reigns[-1]["current"] = True
-        out = {"holder": holder, "reigns": reigns, "after": after, "fights": fights}
+            st = sv.standings(sv.reg_weeks) if sv.reg_weeks else {}
+            out.append({"season": y, "pid": ch, "team": sv.team.get(ch), "from": prev,
+                        "record": dict(st[ch]["record"]) if ch in st else None, "seed": sv.seeds_final().get(ch),
+                        "week": sv.title_week()})
+            prev = ch
         self._cache["belt"] = out
         return out
 
-    def belt_holder(self, season, week):
-        after = self.belt()["after"]
-        keys = [k for k in after if k <= (season, week)]
-        return after[max(keys)] if keys else None
+    def belt_as_of(self, year=None, week=None):
+        """{holder, holder_season, decided}: last season's champion until this season's title is decided (as of
+        the end of `week`, or now), then this season's."""
+        year = int(year or self.latest_year())
+        hist = {h["season"]: h for h in self.belt_history()}
+        h = hist.get(year)
+        if h and (week is None or (h["week"] is not None and week >= h["week"])):
+            return {"holder": h["pid"], "holder_season": year, "decided": True}
+        prev = [y for y in hist if y < year]
+        if prev:
+            return {"holder": hist[max(prev)]["pid"], "holder_season": max(prev), "decided": False}
+        return {"holder": None, "holder_season": None, "decided": False}
 
     # ---- head to head
     def h2h(self, a, b, through=None):
@@ -1367,7 +1374,6 @@ def insights(lg, year, week=None):
     prev = ob.get(prev_w) if prev_w else None
     plate = lg.plate_as_of(year, last_w if week is not None else None)
     elo = lg.elo_as_of(year, last_w) if last_w else {}
-    belt = lg.belt_holder(year, last_w) if last_w else None
     max_week = max([sv.info.get("end_week") or 0, max(sv.final_weeks or [0]),
                     max([g["week"] for g in sv.upcoming] or [0])])
     seeds = sv.seeds_final() if (sv.finished or sv.weeks_played >= sv.reg_weeks) and week is None else \
@@ -1399,7 +1405,7 @@ def insights(lg, year, week=None):
                      "clinched": o["clinched"], "eliminated": o["eliminated"],
                      "plate_clinched": o.get("plate_clinched", False), "plate_safe": o.get("plate_safe", False),
                      "seed_dist": [r3(x) for x in o["seed_dist"]], "text": odds_texts(o)} if o else None,
-            "elo": r2(elo.get(pid)) if pid in elo else None, "belt": belt == pid,
+            "elo": r2(elo.get(pid)) if pid in elo else None,
             "plate_holder": plate["holder"] == pid,
             "playoff_result": sv.playoff_result(pid),
         })
@@ -1413,6 +1419,7 @@ def insights(lg, year, week=None):
         "odds_history": [{"week": w, "playoff": {p: r3(v["playoff"]) for p, v in o.items()},
                           "title": {p: r3(v["title"]) for p, v in o.items()}} for w, o in sorted(ob.items())],
         "median_by_week": {str(w): r2(sv.median(w)) for w in sv.final_weeks},
+        "belt": lg.belt_as_of(year, last_w if week is not None else None),
         "how": {k: HOW[k] for k in ("power", "odds", "xw", "luck", "elo", "belt", "plate")},
     }
 
@@ -1655,7 +1662,6 @@ def _week_awards_cached(lg, year, week):
 
 def elo_report(lg):
     e = lg.elo()
-    b = lg.belt()
     latest = lg.latest_year()
     active = set(lg.season(latest).pids) if latest else set()
     cur = sorted(((p, r) for p, r in e["ratings"].items() if p in active), key=lambda x: -x[1])
@@ -1675,18 +1681,11 @@ def elo_report(lg):
                                 f"a {num(dgap(lr, wr, 0), 0)}-point Elo gap."})
     ups.sort(key=lambda x: -x["elo_gap"])
 
-    def reign(r):
-        return {"pid": r["pid"], "from": r["from"], "to": r["to"], "defenses": r["defenses"], "weeks": r["weeks"],
-                "current": r["current"], "how": r["how"]}
-    reigns = [reign(r) for r in b["reigns"]]
     return {
         "series": e["series"],
         "current": [{"pid": p, "elo": r2(r), "rank": i + 1} for i, (p, r) in enumerate(cur)],
         "peaks": peaks, "upsets": ups[:10],
-        "belt": {"holder": b["holder"], "reigns": reigns,
-                 "longest": max(reigns, key=lambda r: (r["weeks"], r["defenses"])) if reigns else None,
-                 "most_defenses": max(reigns, key=lambda r: (r["defenses"], r["weeks"])) if reigns else None},
-        "how": {"elo": HOW["elo"], "belt": HOW["belt"]},
+        "how": {"elo": HOW["elo"]},
     }
 
 
@@ -1853,10 +1852,6 @@ def _badges(lg, pid, summary, trophies, plates=()):
         add("dynasty", "Dynasty", "gold", f"Back-to-back titles ({b2b[0] - 1}-{b2b[0]}).")
     if champs:
         add("champion", "Champion", _tier(len(champs), 1, 2, 3), f"{len(champs)} title{'s' if len(champs) != 1 else ''}: {', '.join(map(str, champs))}.")
-    reigns = [r for r in lg.belt()["reigns"] if r["pid"] == pid]
-    if reigns:
-        d = sum(r["defenses"] for r in reigns)
-        add("belt", "Belt Holder", _tier(d + 1, 1, 6, 11), f"Held the Belt {len(reigns)} time{'s' if len(reigns) != 1 else ''}, {d} successful defense{'s' if d != 1 else ''}.")
     since = lg.plate_rules()[0]
     plate_seasons = sum(1 for y in lg.years if y >= since and pid in lg.season(y).pids and lg.season(y).reg_final())
     if plate_seasons >= 5 and not plates:
@@ -1932,6 +1927,7 @@ def manager_detail(lg, pid):
                  "allplay_pct": s["allplay_pct"], "reg_record": s["reg_record"], "playoff_record": s["playoff_record"],
                  "plates": len(plates)},
         "plates": plates, "plate_close_calls": close,
+        "belt_years": belt_years(lg, pid), "belt_holder": lg.belt_as_of()["holder"] == pid,
         "seasons_table": [{k: v for k, v in r.items() if k not in ("teams",)} for r in s["rows"]],
         "finishes": [{"season": r["season"], "rank": r["finish"], "teams": r["teams"], "champion": r["finish"] == 1,
                       "last": r["season"] in plates, "plate": r["season"] in plates}
@@ -2318,5 +2314,26 @@ def trophies(lg):
         "record_book": record_book(lg),
         "playoff_history": playoff_history(lg),
         "plate": plate_report(lg),
+        "belt": belt_report(lg),
         "lore": {"trophy_name": lg.lore.get("trophy_name", ""), "sacko_name": lg.plate_name()},
     }
+
+
+def belt_report(lg):
+    """The champion's Belt: who holds it now and every handoff, newest first."""
+    now = lg.belt_as_of()
+    hist = [{k: h[k] for k in ("season", "pid", "team", "from", "record", "seed")} for h in reversed(lg.belt_history())]
+    return {"holder": now["holder"], "holder_season": now["holder_season"], "decided": now["decided"],
+            "how": HOW["belt"], "history": hist}
+
+
+def belt_years(lg, pid):
+    """[{title, through}] for each title the manager won: the Belt from that title until the next champion
+    (`through` = the season it was handed over in, null while they still hold it)."""
+    hist = lg.belt_history()
+    out = []
+    for i, h in enumerate(hist):
+        if h["pid"] == pid:
+            nxt = hist[i + 1]["season"] if i + 1 < len(hist) else None
+            out.append({"title": h["season"], "through": nxt})
+    return out

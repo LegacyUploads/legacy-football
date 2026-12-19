@@ -57,8 +57,9 @@ on award-card header strips and in broadcast mode. Everything else is sentence c
 - Every manager (pid) has a fixed identity color (12-color set, from `/api/history` `people[].color`), a monogram
   (`initials`, Barlow Condensed 700 on a disc of their color), and a Yahoo logo/avatar when one exists.
 - Avatar sizes: 20 (inline), 28 (tables), 40 (cards), 96 (profile hero). 2px ring in the manager's color.
-  The reigning champion gets a gold ring plus a small gold "1" badge; the Belt holder gets a belt glyph; the Plate
-  holder gets a plate glyph. Crests under 40px carry one badge (champion, then Plate, then Belt).
+  The reigning champion gets a gold ring plus the belt glyph (the Belt belongs to the reigning champion; tooltip
+  "Reigning champion: holds the Belt (2025 title)"); the Plate holder gets a plate glyph. Crests under 40px carry one
+  badge (the Belt first, then the Plate).
 - **No trophy imagery.** There is no physical trophy; the champion's reward is money. The label is "Champion" and the
   visuals are the manager, the team and the year (gold pennants, rafters banners). Good weekly awards use a gold star.
 - Fallback identity colors follow the engine's rule: no two people in the same season share a color; a replacement
@@ -73,7 +74,7 @@ Left sidebar (keep), collapsible to a 64px icon rail, groups:
 - **Home**
 - **This week:** The Weekly, Scoreboard
 - **Season:** Standings, Power Rankings, Playoff Odds, Weekly scoring (heat map), Team vs Team, Team schedule, Rosters, Players, Transactions, Draft
-- **History:** Managers, Hall of Champions, Record Book, Head-to-head, Rivalry grid, Luck Lab, Median scoring, Schedule swap, Elo & the Belt
+- **History:** Managers, Hall of Champions, Record Book, Head-to-head, Rivalry grid, Luck Lab, Median scoring, Schedule swap, Elo ratings
 - **League:** Teams and managers, Scoring settings
 
 A global season/week picker in the top bar persists across pages. Ctrl-K opens a quick search over pages and managers.
@@ -128,13 +129,14 @@ point in gold) → the chart → a collapsible "How it's calculated" → the tab
   35% to the surface, giant monogram watermark at ~6% opacity, 96px avatar, "Manager since 2015 · 12 seasons", team-name
   chips, title pennants) → KPI tiles → tabs: Overview (career-finish chart, trophy cabinet, nemesis/victim/rival cards,
   signature games, badges) · Seasons · Head-to-head · Records.
-- **Hall of Champions**: champion "rafters" (banner per year in the champion's color, a dimmer row for the Sacko), titles
-  by manager, Hall of Fame / Hall of Shame plaques, playoff appearance grid (manager × season, gold = title).
+- **Hall of Champions**: champion "rafters" (banner per year in the champion's color, a dimmer row for the Sacko), the
+  Belt lineage right under them (the current holder, each title as a handoff "from X to Y", newest first, back-to-back
+  holders and the longest hold), titles by manager, Hall of Fame / Hall of Shame plaques, playoff appearance grid (manager × season, gold = title).
 - **Record Book**: categories as segmented tabs; top 10 each; raw / era-adjusted toggle.
 - **Luck Lab**: dumbbell chart (actual wins vs xW) for a season, career luck table, unluckiest seasons ever, manager ×
   season luck heat map (diverging blue-gray-red).
-- **Elo & the Belt**: Elo lines (emphasis), current ranking, peaks, biggest upsets; Belt: current holder hero, reign
-  timeline, longest reign, most defenses.
+- **Elo ratings**: Elo lines (emphasis), current ranking, peaks, biggest upsets. (The weekly lineal Belt is gone: the
+  Belt belongs to the reigning champion and lives in the Hall of Champions.)
 
 ## The Plate (league punishment)
 
@@ -143,7 +145,7 @@ cover reading "I SUCK AT FANTASY FOOTBALL" that stays on their car for a year, t
 The display name comes from the API (`plate.name`, default "The Plate"); the word "Sacko" never appears in the UI.
 
 - **Glyph:** a small inline-SVG plate (rounded rectangle, two bolt dots, a line of lettering). On avatars it is a
-  badge at the top right (off-white plate, navy mark, black rim), alongside the champion trophy and the belt glyph,
+  badge at the top right (off-white plate, navy mark, black rim), alongside the reigning champion's belt glyph,
   with the tooltip "Has the Plate on their car (2025 season)". Shown for the current holder only.
 - **Plate visual:** an original plate in a black frame. Off-white plate, navy embossed lettering with the holder's name,
   the season small at the top, two bolts, and the frame's own text "I SUCK AT FANTASY FOOTBALL" along the bottom

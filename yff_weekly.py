@@ -39,7 +39,7 @@ from yff_stats import dgap, num, odds_pct, pair_dec, q, signed
 TONES = ("broadcast", "hype", "analyst", "roast", "friendly")
 DEFAULT_TONE = "roast"  # "Trash talk" in the app (semi-mean and harsh); "friendly" is "Light trash talk"
 _KIT_NAMES = ("JABS", "ROAST_BUT", "ROAST_LINING", "AWARD_ROAST", "HEAD_ROAST", "HEAD_SECOND_ROAST", "CEREMONY_ROAST",
-              "BIT_CONNECTORS", "FAV_GOOD", "FAV_BAD")
+              "BIT_CONNECTORS", "FAV_GOOD", "FAV_BAD", "BELT_CEREMONY")
 # The two trash-talk voices: "friendly" is yff_trash; "roast" is yff_trash with yff_harsh's lines on top.
 KITS = {"friendly": types.SimpleNamespace(**{k: getattr(T, k) for k in _KIT_NAMES}),
         "roast": types.SimpleNamespace(**{k: getattr(H, k, getattr(T, k)) for k in _KIT_NAMES})}
@@ -619,15 +619,23 @@ PLAYOFF = {
                     "hype": ["{n} played in the consolation bracket, but a W is a W!"], "analyst": ["{n} played a consolation bracket game."],
                     "roast": ["{n} played a consolation game, for pride and very little else."]},
 }
-BELT = {
-    "won": {"broadcast": ["{n} takes the Belt from {o}.", "The Belt changes hands: {n} has it now."],
-            "hype": ["AND NEW! {n} takes the Belt from {o}!"], "analyst": ["The Belt moves from {o} to {n}."],
-            "roast": ["{n} takes the Belt from {o}, who was getting comfortable."]},
-    "defended": {"broadcast": ["{n} keeps the Belt: defense No. {k} of this reign.", "{n} defended the Belt for the {kth} time this reign."],
-                 "hype": ["{n} defends the Belt! Defense No. {k} of this reign!"], "analyst": ["{n} keeps the Belt with defense {k} of the current reign."],
-                 "roast": ["The Belt stays with {n} for defense No. {k}. Somebody take it already."]},
-    "lost": {"broadcast": ["The loss also costs {n} the Belt after {k} week{ks}."], "hype": ["{n} loses the Belt after {k} week{ks}. Go get it back!"],
-             "analyst": ["{n}'s Belt reign ends after {k} week{ks}."], "roast": ["{n} loses the Belt after {k} week{ks}. Easy come, easy go."]},
+BELT = {  # the champion's Belt: held by the reigning champion (last season's title) until the next title is decided
+    "holder": {"broadcast": ["{n} starts the season with the Belt as the reigning {hs} champion.",
+                             "{n} carries the Belt into this season as the {hs} champion."],
+               "hype": ["{n} rolls in with the Belt, the reigning {hs} champ!"],
+               "analyst": ["{n} holds the Belt as the {hs} champion."]},
+    "defend": {"broadcast": ["{n} starts the title defense with a playoff win, the Belt still in hand.",
+                             "The reigning {hs} champion, {n}, keeps the Belt alive for another round."],
+               "hype": ["The champ is still standing! {n} keeps the Belt alive!"],
+               "analyst": ["{n}, the {hs} champion, advances with the Belt."]},
+    "fall": {"broadcast": ["{n}'s title defense is over; the Belt will go to a new champion.",
+                           "The reigning {hs} champion, {n}, is out, and the Belt changes hands this year."],
+             "hype": ["The champ is down! {n}'s Belt is up for grabs!"],
+             "analyst": ["{n}, the {hs} champion, is eliminated; the Belt will have a new holder."]},
+    "missed": {"broadcast": ["{n}, the {hs} champion, missed the playoffs; the Belt goes to a new champion this year.",
+                             "The Belt leaves {n}'s hands this year: the {hs} champion missed the playoffs."],
+               "hype": ["{n} missed the playoffs, so the Belt is up for grabs!"],
+               "analyst": ["{n}, the {hs} champion, missed the playoffs; the Belt will change hands."]},
 }
 UPSET = {"broadcast": ["Yahoo gave {n} a {wp} chance before kickoff.", "{n} won as a {wp} underdog, per the pregame odds."],
          "hype": ["{n} had a {wp} chance going in. Underdogs bite!", "{n} won with a {wp} pregame chance. Believe!"],
@@ -1099,25 +1107,19 @@ def manager_facts(wk, pid, recs):
             F(Fact("playoff", "out", numbers=[], round=label.lower(), weight=95, polarity="bad"))
     elif g["type"] == "consolation":
         F(Fact("playoff", "consolation", numbers=[], weight=40))
-    # the Belt
-    belt = lg.belt()
-    prior_weeks = [sw for sw in belt["after"] if sw < (wk.season, wk.week)]
-    holder_before = belt["after"][max(prior_weeks)] if prior_weeks else None
-    holder_after = lg.belt_holder(wk.season, wk.week)
-    if holder_before and holder_before != holder_after and holder_after == pid and holder_before == opp:
-        F(Fact("belt", "won", numbers=[], polarity="good"))
-    elif holder_before == pid and holder_after == pid:
-        reign = [r_ for r_ in belt["reigns"] if r_["pid"] == pid and (r_["from"]["season"], r_["from"]["week"]) <= (wk.season, wk.week)]
-        if reign:
-            k = sum(1 for f in belt["fights"] if f["holder"] == pid and (f["season"], f["week"]) <= (wk.season, wk.week)
-                    and (f["season"], f["week"]) >= (reign[-1]["from"]["season"], reign[-1]["from"]["week"]))
-            if k >= 1:
-                F(Fact("belt", "defended", numbers=[k], k=k, kth=ordinal(k), polarity="good", weight=55 if k % 3 == 0 or k == 1 else 30))
-    elif holder_before == pid and holder_after == opp:
-        reign = [r_ for r_ in belt["reigns"] if r_["pid"] == pid and (r_["from"]["season"], r_["from"]["week"]) < (wk.season, wk.week)]
-        if reign:
-            k = len([sw for sw in sorted(belt["after"]) if (reign[-1]["from"]["season"], reign[-1]["from"]["week"]) <= sw < (wk.season, wk.week)])
-            F(Fact("belt", "lost", numbers=[k], k=k, ks="s" if k != 1 else "", polarity="bad"))
+    # the champion's Belt: a one-liner for the holder once a season, and once per playoff run
+    hb = lg.belt_as_of(wk.season, wk.week - 1)
+    if hb["holder"] == pid and hb["holder_season"] and hb["holder_season"] < wk.season:
+        kw_b = dict(hs=hb["holder_season"])
+        if g["type"] == "regular":
+            if wk.week == min(sv.final_weeks or [wk.week]):
+                F(Fact("belt", "holder", numbers=[hb["holder_season"]], weight=30, **kw_b))
+        else:
+            post = [x["week"] for x in sv.games if x["type"] != "regular" and pid in (x["a"], x["b"])]
+            if post and wk.week == min(post) and sv.round_label(g) != "Final":
+                kind = "missed" if g["type"] == "consolation" else ("defend" if result == "W" else "fall")
+                F(Fact("belt", kind, numbers=[hb["holder_season"]], weight=85,
+                       polarity="good" if kind == "defend" else "bad", **kw_b))
     # upset (pregame win probability)
     if result == "W":
         wp, src = S.pregame_wp(lg, g, pid)
@@ -1764,7 +1766,7 @@ def _secondary_pools(wk, pid, facts, chosen):
         elif f.type == "streak":
             pool = {"win": "streak_w", "loss": "streak_l", "snap_w": "snap", "snap_l": "skid_over"}[f.kind]
         elif f.type == "belt":
-            pool = "belt_" + f.kind
+            pool = {"holder": "belt_holder", "defend": "belt_keep", "fall": "belt_drop", "missed": "belt_drop"}.get(f.kind)
         elif f.type in ("plate_clinched", "plate_holder") or (f.type == "plate_odds" and f.kind != "down"):
             pool = "plate"
         elif f.type == "plate_escape" or (f.type == "plate_odds" and f.kind == "down"):
@@ -2297,7 +2299,6 @@ HEAD_SECOND = {
     "low": ["{T} stumbles at {s}", "{T} stalls at {s}", "{T} is stuck at {s}"],
     "blowout": ["{W} routs {L} by {m}", "{W} beats {L} by {m}"],
     "nail": ["{W} edges {L} by {m}", "{W} survives {L} by {m}"],
-    "belt": ["{W} takes the Belt from {L}", "the Belt goes to {W}"],
     "plate": ["{L} gets {pm}", "{pm} goes to {L}"],
     "plate_repeat": ["{L} keeps {pm}", "{pm} stays with {L}"],
 }
@@ -2310,7 +2311,7 @@ def _names(xs):
 def headline(wk, awards, mf, target, belt_change, ceremony):
     """(headline of 70 characters or fewer, pattern id, numbers). Priority: the Plate decided, the title
     decided, clinches and eliminations, league records, a big upset (winner's pregame odds 25% or less),
-    then the top score; a second clause adds the low score, a blowout, a nail-biter or the Belt."""
+    then the top score; a second clause adds the low score, a blowout or a nail-biter."""
     by = {a["id"]: a for a in awards}
     pname = wk.lg.plate_name()
     pm = S.plate_mid(pname)
@@ -2383,8 +2384,6 @@ def headline(wk, awards, mf, target, belt_change, ceremony):
         ws, ls, mt, dd = S.pair_text(nb["info"]["ws"], nb["info"]["ls"])
         if dgap(nb["info"]["ws"], nb["info"]["ls"], dd) < 2:
             opts.append(("nail", dict(W=wk.name(nb["pid"]), L=wk.name(nb["info"]["opp"]), m=mt), [dgap(nb["info"]["ws"], nb["info"]["ls"], dd)], nb["pid"]))
-    if belt_change and belt_change[0] not in subj and belt_change[1] not in subj:
-        opts.append(("belt", dict(W=wk.name(belt_change[0]), L=wk.name(belt_change[1])), [], belt_change[0]))
     if opts:
         k0 = rot % len(opts)
         seconds += opts[k0:] + opts[:k0]
@@ -2422,7 +2421,7 @@ LEDE_LOW = {"broadcast": ["{T} had a rough afternoon too: {s} points, {rk} of {N
 
 def lede(wk, awards, gotw, target, belt_change, ceremony):
     """Two or three sentences: the top score, the week's roast target (superlatives only if earned), then
-    the money, the Plate, the Game of the Week or the Belt."""
+    the money, the Plate or the Game of the Week."""
     by = {a["id"]: a for a in awards}
     v = wk.voice
     out, nums = [], []
@@ -2473,8 +2472,6 @@ def lede(wk, awards, gotw, target, belt_change, ceremony):
             out.append(third)
             third = None
         nums += [gotw["ap"], gotw["bp"]]
-    elif belt_change:
-        third = f"The Belt changed hands: {wk.name(belt_change[0])} took it from {wk.name(belt_change[1])}."
     if third and v.book.claim(third):
         out.append(third)
     return " ".join(out[:3]), nums
@@ -2536,12 +2533,7 @@ def build_weekly(lg, season, week=None, tone=DEFAULT_TONE):
     mf = {pid: manager_facts(wk, pid, recs) for pid in wk.score}
     target = roast_targets(lg, wk.season, wk.week).get(wk.week)
     awards = S._week_awards_cached(lg, wk.season, wk.week)
-    belt_before = None
-    prior = [sw for sw in lg.belt()["after"] if sw < (wk.season, wk.week)]
-    if prior:
-        belt_before = lg.belt()["after"][max(prior)]
-    belt_after = lg.belt_holder(wk.season, wk.week)
-    belt_change = (belt_after, belt_before) if belt_before and belt_after != belt_before else None
+    belt_change = None  # the weekly lineal Belt is gone; the Belt is the champion's (belt_ceremony)
     gotw = pick_gotw(wk)
     names = wk.entity_names()
     checks = []
@@ -2613,6 +2605,9 @@ def build_weekly(lg, season, week=None, tone=DEFAULT_TONE):
                            "ap_proj": g.get("ap_proj"), "bp_proj": g.get("bp_proj"), "a_wp": g.get("a_wp"), "b_wp": g.get("b_wp"),
                            "winner": win if g["ap"] != g["bp"] else None, "text": text})
     cer, cer_nums = plate_ceremony(wk)
+    bcer, bcer_nums = belt_ceremony(wk)
+    if bcer:
+        checks.append(("belt_ceremony.text", bcer["text"], bcer_nums))
     head, pattern, hn = headline(wk, awards, mf, target, belt_change, cer)
     checks.append(("headline", head, hn))
     led, ln = lede(wk, awards, gotw, target, belt_change, cer)
@@ -2652,7 +2647,7 @@ def build_weekly(lg, season, week=None, tone=DEFAULT_TONE):
         "season": wk.season, "week": wk.week, "final": wk.final, "has_rosters": wk.lu is not None, "tone": wk.tone,
         "headline": head, "headline_pattern": pattern, "lede": led, "scoreboard": scoreboard, "gotw": gotw_out,
         "awards": award_out, "power": power_out, "playoff_picture": pp, "records_watch": rw, "rivalry_notes": rv,
-        "on_this_day": otd, "transactions": tx, "managers": man_list, "plate_watch": pwatch, "plate_ceremony": cer,
+        "on_this_day": otd, "transactions": tx, "managers": man_list, "plate_watch": pwatch, "plate_ceremony": cer, "belt_ceremony": bcer,
         "plate": lg.plate_as_of(wk.season, wk.week), "purse": lg.purse(wk.season),
         "award_tally": sorted(({"pid": p, "good": t["good"], "shame": t["shame"]} for p, t in tally.items()),
                               key=lambda r: (-r["good"], r["shame"], r["pid"])),
@@ -2792,6 +2787,93 @@ def plate_ceremony(wk):
         text = text.rsplit(". ", 1)[0] + "."
     return {"pid": loser, "from": prev, "text": text, "season": wk.season, "repeat": prev == loser,
             "first": prev is None, "name": pname}, nums
+
+
+BELT_CEREMONY = {  # 40-80 words, the week the title is decided
+    "broadcast": {
+        "handoff": ["{N} beats {O} {ws}-{ls} for the {season} title and takes the Belt from {P}, who held it as last year's "
+                    "champion. {N} went {rec} in the regular season as the No. {seed} seed. The Belt stays with {N} until next "
+                    "season's champion is decided.",
+                    "The Belt changes hands. {N} wins the {season} title with a {ws}-{ls} win over {O} and takes the Belt from "
+                    "{P}. A {rec} regular season and the No. {seed} seed ended with a championship, and a year as the league's "
+                    "reigning champion."],
+        "repeat": ["{N} beats {O} {ws}-{ls} for the {season} title and keeps the Belt: back-to-back championships. {N} went {rec} "
+                   "in the regular season as the No. {seed} seed. The Belt stays put for another year, until next season's "
+                   "champion is decided.",
+                   "Back-to-back. {N} wins the {season} title, {ws}-{ls} over {O}, and holds on to the Belt. A {rec} regular season "
+                   "and the No. {seed} seed, and a second straight year as the league's reigning champion."],
+        "first": ["{N} beats {O} {ws}-{ls} for the {season} title and becomes the first holder of the Belt. {N} went {rec} in the "
+                  "regular season as the No. {seed} seed. The Belt stays with {N} until next season's champion is decided.",
+                  "The first Belt in league history goes to {N}, who wins the {season} title with a {ws}-{ls} win over {O}. "
+                  "A {rec} regular season and the No. {seed} seed, and the first name in the Belt's lineage."]},
+    "hype": {
+        "handoff": ["NEW CHAMPION! {N} beats {O} {ws}-{ls} for the {season} title and rips the Belt away from {P}! A {rec} "
+                    "regular season, the No. {seed} seed, and now the Belt! What a run, and what a finish! {P}, it's time to "
+                    "hand it over!",
+                    "The Belt has a new home! {N} takes the {season} title, {ws}-{ls} over {O}, and the Belt from {P}! From the "
+                    "No. {seed} seed after a {rec} regular season, all the way to the top! Champion!"],
+        "repeat": ["BACK-TO-BACK! {N} beats {O} {ws}-{ls} for the {season} title and keeps the Belt! A {rec} regular season, the "
+                   "No. {seed} seed, and another championship! Nobody can take it away! Dynasty talk starts now!",
+                   "{N} does it again! {ws}-{ls} over {O} for the {season} title, and the Belt stays home! {rec} in the regular "
+                   "season, the No. {seed} seed, and two straight championships! Incredible!"],
+        "first": ["HISTORY! {N} beats {O} {ws}-{ls} for the {season} title and becomes the first holder of the Belt! A {rec} "
+                  "regular season, the No. {seed} seed, and the first name in the lineage! What a moment for {N}!",
+                  "The first Belt ever goes to {N}! A {ws}-{ls} win over {O} for the {season} title caps a {rec} regular season "
+                  "from the No. {seed} seed! Champion, and first holder of the Belt!"]},
+    "analyst": {
+        "handoff": ["{season} title: {N} over {O}, {ws}-{ls}. The Belt passes from {P}, the previous champion, to {N}. {N}'s "
+                    "path: a {rec} regular season, the No. {seed} seed, then the playoff bracket. {N} holds the Belt until the "
+                    "next title is decided.",
+                    "Final: {N} {ws}, {O} {ls}. {N} is the {season} champion and the new holder of the Belt, which moves from "
+                    "{P}. Regular season {rec}, seeded No. {seed}. The Belt follows the reigning champion."],
+        "repeat": ["{season} title: {N} over {O}, {ws}-{ls}. The Belt stays with {N}, the previous champion: consecutive titles. "
+                   "Path: a {rec} regular season and the No. {seed} seed. {N} holds the Belt until the next title is decided.",
+                   "Final: {N} {ws}, {O} {ls}. {N} repeats as champion and keeps the Belt. Regular season {rec}, seeded No. "
+                   "{seed}. Back-to-back titles are the Belt's longest possible hold in a single handoff."],
+        "first": ["{season} title: {N} over {O}, {ws}-{ls}. {N} is the first holder of the Belt. Path: a {rec} regular season and "
+                  "the No. {seed} seed. {N} holds the Belt until the next title is decided.",
+                  "Final: {N} {ws}, {O} {ls}. {N} is the {season} champion and the first name in the Belt's lineage. Regular "
+                  "season {rec}, seeded No. {seed}."]},
+}
+
+
+BELT_CEREMONY_CLOSE = {
+    "broadcast": "The lineage in the Hall of Champions gets a new line, and every other manager gets a full season to try to take it away.",
+    "hype": "The whole league is chasing {N} now, and the Belt is the prize everybody wants! What a season!",
+    "analyst": "The Belt changes hands only when a new title is decided, so the next chance to take it comes at the end of next season's playoffs.",
+    "friendly": "Everybody else has a full offseason to plan the takeover, and {N} has a full offseason to gloat.",
+    "roast": "The rest of the league gets a full offseason to think about how this happened, and to stop letting it happen.",
+}
+
+
+def belt_ceremony(wk):
+    """40-80 words in the week the title is decided: the Belt goes to the new champion."""
+    sv, lg = wk.sv, wk.lg
+    ch = sv.champion()
+    if not ch or sv.title_week() != wk.week or not wk.final:
+        return None, []
+    hist = [h for h in lg.belt_history() if h["season"] == wk.season]
+    prev = hist[0]["from"] if hist else None
+    g = sv.title_game()
+    if not g or ch not in (g["a"], g["b"]):
+        g = wk.game_of(ch)
+    me, opp, op, _, _ = S.side(g, ch)
+    ws, ls, mt, dd = S.pair_text(max(me, op), min(me, op))
+    st = sv.standings(sv.reg_weeks)[ch]["record"]
+    seed = sv.seeds_final().get(ch)
+    kind = "first" if prev is None else "repeat" if prev == ch else "handoff"
+    kw = dict(N=wk.name(ch), O=wk.name(opp), P=wk.name(prev) if prev else "", season=wk.season, ws=ws, ls=ls, m=mt,
+              rec=rec_str(st), seed=seed if seed is not None else "")
+    nums = [me, op, dgap(max(me, op), min(me, op), dd), wk.season] + rec_nums(st) + ([seed] if seed else [])
+    tpls = wk.kit.BELT_CEREMONY[kind] if wk.kit else BELT_CEREMONY.get(wk.tone, BELT_CEREMONY["broadcast"])[kind]
+    text = wk.voice.pick("belt-ceremony-" + kind, tpls, "belt", lambda x: _fmt(x, **kw)) or _fmt(tpls[0], **kw)
+    if wc(text) < 40:  # the short phrasings get the tone's closing line
+        text += " " + _fmt(BELT_CEREMONY_CLOSE.get(wk.tone, BELT_CEREMONY_CLOSE["broadcast"]), **kw)
+    if wk.banned_hit([ch, prev] if prev else [ch], text):
+        text = f"{wk.name(ch)} wins the {wk.season} title and the Belt."
+    while wc(text) > 80 and ". " in text:
+        text = text.rsplit(". ", 1)[0] + "."
+    return {"pid": ch, "from": prev, "text": text, "season": wk.season}, nums
 
 
 def playoff_picture(wk):
@@ -3026,7 +3108,7 @@ def _preview(lg, wk):
            "awards": [], "power": [], "playoff_picture": {"clinched": [], "eliminated": [], "bubble": [], "swings": [], "text": ""},
            "records_watch": [], "rivalry_notes": [], "on_this_day": None, "transactions": [], "managers": mans,
            "award_tally": [], "roast_target": None, "commissioner_note": "", "data": {"M": True},
-           "plate_watch": pwatch, "plate_ceremony": None, "plate": lg.plate_as_of(wk.season, wk.week),
+           "plate_watch": pwatch, "plate_ceremony": None, "belt_ceremony": None, "plate": lg.plate_as_of(wk.season, wk.week),
            "purse": lg.purse(wk.season)}
     checks.append(("headline", head, [wk.week]))
     checks.append(("lede", out["lede"], [wk.week]))
@@ -3085,6 +3167,8 @@ def to_markdown(w, lg):
             lines += [f"## {title}", ""] + [f"- {r['text']}" for r in w[key]] + [""]
     if w.get("plate_ceremony"):
         lines += [f"## {w['plate_ceremony'].get('name', 'The Plate')}", "", w["plate_ceremony"]["text"], ""]
+    if w.get("belt_ceremony"):
+        lines += ["## The Belt", "", w["belt_ceremony"]["text"], ""]
     if w.get("plate_watch"):
         lines += [f"## {(w.get('plate') or {}).get('name', 'The Plate')} watch", "", w["plate_watch"]["text"], ""]
     if w.get("on_this_day"):

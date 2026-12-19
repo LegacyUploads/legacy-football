@@ -394,6 +394,8 @@ def api(path, body):
         for s in out["seasons"]:
             s["plate"] = losers.get(int(s["season"]))
         out["plate"] = lg.plate_as_of()
+        b = lg.belt_as_of()
+        out["belt"] = {"holder": b["holder"], "holder_season": b["holder_season"]}
         return out
     if path == "/api/lore":
         lk = _league_key(body.get("league"))

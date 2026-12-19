@@ -1,4 +1,4 @@
-// pages-history.js - Managers, Manager profile, Hall of Champions, Record Book, Luck Lab, Elo & the Belt.
+// pages-history.js - Managers, Manager profile, Hall of Champions, Record Book, Luck Lab, Elo ratings.
 // Each page uses its 1.4 endpoint when it's there and falls back to what league history can show.
 
 // ============================================================ shared: career numbers from history
@@ -91,9 +91,13 @@ function profileOverview(M, pid) {
   const chart = (M.finishes || []).length ? panel("Career finishes", careerFinish(M.finishes, {spots, frac: .5}) + legendHtml([[C.gold, "Title"], [C.neg, `Got ${inSentence(plateName())}`], [C.ink2, "Other finish"]]), {sub: "Final standings, 1st at the top"}) : "";
   // Honors: titles and Plates (no trophy art: there's no physical trophy)
   const seen = new Set(), uniq = (M.trophies || []).filter(t => { const key = t.season + "|" + t.name; if (seen.has(key)) return false; seen.add(key); return true; });
-  const items = [...uniq.map(t => ({...t, kind: t.name === "Champion" ? "gold" : ""})),
-                 ...(M.plates || []).map(y => ({season: y, name: plateName(), kind: "plate"}))].sort((a, b) => a.season - b.season);
-  const cab = items.length ? panel("Honors", `<div class="cabinet">${items.map(t => `<div class="cab ${t.kind}">${t.kind === "plate" ? icon("plate") : ""}<span class="cab-y">${esc2(t.season)}</span><b>${esc2(t.name)}</b></div>`).join("")}</div>`)
+  // Belt years: the Belt goes with each title and stays until the next champion is decided
+  const beltYrs = (M.belt_years || []).map(b => ({season: b.through ? `${b.title}–${String(b.through).slice(2)}` : `${b.title}–now`, sortKey: b.title + .5,
+                                                 name: "Belt", kind: "gold belt", tip: b.through ? `Held the Belt from the ${b.title} title until the ${b.through} title` : `Holds the Belt (${b.title} title)`}));
+  const items = [...uniq.map(t => ({...t, kind: t.name === "Champion" ? "gold" : ""})), ...beltYrs,
+                 ...(M.plates || []).map(y => ({season: y, name: plateName(), kind: "plate"}))].sort((a, b) => (a.sortKey ?? a.season) - (b.sortKey ?? b.season));
+  const cab = items.length ? panel("Honors", `<div class="cabinet">${items.map(t => `<div class="cab ${t.kind}"${t.tip ? " " + tipAttr(t.tip) : ""}>${t.kind === "plate" ? icon("plate") : t.name === "Belt" ? icon("belt") : ""}<span class="cab-y">${esc2(t.season)}</span><b>${esc2(t.name)}</b></div>`).join("")}</div>`,
+                                   {sub: (M.belt_years || []).length ? `Belt years: ${(M.belt_years || []).map(b => b.title).join(", ")} titles` : ""})
     : panel("Honors", `<p class="note">No titles yet.</p>`);
   const cc = M.plate_close_calls || [];
   const plateNote = !plateActiveFor(seasonNums().slice(-1)[0]) && !(M.plates || []).length ? "" : `<p class="note">${icon("plate")}${(M.plates || []).length ? `Had ${esc2(inSentence(plateName()))} ${plural(M.plates.length, "time")} (${M.plates.join(", ")}). ` : `Has never had ${esc2(inSentence(plateName()))}. `}${cc.length ? `Close calls: ${cc.join(", ")}, one spot above it.` : "No close calls."}</p>`;
@@ -162,6 +166,27 @@ function managerFromHistory(pid) {
 }
 
 // ============================================================ Hall of Champions
+// The Belt's lineage: each title is a handoff from the previous champion, newest first
+function beltLineage(T) {
+  const B = T && T.belt, hist = (B && B.history) || [];
+  if (!hist.length) return "";
+  const old = hist.slice().reverse();   // oldest first, for runs
+  let best = null, run = null;
+  old.forEach((h, i) => { if (run && run.pid === h.pid && old[i - 1].season === h.season - 1) { run.n++; run.to = h.season; } else { run = {pid: h.pid, n: 1, from: h.season, to: h.season}; }
+                          if (!best || run.n > best.n || (run.n === best.n && run.to > best.to)) best = {...run}; });
+  const b2b = old.filter((h, i) => i > 0 && h.pid === old[i - 1].pid && old[i - 1].season === h.season - 1);
+  const rec = r => r ? `${r.w}-${r.l}${r.t ? "-" + r.t : ""}` : "";
+  const rows = hist.map(h => `<div class="lrow"><div class="rowl"><span class="rankno sm">${esc2(h.season)}</span>${h.from === h.pid ? `<span class="small">kept by</span>` : h.from ? `${avatar(h.from, 28, {champ: false, plate: false})}<span class="small">from <b>${esc2(pname(h.from))}</b> to</span>` : `<span class="small">first holder:</span>`}${mchip(h.pid, {season: h.season, size: 28, primary: "name"})}</div>
+      <span class="end"><span class="small">${h.from === h.pid ? "back-to-back · " : ""}${rec(h.record)}${h.seed ? ` · No. ${h.seed} seed` : ""}</span></span></div>`).join("");
+  const holder = B.holder;
+  const tiles = `<div class="bh-stats">${holder ? `<div><span class="small">Holds it now</span><b>${esc2(pname(holder))}</b><span class="small">${esc2(B.holder_season)} title</span></div>` : ""}
+      ${best ? `<div><span class="small">Longest hold</span><b>${esc2(pname(best.pid))}</b><span class="small">${plural(best.n, "straight title")} (${best.from}${best.to !== best.from ? "–" + best.to : ""})</span></div>` : ""}
+      <div><span class="small">Back-to-back</span><b>${b2b.length ? b2b.map(h => esc2(pname(h.pid)) + " " + h.season).join(", ") : "Never"}</b><span class="small">${plural(b2b.length, "repeat")}</span></div></div>`;
+  return `<section class="belt-hero" id="belt-lineage" style="--c:${holder ? idColor(holder) : "var(--gold)"}">${holder ? avatar(holder, 96, {label: true}) : ""}
+      <div><div class="eyebrow">The Belt</div><h2>${holder ? esc2(pname(holder)) : "Unclaimed"}</h2>
+      <p class="muted">The reigning champion holds the Belt until the next title is decided, then hands it over.</p></div>${tiles}</section>` +
+    panel("Belt lineage", `<div class="lrows">${rows}</div>`, {sub: "Each title hands the Belt to the new champion, newest first"});
+}
 async function pgTrophies() {
   const r = await settle(getTrophies()), T = r.ok ? r.v : null;
   const champs = T && T.champions ? T.champions.slice().sort((a, b) => a.season - b.season)
@@ -198,7 +223,7 @@ async function pgTrophies() {
       ppl.map(p => `<tr><th>${mname(p.id, 24)}</th>${yrs.map(y => { const s = app[p.id] && app[p.id].has(y), ch = champOf[y] === p.id, inn = inSeason(p.id, y), open = openY.includes(y);
         if (open && !ch) return `<td class="ag ${s ? "p" : inn ? "m" : "x"}" ${tipAttr(`${p.name}, ${y}: ${s ? "in the playoffs" : inn ? "season in progress" : "not in the league"}`)}>${s ? "●" : inn ? "–" : ""}</td>`;
         return `<td class="ag ${ch ? "t" : s ? "p" : inn ? "m" : "x"}" ${tipAttr(`${p.name}, ${y}: ${ch ? "champion" : s ? "made the playoffs" : inn ? "missed the playoffs" : "not in the league"}`)}>${ch ? "◆" : s ? "●" : inn ? "○" : ""}</td>`; }).join("")}<td class="num"><b>${app[p.id]?.size || 0}</b></td></tr>`).join("")}</tbody></table></div></section>`;
-  return pageHead({eyebrow: `History · ${yrs[0]}–${yrs[yrs.length - 1]}`, title: "Hall of Champions", headline}) + rafters + `<div class="two tr-two">${titles}${grid}</div>` + halls;
+  return pageHead({eyebrow: `History · ${yrs[0]}–${yrs[yrs.length - 1]}`, title: "Hall of Champions", headline}) + rafters + beltLineage(T) + `<div class="two tr-two">${titles}${grid}</div>` + halls;
 }
 
 // The Plate: the room's centerpiece. A framed plate with the holder's name, the handoffs newest first, then the records.
@@ -306,41 +331,20 @@ async function pgLuck() {
             ["Lucky win / unlucky loss", "A win while scoring below that week's median, or a loss while scoring above it."], ["Other seasons", "The career table, the worst seasons and the heat map are worked out in the page from every final score, with the same formula."]]);
 }
 
-// ============================================================ Elo & the Belt
+// ============================================================ Elo ratings
 let ELO_SEL = null;
 async function pgElo() {
-  const r = await settle(getElo()), head0 = pageHead({eyebrow: "History · Elo & the Belt", title: "Elo & the Belt"});
-  if (!r.ok) return head0 + unavailable(r.e, "Elo ratings and the Belt");
-  const E = r.v, cur = (E.current || []).slice().sort((a, b) => a.rank - b.rank), belt = E.belt || {};
-  if (belt.holder) ROLES.belt = belt.holder;
+  const r = await settle(getElo()), head0 = pageHead({eyebrow: "History · Elo ratings", title: "Elo ratings"});
+  if (!r.ok) return head0 + unavailable(r.e, "Elo ratings");
+  const E = r.v, cur = (E.current || []).slice().sort((a, b) => a.rank - b.rank);
   const sel = ELO_SEL && E.series[ELO_SEL] ? ELO_SEL : cur[0] && cur[0].pid;
-  const reigns = (belt.reigns || []), curReign = reigns[reigns.length - 1];
-  const keys = [...new Set(Object.values(E.series || {}).flatMap(s => s.map(e => e.season * 100 + e.week)))].sort((a, b) => a - b);
-  const headline = cur.length ? `<b>${esc2(pname(cur[0].pid))}</b> is the top-rated manager (${fmt(cur[0].elo, 0)}).${belt.holder ? ` <b>${esc2(pname(belt.holder))}</b> holds the Belt${curReign ? ` with ${plural(curReign.defenses, "defense")}` : ""}.` : ""}` : "";
-  const beltHero = belt.holder ? `<section class="belt-hero" style="--c:${idColor(belt.holder)}">${avatar(belt.holder, 96, {belt: true, label: true})}
-      <div><div class="eyebrow">The Belt</div><h2>${esc2(pname(belt.holder))}</h2>
-      <p class="muted">${curReign ? `Holder since ${curReign.from.season} week ${curReign.from.week} · ${plural(curReign.defenses, "successful defense")}` : ""}</p></div>
-      <div class="bh-stats">${belt.longest ? `<div><span class="small">Longest reign</span><b>${esc2(pname(belt.longest.pid))}</b><span class="small">${plural(reignLen(belt.longest, keys), "week")}</span></div>` : ""}
-        ${belt.most_defenses ? `<div><span class="small">Most defenses</span><b>${esc2(pname(belt.most_defenses.pid))}</b><span class="small">${belt.most_defenses.defenses} in one reign</span></div>` : ""}</div></section>` : "";
+  const headline = cur.length ? `<b>${esc2(pname(cur[0].pid))}</b> is the top-rated manager (${fmt(cur[0].elo, 0)}).` : "";
   const picker = `<div class="chips-pick" role="group" aria-label="Highlight a manager">${cur.map(c => `<button type="button" class="pick${c.pid === sel ? " on" : ""}" data-elo="${esc2(c.pid)}" aria-pressed="${c.pid === sel}">${avatar(c.pid, 20)}${esc2(pname(c.pid))}</button>`).join("")}</div>`;
   const chart = panel("Elo ratings over time", picker + `<div class="chart-scroll">${eloLines(E.series, {sel})}</div>`, {sub: "Hover a line or pick a manager", info: infoBtn("Elo", "Everyone starts at 1500. Each game moves ratings by up to 20 points, more for an upset. Each new season pulls everyone 30% of the way back toward 1500. Playoff and consolation games count.")});
   const rank = panel("Current ratings", `<div class="tablewrap" style="max-height:none;border:0"><table><thead><tr><th class="num">#</th><th>Manager</th><th class="num">Elo</th><th class="num">Peak</th></tr></thead><tbody>${
     cur.map(c => { const pk = (E.peaks || []).find(p => p.pid === c.pid); return `<tr><td class="num">${c.rank}</td><td>${mchip(c.pid, {size: 28, primary: "name"})}</td><td class="num"><b>${fmt(c.elo, 0)}</b></td><td class="num">${pk ? `${fmt(pk.elo, 0)} <span class="small">${pk.season}</span>` : "—"}</td></tr>`; }).join("")}</tbody></table></div>`, {cls: "flush-tbl"});
   const ups = panel("Biggest upsets", (E.upsets || []).length ? `<div class="lrows">${E.upsets.slice(0, 8).map(u => `<div class="lrow"><div class="rowl"><span class="duo">${avatar(u.winner, 28)}${avatar(u.loser, 28)}</span><div><b>${esc2(pname(u.winner))}</b> over ${esc2(pname(u.loser))}<div class="small">${esc2(u.text || "")}</div></div></div><span class="end"><span class="small">${u.season} wk ${u.week}</span><b class="tnum">${fmt(u.elo_gap, 0)}</b></span></div>`).join("")}</div>` : `<p class="note">No upsets recorded.</p>`, {sub: "by Elo gap"});
-  // reign timeline: gray segments, the selected manager's reigns in gold
-  const pos = k => { const i = keys.findIndex(x => x >= k); return (i < 0 ? keys.length : i) / Math.max(1, keys.length); };
-  const timeline = reigns.length ? panel("Belt reigns", `<div class="reigns" role="list">${reigns.map((x, i) => { const a = pos(x.from.season * 100 + x.from.week), b = x.to ? pos(x.to.season * 100 + x.to.week) : 1;
-      return `<span role="listitem" class="rg${x.pid === sel ? " on" : ""}" style="left:${100 * a}%;width:${Math.max(.4, 100 * (b - a))}%" ${tipAttr(`${pname(x.pid)}: ${x.from.season} wk ${x.from.week} to ${x.to ? x.to.season + " wk " + x.to.week : "now"}, ${plural(x.defenses, "defense")}`)}></span>`; }).join("")}</div>
-      <div class="reign-x"><span>${keys.length ? Math.floor(keys[0] / 100) : ""}</span><span>${keys.length ? Math.floor(keys[keys.length - 1] / 100) : ""}</span></div>
-      <p class="note">${plural(reigns.length, "reign")}. Gold: ${esc2(pname(sel))}'s reigns. Hover a segment for the dates.</p>`) : "";
-  return {html: pageHead({eyebrow: "History · Elo & the Belt", title: "Elo & the Belt", headline}) + beltHero + chart + timeline + `<div class="two">${rank}${ups}</div>` +
-      howBox([["Elo", "Start 1500, K = 20, expected result E = 1/(1 + 10^((Rb − Ra)/400)). Each new season pulls ratings 30% back toward 1500. Playoff and consolation games count."],
-              ["The Belt", "The first week of the first season goes to that week's top scorer. After that the holder's game is the title fight: a loss passes the Belt; a tie or a bye keeps it."]]),
+  return {html: pageHead({eyebrow: "History · Elo ratings", title: "Elo ratings", headline}) + chart + `<div class="two">${rank}${ups}</div>` +
+      howBox([["Elo", "Start 1500, K = 20, expected result E = 1/(1 + 10^((Rb − Ra)/400)). Each new season pulls ratings 30% back toward 1500. Playoff and consolation games count."]]),
     after: el => el.querySelectorAll("[data-elo]").forEach(b => b.onclick = () => { ELO_SEL = b.dataset.elo; rerender(); })};
-}
-// weeks a reign lasted, counted on the weeks that were actually played
-function reignLen(x, keys) {
-  if (!x || !x.from) return 0;
-  const a = keys.indexOf(x.from.season * 100 + x.from.week), b = x.to ? keys.indexOf(x.to.season * 100 + x.to.week) : keys.length - 1;
-  return a < 0 || b < 0 ? (x.defenses || 0) + 1 : Math.max(1, b - a + 1);
 }

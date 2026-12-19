@@ -56,12 +56,14 @@ Input `{league, refresh?}`. Output as today plus these additions (all optional, 
                 "gotw": false, "ap_proj": 112.0, "bp_proj": 104.5, "a_wp": 0.61, "b_wp": 0.39}],
   "finishes": [{"season": "2025", "pid": "pid", "team": "...", "rank": 1, "finished": true}],
   "plate": {"name": "The Plate", "active": true, "holder": "pid", "holder_season": 2025, "decided": true, "since": 2015,
-            "text": "A license plate cover that says \"I suck at Fantasy Football\". ..."}
+            "text": "A license plate cover that says \"I suck at Fantasy Football\". ..."},
+  "belt": {"holder": "pid", "holder_season": 2025}
 }
 ```
 
 `seasons[].plate` is that season's Plate loser (section 10), null while its regular season is unfinished or before
-the first Plate season. Top-level `plate` is the holder as of now.
+the first Plate season. Top-level `plate` is the holder as of now. Top-level `belt` is the reigning champion, who holds
+the Belt (section 15); the UI's belt glyph marks only this manager.
 
 `color` is the manager's fixed identity color (one of 12). People are taken in order of first appearance and each
 gets the lowest of the 12 slots not held by anyone whose seasons overlap theirs, so no two people in the same season
@@ -92,9 +94,10 @@ records, all-play, luck, streaks, power, odds, Elo, the Belt and the Plate are a
              "plate_clinched": false, "plate_safe": true,
              "seed_dist": [0.41, 0.30, 0.18, 0.08, 0.03],
              "text": {"playoff": "97%", "bye": "41%", "title": "28%", "last": "<1%"}},
-    "elo": 1588.2, "belt": false, "plate_holder": false
+    "elo": 1588.2, "plate_holder": false
   }],
   "plate": {"name": "The Plate", "active": true, "holder": "pid", "holder_season": 2025, "decided": false, "since": 2015, "text": "..."},
+  "belt": {"holder": "pid", "holder_season": 2025, "decided": false},
   "purse": {"season": 2026, "buy_in": 100, "teams": 12, "pot": 1200, "payouts": [700, 400, 100], "results": null},
   "power_history": [{"week": 1, "ranks": {"pid": 3}}],
   "odds_history":  [{"week": 6, "playoff": {"pid": 0.55}}],
@@ -117,7 +120,7 @@ Formulas (show `how` in an info popover in the UI):
   (section 10). 1/0 once the regular season is final. `plate_clinched` / `plate_safe` are on records alone (section 10).
 - **Playoff odds**: 10,000 simulations of the remaining regular season and playoffs. Each weekly score ~ Normal(μ, σ), with μ = (n·team mean + k·league mean)/(n + k), k = 3, and σ = the league's pooled weekly standard deviation. Use Yahoo projections for the current week when present. Seed by record, then points for. Use the league's own playoff team count; byes when the bracket needs them. Use a fixed random seed per (season, week) so results are repeatable. For finished seasons, odds are 1/0 from what happened.
 - **Elo**: start 1500, K = 20, expected E = 1/(1 + 10^((Rb − Ra)/400)); each new season pull ratings 30% back toward 1500. Playoff and consolation games count.
-- **Belt**: the first week of the first season goes to that week's top scorer; after that, the holder's game is the title fight; a loss passes the belt; a tie or a bye keeps it.
+- **Belt**: the reigning champion's (section 15). `belt` is the holder as of that week; there is no per-team belt field and no weekly Belt.
 
 ## 3. `/api/weekly`: The Weekly recap (M; R, T, P add detail)
 
@@ -231,11 +234,11 @@ Writing rules (the test suite checks them):
   against Dan all-time"), never as a bare "(3-8)".
 - **Superlatives are earned**: "the week's low", "had the rough afternoon", "bottoms out" only for the week's lowest
   score; the roast target rotates but never changes who holds a superlative.
-- **Headline**: sentence case (first word capitalized, then only names, team names, the Plate's name and the Belt),
+- **Headline**: sentence case (first word capitalized, then only names, team names and the Plate's name),
   70 characters or fewer. Priority: the Plate decided (ceremony, or clinched earlier), the title decided,
   clinches/eliminations, league records, a big upset (the winner's pregame chance 25% or less), then the top score.
-  An optional second clause after ";" adds the low score, a blowout (40+), a nail-biter (< 2) or the Belt changing
-  hands, about a different manager. Each story has several patterns rotated by week (`headline_pattern` =
+  An optional second clause after ";" adds the low score, a blowout (40+) or a nail-biter (< 2), about a different
+  manager. Each story has several patterns rotated by week (`headline_pattern` =
   `<story>.<n>`), so no pattern is used in more than about 30% of a season's weeks.
 - **Plate ceremony**: when the next-to-last team has the same record: "Mike also went 5-9 but escaped on points, by
   34.2" (the gap from the points for as shown). A Plate name that starts with "The" becomes "the Plate" mid-sentence
@@ -255,6 +258,7 @@ Writing rules (the test suite checks them):
            "pf_per_game": 116.3, "luck": -3.4, "elo_peak": 1650.1, "elo_now": 1588.0, "allplay_pct": 0.58,
            "plates": 1},
   "plates": [2019], "plate_close_calls": [2022],
+  "belt_years": [{"title": 2025, "through": null}], "belt_holder": true,
   "seasons_table": [{"season": 2025, "team": "...", "record": {...}, "pf": 1500.2, "pa": 1400.0,
                      "allplay_pct": 0.61, "luck": 0.8, "finish": 2, "playoffs": "Lost final"}],
   "finishes": [{"season": 2025, "rank": 2, "teams": 10, "champion": false, "last": false}],
@@ -302,6 +306,8 @@ Plate that season.
             "repeats": [{"pid": "pid", "seasons": [2018, 2019]}],
             "close_calls": [{"pid": "pid", "season": 2024, "games": 1, "points": -116.0, "text": "..."}],
             "never": ["pid"]},
+  "belt": {"holder": "pid", "holder_season": 2025, "decided": true, "how": "...",
+           "history": [{"season": 2025, "pid": "pid", "team": "...", "from": "pid", "record": {"w": 9, "l": 5, "t": 0}, "seed": 1}]},
   "lore": {"trophy_name": "", "sacko_name": "The Plate"}
 }
 ```
@@ -316,9 +322,7 @@ There is no money anywhere in this endpoint (section 11).
 ## 6. `/api/elo`
 
 `{"series": {"pid": [{"season": 2015, "week": 1, "elo": 1508.3}]}, "current": [{"pid","elo","rank"}],
-"peaks": [{"pid","elo","season","week"}], "upsets": [{"season","week","winner","loser","elo_gap","text"}],
-"belt": {"holder": "pid", "reigns": [{"pid","from":{"season","week"},"to":{"season","week"},"defenses":int}],
-"longest": {...}, "most_defenses": {...}}}`
+"peaks": [{"pid","elo","season","week"}], "upsets": [{"season","week","winner","loser","elo_gap","text"}]}` (Elo only; the page is "Elo ratings". The weekly lineal Belt is gone; see section 15.)
 
 ## 7. Rosters (R): `/api/rosters/status` and `/api/rosters/download`
 
@@ -472,7 +476,7 @@ Nothing above is renamed or removed; these extra fields are also returned and ma
   `playoff_history` `records` (playoff W-L per manager), `droughts[]` `seasons`, `never`; `brackets[]`
   `playoff_spots`, `byes`, `seeds`, `games[]` (`week`, `round`, `type`, `a`, `b`, `ap`, `bp`, `a_seed`, `b_seed`,
   `winner`, `label`); `hall_of_*[].manual` for plaques from the lore file.
-- `/api/elo`: `belt.reigns[]` `weeks`, `current`, `how`; `how`.
+- `/api/elo`: `how`.
 - `/api/rosters/status`: `seasons[].missing_requests`, `stopped`, `scope`, `requests_needed` ({current, all}),
   `seconds_per_request`, `note`. Rosters also save each season's draft results and transactions once (one request each).
 - `/api/export/week`: the JSON file adds `facts` ({league, managers, names}) and `exported_by`.
@@ -505,3 +509,27 @@ Yahoo traffic: the server learns the state from every real Yahoo request the app
 itself (one request: the league list) only when nothing was learned in the last 10 minutes, or when `refresh` is
 true and the last answer is more than 10 seconds old. `app_key` is only the last 4 characters of the Client ID;
 the status never contains keys or tokens.
+
+## 15. The Belt: the reigning champion's
+
+"The Belt" belongs to the reigning champion. It works like the Plate in reverse: the champion of season S (final rank
+1, or the winner of the final before Yahoo marks the season finished) holds it from the week the title is decided until
+next season's champion is decided, then hands it over. During season S+1, before its final, the holder is S's champion.
+The lineage starts at the league's first season (no `since` setting). There is no weekly lineal Belt anywhere (it was
+removed): no weekly belt facts, jokes, awards, "defense No. N" lines, insights team fields, Elo-page section, badges or
+records.
+
+- `/api/history` `belt` {holder, holder_season}; `/api/insights` `belt` {holder, holder_season, decided} as of the week;
+  `/api/trophies` `belt` {holder, holder_season, decided, how, history newest first: season, pid, team, from (the previous
+  champion, null for the first), record (regular season), seed}; `/api/manager` `belt_years` [{title, through}] (the
+  Belt from that title until the next champion: `through` = the season it was handed over in, null while held) and
+  `belt_holder`.
+- `/api/weekly` `belt_ceremony` {pid, from, text, season}: only in the recap of the week the title is decided, 40-80
+  words, written in each tone (Trash talk needles both the new holder and the old one). Null in every other week.
+- Belt facts in manager paragraphs (`type: "belt"`): the holder only. `holder` (the reigning champion's one-liner) once
+  a season, in the season's first week; in the playoffs, once per playoff run, at the holder's first postseason game:
+  `defend` (won a playoff game), `fall` (lost one) or `missed` (consolation bracket). The title game itself is the
+  ceremony. No other Belt mentions.
+- UI: the belt glyph marks only the reigning champion (tooltip "Reigning champion: holds the Belt (2025 title)"),
+  replacing the old champion "1" badge; the Hall of Champions shows the Belt lineage as handoffs, newest first, with
+  back-to-back holders and the longest hold; the manager profile's Honors grid shows Belt years.

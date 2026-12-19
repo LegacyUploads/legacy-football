@@ -96,9 +96,7 @@ MANAGERS_SHAPE = [{"pid": "pid", "name": "", "color": "", "initials": "", "logo"
 ELO_SHAPE = {"series": {"pid": [{"season": 2015, "week": 1, "elo": 1508.3}]},
              "current": [{"pid": "pid", "elo": 1500.0, "rank": 1}],
              "peaks": [{"pid": "pid", "elo": 1500.0, "season": 2015, "week": 1}],
-             "upsets": [{"season": 2015, "week": 1, "winner": "pid", "loser": "pid", "elo_gap": 1.0, "text": ""}],
-             "belt": {"holder": "pid", "reigns": [{"pid": "pid", "from": {"season": 1, "week": 1}, "to": {"season": 1, "week": 1},
-                                                   "defenses": 0}], "longest": {}, "most_defenses": {}}}
+             "upsets": [{"season": 2015, "week": 1, "winner": "pid", "loser": "pid", "elo_gap": 1.0, "text": ""}]}
 ROSTER_STATUS_SHAPE = {"seasons": [{"season": 2025, "weeks_cached": 14, "weeks_total": 16}], "running": False,
                        "done": 120, "total": 2000, "eta_seconds": 0, "last_error": None}
 EXPORT_SHAPE = {"json_path": "", "md_path": ""}
