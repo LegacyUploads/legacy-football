@@ -180,6 +180,8 @@ body.rail .sidefoot { padding:10px; align-items:center; }
 .eyebrow { display:flex; align-items:center; gap:10px; font:600 13px/1 var(--disp); font-stretch:condensed; letter-spacing:.09em; text-transform:uppercase; color:var(--text-2); margin-bottom:8px; }
 .eyebrow::before { content:""; width:7px; height:14px; background:var(--gold); border-radius:1px; transform:skewX(-14deg); flex:none; }
 .phead h1 { margin:0; font:700 44px/1.05 var(--disp); font-stretch:condensed; letter-spacing:.005em; }
+.page-about { margin:8px 0 0; font-size:15px; line-height:1.45; color:var(--text-3, var(--text-2)); max-width:72ch; }
+body.present .page-about { display:none; }
 .headline { margin:10px 0 0; font-size:17px; line-height:1.45; color:var(--text-2); max-width:72ch; }
 .headline b, .headline strong { color:var(--text-1); font-weight:600; }
 .phead .actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
