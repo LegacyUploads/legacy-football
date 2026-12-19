@@ -181,7 +181,7 @@ function beltLineage(T) {
   const holder = B.holder;
   const tiles = `<div class="bh-stats">${holder ? `<div><span class="small">Holds it now</span><b>${esc2(pname(holder))}</b><span class="small">${esc2(B.holder_season)} title</span></div>` : ""}
       ${best ? `<div><span class="small">Longest hold</span><b>${esc2(pname(best.pid))}</b><span class="small">${plural(best.n, "straight title")} (${best.from}${best.to !== best.from ? "–" + best.to : ""})</span></div>` : ""}
-      <div><span class="small">Back-to-back</span><b>${b2b.length ? b2b.map(h => esc2(pname(h.pid)) + " " + h.season).join(", ") : "Never"}</b><span class="small">${plural(b2b.length, "repeat")}</span></div></div>`;
+      <div><span class="small">Back-to-back</span><b>${b2b.length ? b2b.map(h => esc2(pname(h.pid)) + " " + (h.season - 1) + "–" + h.season).join(", ") : "Never"}</b><span class="small">${plural(b2b.length, "repeat")}</span></div></div>`;
   return `<section class="belt-hero" id="belt-lineage" style="--c:${holder ? idColor(holder) : "var(--gold)"}">${holder ? avatar(holder, 96, {label: true}) : ""}
       <div><div class="eyebrow">The Belt</div><h2>${holder ? esc2(pname(holder)) : "Unclaimed"}</h2>
       <p class="muted">The reigning champion holds the Belt until the next title is decided, then hands it over.</p></div>${tiles}</section>` +

@@ -7,6 +7,11 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.8.0 (2026-12-18)
+
+- **The Belt now means champion.** Whoever wins the title holds the Belt until next year's champion takes it. A belt icon marks the reigning champion everywhere, the Hall of Champions shows the Belt's full lineage (each title as a handoff from one champion to the next, longest hold, back-to-backs), the title week's write-up gets a Belt ceremony, and manager profiles list their Belt years.
+- The weekly pass-it-on Belt is gone: no more "defense No. 6" lines, reigns or Belt records. The page is now **Elo ratings**.
+
 ## 1.7.1 (2026-12-18)
 
 - The Game of the Week intro and the head-to-head record lines are now as harsh as the rest of Trash talk.
