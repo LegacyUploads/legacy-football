@@ -478,6 +478,52 @@ class TrashTalk(unittest.TestCase):
                 f.write(saved)
 
 
+class ChampionsBeltInTheWeekly(unittest.TestCase):
+    """No weekly lineal Belt anywhere; the champion's Belt shows up only where it should."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.lg = support.ensure_rosters()
+
+    def test_no_weekly_belt(self):
+        for yr in (2024, 2025, 2026):
+            for w in self.lg.season(yr).final_weeks:
+                for tone in W.TONES:
+                    r = W.build_weekly(self.lg, yr, w, tone)
+                    blob = json.dumps({k: v for k, v in W.public(r).items() if k != "belt_ceremony"})
+                    self.assertNotIn("defense No.", blob)
+                    self.assertNotRegex(blob, r"takes the Belt from|Belt reign|Belt holder")
+                    for m in r["managers"]:
+                        for f in m["facts"]:
+                            if f["type"] == "belt":
+                                self.assertIn(f["kind"], ("holder", "defend", "fall", "missed"))
+
+    def test_belt_mentions_and_ceremony(self):
+        for yr in (2023, 2024, 2025, 2026):
+            sv = self.lg.season(yr)
+            tw = sv.title_week()
+            for w in sv.final_weeks:
+                r = W.build_weekly(self.lg, yr, w)
+                bc = r["belt_ceremony"]
+                if w == tw:
+                    self.assertIsNotNone(bc, (yr, w))
+                    self.assertEqual(bc["pid"], sv.champion())
+                    self.assertTrue(40 <= len(bc["text"].split()) <= 80, bc["text"])
+                    self.assertTrue(r["facts_check"]["ok"], r["facts_check"]["problems"][:1])
+                else:
+                    self.assertIsNone(bc, (yr, w))
+                for m in r["managers"]:
+                    kinds = [f["kind"] for f in m["facts"] if f["type"] == "belt" and f["used"]]
+                    if kinds:
+                        hb = self.lg.belt_as_of(yr, w - 1)
+                        self.assertEqual(m["pid"], hb["holder"])
+                        self.assertNotIn("Belt", " ".join(m["paragraph"].split(". ")[:1]))  # never in the lead
+                        if sv.opp[w][m["pid"]]["type"] == "regular":
+                            self.assertEqual(w, min(sv.final_weeks))
+                    elif "Belt" in m["paragraph"]:
+                        self.fail((yr, w, m["paragraph"]))
+
+
 class Lore(unittest.TestCase):
     def test_dont_mention_and_names(self):
         import yff_app

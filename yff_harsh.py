@@ -450,29 +450,29 @@ JABS = {
         "{n} scored above projection; the regression is already scheduled.",
         "{n} surprised Yahoo. {n} surprised {n} more.",
     ],
-    "belt_won": [
-        "{n} has the Belt, which is the first thing {n} has won in a while.",
-        "{o} lost the Belt to {n}, which is its own kind of humiliation.",
-        "{n} took the Belt; it won't stay long.",
-        "New Belt holder: {n}. The Belt has had better owners.",
-        "{o} got stripped of the Belt by {n}. Embarrassing for {o}.",
-        "{n} has the Belt and is already wearing it like it's permanent. Wrong again.",
+    "belt_holder": [
+        "{n} has the Belt, which says more about last year's bracket than about {n}.",
+        "Reigning champ {n} is still riding last year's luck.",
+        "{n} won a title once and has been unbearable ever since.",
+        "{n} wears the Belt like it was earned. Debatable.",
+        "The Belt sits with {n} until someone better comes along. Shouldn't take long.",
+        "{n}'s title was a fluke, and this season should prove it.",
     ],
-    "belt_defended": [
-        "{n} keeps the Belt by beating {o}, who never looked like a threat.",
-        "{o} came for the Belt and left with a loss and some bruises.",
-        "The Belt stays with {n}, mostly because {o} couldn't take it.",
-        "{n} defended the Belt against a challenger who barely showed up.",
-        "{n} still has the Belt; the challengers keep being bad.",
-        "{o} tried to take the Belt and embarrassed {o} instead.",
+    "belt_keep": [
+        "{n} keeps the Belt alive for one more week, mostly because the opponent folded.",
+        "The champ survives; the luck from last year apparently carried over.",
+        "{n} is still defending the Belt, against all reason.",
+        "{n} advances with the Belt; the bracket isn't scared.",
+        "One more round for the champ, who still hasn't beaten anyone good.",
+        "{n} keeps the Belt in play, and the choke is merely postponed.",
     ],
-    "belt_lost": [
-        "{n} lost the Belt, which was always on loan.",
-        "{n}'s Belt reign ends, and nobody will remember it.",
-        "{n} gave the Belt away without much of a fight.",
-        "{n} owned the Belt briefly and looked uncomfortable the whole time.",
-        "The Belt leaves {n}'s hands, where it never looked comfortable.",
-        "{o} took the Belt from {n}, who didn't put up much resistance.",
+    "belt_drop": [
+        "{n} hands the Belt back without a fight.",
+        "The reigning champ folds early; the title was a fluke after all.",
+        "{n}'s title defense lasted one game. Fitting.",
+        "{n} won it once and won't be winning it again this year.",
+        "The Belt was never safe with {n}, and now it's gone.",
+        "{n} gave the Belt up like it was a rental.",
     ],
     # ---- the playoffs
     "champion": [
@@ -682,7 +682,6 @@ HEAD_SECOND_ROAST = {
     "low": ["{T} flops at {s}", "{T} chokes at {s}", "{T} limps to {s}"],
     "blowout": ["{W} buries {L} by {m}", "{W} humiliates {L} by {m}"],
     "nail": ["{W} steals one from {L} by {m}", "{L} chokes to {W} by {m}"],
-    "belt": ["{W} strips the Belt from {L}", "the Belt goes to {W}; {L} folds"],
     "plate": ["{L} earns {pm}", "{pm} goes to {L}"],
     "plate_repeat": ["{L} keeps {pm}", "{pm} stays with {L}"],
 }
@@ -785,3 +784,23 @@ FAV_BAD = ["{p} of {n}'s beloved {team} managed {pp}. Homer picks lose games.",
 
 # Fact-table lists the harsh voice replaces (the rest of the trash-talk fact phrasings are shared with "friendly").
 ROAST = {"LEDE_TOP": LEDE_TOP_ROAST, "LEDE_LOWEST": LEDE_LOWEST_ROAST, "LEDE_LOW": LEDE_LOW_ROAST}
+
+# The Belt ceremony (the week the title is decided), trash talk: 40-80 words, both managers get it.
+BELT_CEREMONY = {
+    "handoff": ["{N} beats {O} {ws}-{ls} for the {season} title and takes the Belt from {P}, who couldn't hold on to it for even "
+                "one season. {N} went {rec} as the No. {seed} seed, so this was as much the bracket's doing as {N}'s. {P} gets "
+                "a long offseason to think about how short that reign was.",
+                "The Belt changes hands. {N} wins the {season} title, {ws}-{ls} over {O}, on the back of a {rec} regular season "
+                "and the No. {seed} seed, which is a lucky path by any measure. {P} hands it over without a fight; the "
+                "title defense was over long before the final."],
+    "repeat": ["{N} beats {O} {ws}-{ls} and keeps the Belt, back-to-back champion and twice as insufferable. A {rec} regular "
+               "season as the No. {seed} seed, and a league that couldn't stop it. Everybody else should be embarrassed: "
+               "{N} wasn't that good, and nobody was better.",
+               "Same champ, same Belt. {N} wins the {season} title, {ws}-{ls} over {O}, after a {rec} regular season as the "
+               "No. {seed} seed. Two straight titles, which says less about {N} than about the rest of the league for letting it happen."],
+    "first": ["{N} wins the {season} title, {ws}-{ls} over {O}, and becomes the first manager to hold the Belt. A {rec} regular "
+              "season and the No. {seed} seed got {N} there, with plenty of help from a soft bracket. Enjoy being first, {N}; "
+              "nobody said it was impressive.",
+              "The first Belt in league history goes to {N}, who beat {O} {ws}-{ls} for the {season} title after a {rec} regular "
+              "season as the No. {seed} seed. History will remember {N} as the first champion. The group chat will remember the luck."],
+}

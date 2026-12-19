@@ -26,7 +26,7 @@ const PAGES = [
   {id: "luck", label: "Luck Lab", group: "History", icon: "dice", render: pgLuck},
   {id: "median", label: "Median scoring", group: "History", icon: "median", hist: "median"},
   {id: "swap", label: "Schedule swap", group: "History", icon: "swap", hist: "swap"},
-  {id: "elo", label: "Elo & the Belt", group: "History", icon: "belt", render: pgElo},
+  {id: "elo", label: "Elo ratings", group: "History", icon: "power", render: pgElo},
   {id: "teams", label: "Teams and managers", group: "League", icon: "teams", report: "teams"},
   {id: "settings", label: "Scoring settings", group: "League", icon: "settings", report: "settings"},
   {id: "league-details", label: "League details", group: "League", icon: "edit", render: pgLeagueDetails},

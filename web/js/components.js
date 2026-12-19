@@ -9,7 +9,7 @@ const ID_COLORS = ["#4BA3F7", "#ED756E", "#4CB86A", "#A689F1", "#2CB3B3", "#E274
                    "#89AE37", "#7A97FB", "#E48233", "#25AFD2", "#C77DD8", "#27B892"];
 const PEOPLE = {};          // pid -> merged person record (history, managers endpoint, insights)
 const ID_ORDER = [];        // pids in order of first appearance
-const ROLES = {champ: null, champSeason: null, belt: null, plate: null, plateSeason: null};
+const ROLES = {champ: null, champSeason: null, plate: null, plateSeason: null};   // champ = the reigning champion, who holds the Belt
 
 function registerPeople(list) {
   (list || []).forEach(p => {
@@ -60,17 +60,15 @@ const profileHref = pid => "#/manager/" + encodeURIComponent(pid);
 function avatar(pid, size = 28, o = {}) {
   const p = person(pid), c = idColor(pid);
   const champ = o.champ ?? (ROLES.champ && ROLES.champ === pid);
-  let belt = o.belt ?? (ROLES.belt && ROLES.belt === pid);
   let plate = o.plate ?? (ROLES.plate && ROLES.plate === pid);
-  // small crests carry one badge (champion, then the Plate, then the Belt); 40px and up show them all
-  if (size < 40) { if (champ) { belt = false; plate = false; } else if (plate) belt = false; }
+  // small crests carry one badge (the Belt first, then the Plate); 40px and up show both
+  if (size < 40 && champ) plate = false;
   const logo = o.logo ?? p.logo;
-  const label = o.label ? ` role="img" aria-label="${esc2(p.name || pid)}${champ ? ", reigning champion" : ""}${belt ? ", Belt holder" : ""}${plate ? ", has " + inSentence(plateName()) : ""}"` : ' aria-hidden="true"';
+  const label = o.label ? ` role="img" aria-label="${esc2(p.name || pid)}${champ ? ", reigning champion, holds the Belt" : ""}${plate ? ", has " + inSentence(plateName()) : ""}"` : ' aria-hidden="true"';
   const sz = [20, 24, 28, 32, 40, 56, 96].includes(size) ? "" : `;--s:${size}px`;   // other sizes (broadcast) set the size inline
   return `<span class="av s${size}${champ ? " champ" : ""}" style="--c:${c}${sz}"${label}>${esc2(idInitials(pid))}` +
     (logo ? `<img src="${esc2(logo)}" alt="" loading="lazy" onerror="this.remove()">` : "") +
-    (champ && size >= 28 ? `<span class="badge champ-b" ${tipAttr(`Reigning champion${ROLES.champSeason ? " (" + ROLES.champSeason + ")" : ""}`)}>1</span>` : "") +
-    (belt && size >= 28 ? `<span class="badge belt" ${tipAttr("Holds the Belt")}>${icon("belt")}</span>` : "") +
+    (champ && size >= 28 ? `<span class="badge belt" ${tipAttr(`Reigning champion: holds the Belt${ROLES.champSeason ? " (" + ROLES.champSeason + " title)" : ""}`)}>${icon("belt")}</span>` : "") +
     (plate && size >= 28 ? `<span class="badge plate" ${tipAttr(plateTip())}>${icon("plate")}</span>` : "") + `</span>`;
 }
 // manager chip: avatar + (team over manager) or (manager over team)

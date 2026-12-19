@@ -138,6 +138,10 @@ function buildSlides(season, week, W, I, games) {
       return `<div class="bo">${avatar(t.pid, 56)}<b>${esc2(pname(t.pid))}</b><span class="bo-r">${recTxt(t.record)}</span>
       <span class="bo-bar"><i style="width:${(100 * v.w).toFixed(1)}%"></i></span><span class="bo-v">${oddsTxt(t.odds, f)}</span><span class="bo-r">${clearOfLast(t.games_back, pwt)}</span></div>`; }).join("")}</div>
     ${W.plate_watch.text ? `<p class="bs-sub">${esc2(firstWords(W.plate_watch.text, 30))}</p>` : ""}`);
+  const bc = W && W.belt_ceremony;
+  if (bc && bc.pid) S.push(`<div class="bs-cer"><div class="bs-cer-copy"><div class="bs-eye">The Belt</div>
+    <div class="bs-cer-hand">${bc.from && bc.from !== bc.pid ? `${avatar(bc.from, 96, {champ: false})}<span class="bs-arrow">${icon("next")}</span>` : ""}${avatar(bc.pid, 128, {champ: false})}</div>
+    <h2>${esc2(pname(bc.pid))} ${bc.from === bc.pid ? "keeps" : "takes"} the Belt</h2><p class="bs-text">${esc2(firstWords(bc.text, 40))}</p></div></div>`);
   const pc = W && W.plate_ceremony;
   if (pc && pc.pid) S.push(`<div class="bs-cer"><div class="bs-cer-plate">${plateSvg(pc.pid, season, {w: 760})}</div><div class="bs-cer-copy"><div class="bs-eye">${esc2(pn)} ceremony</div>
     <div class="bs-cer-hand">${pc.from ? `${avatar(pc.from, 96, {plate: false})}<span class="bs-arrow">${icon("next")}</span>` : ""}${avatar(pc.pid, 128, {plate: false})}</div>

@@ -458,29 +458,29 @@ JABS = {
         "{n} ignored the projection and everyone's expectations.",
         "{n} cleared the projection and wants it on the record.",
     ],
-    "belt_won": [
-        "{n} has the Belt now, and will not stop talking about it.",
-        "The Belt changes hands, and {o} has to watch {n} wear it.",
-        "{n} took the Belt from {o} and is already asking who's next.",
-        "New Belt holder: {n}. Same old trash talk.",
-        "{o} lost the Belt and the bragging rights in one afternoon.",
-        "{n} is wearing the Belt to the group chat.",
+    "belt_holder": [
+        "{n} has the Belt and will mention it before every game.",
+        "Reigning champ {n} is wearing the Belt to the draft. Of course.",
+        "The Belt is back, and so is {n}'s favorite topic.",
+        "{n} is defending the Belt and the group chat is bracing.",
+        "{n} won it last year and nobody has been allowed to forget.",
+        "{n}'s Belt is getting polished one more time before the season.",
     ],
-    "belt_defended": [
-        "{n} still has the Belt and keeps polishing it in public.",
-        "{o} came for the Belt and left with nothing.",
-        "The Belt stays with {n}, who has started giving it a name.",
-        "Another challenger down; {n} wears the Belt like it's permanent.",
-        "{n} defends the Belt, and {o} goes home empty-handed.",
-        "The Belt isn't moving, and neither is {n}'s ego.",
+    "belt_keep": [
+        "The champ is still alive, and {n} wants everyone to know it.",
+        "{n} keeps the Belt in play for another week. The speech is still loaded.",
+        "Title defense: so far, so good for {n}.",
+        "{n} survives with the Belt; the rest of the bracket is on notice.",
+        "One round down for the champ. {n} is already acting like it's two.",
+        "{n} isn't giving the Belt back without a fight.",
     ],
-    "belt_lost": [
-        "{n} lost the Belt, and the group chat is taking a victory lap.",
-        "The Belt reign of {n} is over. Nobody is shocked.",
-        "{n} hands over the Belt and a little dignity.",
-        "{n} had the Belt. Had.",
-        "Easy come, easy go: the Belt leaves {n}'s house.",
-        "{n}'s Belt reign ends, and {o} won't let anyone forget it.",
+    "belt_drop": [
+        "{n} hands the Belt back without much of a fight.",
+        "The reigning champ is out. The Belt needs a new home.",
+        "{n}'s title defense ended early. Somebody else gets to polish the Belt.",
+        "So much for the repeat, {n}.",
+        "{n} enjoyed a year with the Belt. The year is over.",
+        "The Belt is up for grabs, and {n} won't be the one grabbing it.",
     ],
     # ---- the playoffs
     "champion": [
@@ -726,7 +726,6 @@ HEAD_SECOND_ROAST = {
     "low": ["{T} stumbles at {s}", "{T} stalls at {s}", "{T} is stuck at {s}"],
     "blowout": ["{W} buries {L} by {m}", "{W} routs {L} by {m}"],
     "nail": ["{W} survives {L} by {m}", "{W} sneaks past {L} by {m}"],
-    "belt": ["{W} steals the Belt from {L}", "the Belt goes to {W}"],
     "plate": ["{L} gets {pm}", "{pm} goes to {L}"],
     "plate_repeat": ["{L} keeps {pm}", "{pm} stays with {L}"],
 }
@@ -1083,11 +1082,15 @@ ROAST = {
                     "The {round} is where {n}'s run stops.", "{n}'s playoff run is over after the {round}."],
     "PLAYOFF.consolation": ["{n} played a consolation game.", "{n}'s game was in the consolation bracket.",
                             "{n} spent the week in the consolation bracket."],
-    "BELT.won": ["{n} takes the Belt from {o}.", "The Belt changes hands: {n} has it now.", "{n} won the Belt off {o}."],
-    "BELT.defended": ["The Belt stays with {n} for defense No. {k}.", "{n} defended the Belt for the {kth} time this reign.",
-                      "{n} keeps the Belt: defense No. {k}."],
-    "BELT.lost": ["{n} loses the Belt after {k} week{ks}.", "The loss costs {n} the Belt after {k} week{ks}.",
-                  "{n}'s Belt reign ends at {k} week{ks}."],
+    "BELT.holder": ["{n} starts the season with the Belt as the reigning {hs} champion.", "{n} carries the Belt as the {hs} champ.",
+                    "The Belt belongs to {n}, the {hs} champion, for now."],
+    "BELT.defend": ["The reigning {hs} champion, {n}, keeps the Belt alive.", "{n} wins a playoff game with the Belt on the line.",
+                    "{n}'s title defense survives a round."],
+    "BELT.fall": ["{n}'s title defense is over; the Belt gets a new holder this year.", "The {hs} champion, {n}, is out of the playoffs.",
+                  "The Belt is leaving {n}: the {hs} champion is eliminated."],
+    "BELT.missed": ["{n}, the {hs} champion, missed the playoffs; the Belt changes hands this year.",
+                    "The {hs} champion, {n}, isn't even in the bracket; the Belt goes elsewhere.",
+                    "{n} won't defend the Belt: no playoffs for the {hs} champ."],
     "RECORD.league_high": ["{n}'s {s} is a new league record.", "{n}'s {s} is the highest score in league history."],
     "RECORD.league_low": ["{n}'s {s} is the lowest score in league history.", "{n}'s {s} sets a new league low."],
     "RECORD.league_margin": ["{n}'s {m}-point margin is the biggest in league history.", "Nobody has ever won by more than {n}'s {m}."],
@@ -1122,3 +1125,22 @@ ROAST = {
 BANNED = ["damn", "hell", "crap", "shit", "fuck", "ass ", "bitch", "bastard", "piss", "sucks", "stupid", "idiot", "moron",
           "dumb", "ugly", "fat ", "bald", "wife", "girlfriend", "boyfriend", "husband", "kids", "mom", "dad ", "mother",
           "father", "job", "boss", "salary", "paycheck", "broke ", "unemployed", "divorce", "drunk", "loser"]
+
+# The Belt ceremony (the week the title is decided), light trash talk: 40-80 words.
+BELT_CEREMONY = {
+    "handoff": ["{N} beats {O} {ws}-{ls} for the {season} title and takes the Belt from {P}. {N} went {rec} in the regular season "
+                "as the No. {seed} seed, and will now mention the Belt in every group chat argument until next December. {P} had a "
+                "nice year with it; the handoff is official, and {P} is already plotting the comeback.",
+                "The Belt changes hands. {N} wins the {season} title, {ws}-{ls} over {O}, and takes it from {P}. A {rec} regular "
+                "season, the No. {seed} seed, and a title run nobody will hear the end of. {P}, thanks for keeping it warm."],
+    "repeat": ["Back-to-back. {N} beats {O} {ws}-{ls} for the {season} title and keeps the Belt for another year. {N} went {rec} "
+               "as the No. {seed} seed and is now officially unbearable. The rest of the league has a whole offseason to figure "
+               "out how to take it away.",
+               "{N} keeps the Belt. A {ws}-{ls} win over {O} makes it two straight titles, from the No. {seed} seed after a "
+               "{rec} regular season. The group chat is going to need a bigger mute button."],
+    "first": ["{N} wins the {season} title, {ws}-{ls} over {O}, and becomes the first manager to hold the Belt. A {rec} regular "
+              "season and the No. {seed} seed, and now the bragging rights that come with being first. The Belt stays with "
+              "{N} until somebody wins it away.",
+              "The first Belt in league history goes to {N}, who beat {O} {ws}-{ls} for the {season} title. {rec} in the "
+              "regular season, the No. {seed} seed, and the first name on a list everybody else wants to join."],
+}

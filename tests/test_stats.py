@@ -1,4 +1,4 @@
-"""Invariants of the analytics: all-play/xW, luck, odds, Elo, the Belt, lineups, trophies, rivals."""
+"""Invariants of the analytics: all-play/xW, luck, odds, Elo, the champion's Belt, lineups, trophies, rivals."""
 
 import json
 import unittest
@@ -132,21 +132,53 @@ class EloAndBelt(unittest.TestCase):
             # each week's updates are zero-sum, so the total only moves when the new season regresses ratings
             self.assertAlmostEqual(sum(first.values()) - sum(last.values()), 0.0, places=6)
 
-    def test_belt_changes_only_on_a_loss(self):
-        b = self.lg.belt()
-        weeks = sorted(b["after"])
-        for prev, cur in zip(weeks, weeks[1:]):
-            h0, h1 = b["after"][prev], b["after"][cur]
-            if h0 == h1:
-                continue
-            g = [g for g in self.lg.games if (g["season"], g["week"]) == cur and h0 in (g["a"], g["b"])]
-            if g:
-                me, opp, op, _, _ = S.side(g[0], h0)
-                self.assertLess(me, op, f"belt moved without a loss in {cur}")
-                self.assertEqual(h1, opp)
-            else:  # the holder left the league: the week's top scorer claims it
-                self.assertNotIn(h0, self.lg.season(cur[0]).pids)
-        self.assertEqual(sum(1 for r in b["reigns"] if r["current"]), 1)
+    def test_no_weekly_belt_in_elo(self):
+        self.assertNotIn("belt", S.elo_report(self.lg))
+
+
+class ChampionsBelt(unittest.TestCase):
+    """The Belt belongs to the reigning champion: one holder per decided title, handed over only when a champion is
+    decided."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.lg = support.stats()
+
+    def test_one_holder_per_title(self):
+        hist = self.lg.belt_history()
+        champs = {c["season"]: c["pid"] for c in self.lg.champions() if c["pid"]}
+        self.assertEqual({h["season"]: h["pid"] for h in hist}, champs)
+        for a, b in zip(hist, hist[1:]):
+            self.assertEqual(b["from"], a["pid"])
+        self.assertIsNone(hist[0]["from"])
+
+    def test_hands_over_only_when_a_champion_is_decided(self):
+        hist = {h["season"]: h for h in self.lg.belt_history()}
+        for y in self.lg.years:
+            sv = self.lg.season(y)
+            prev = max([s for s in hist if s < y], default=None)
+            for w in sv.final_weeks:
+                b = self.lg.belt_as_of(y, w)
+                if y in hist and w >= hist[y]["week"]:
+                    self.assertEqual((b["holder"], b["holder_season"], b["decided"]), (hist[y]["pid"], y, True))
+                else:
+                    self.assertEqual(b["holder"], hist[prev]["pid"] if prev else None, (y, w))
+                    self.assertFalse(b["decided"])
+
+    def test_endpoints(self):
+        tr = support.api("/api/trophies")["belt"]
+        self.assertEqual(tr["holder"], self.lg.belt_as_of()["holder"])
+        self.assertEqual([h["season"] for h in tr["history"]], sorted((h["season"] for h in self.lg.belt_history()), reverse=True))
+        h = support.api("/api/history")
+        self.assertEqual(h["belt"]["holder"], tr["holder"])
+        ins = support.api("/api/insights", season=2026)
+        self.assertNotIn("belt", ins["teams"][0])
+        self.assertEqual(ins["belt"]["holder"], tr["holder"])
+        m = S.manager_detail(self.lg, tr["holder"])
+        self.assertIn(tr["holder_season"], [b["title"] for b in m["belt_years"]])
+        self.assertTrue(m["belt_holder"])
+        self.assertFalse(any(b["id"] == "belt" for b in m["badges"]))
+
 
 
 class Lineups(unittest.TestCase):

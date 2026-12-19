@@ -1,5 +1,5 @@
 /* Legacy Football 1.4 page layouts: Home, The Weekly, Standings 2.0, Power Rankings, Playoff Odds, Managers,
-   Manager profile, Hall of Champions, Record Book, Luck Lab, Elo & the Belt, plus emphasis-chart styling. */
+   Manager profile, Hall of Champions, Record Book, Luck Lab, Elo ratings, plus emphasis-chart styling. */
 
 .grow { flex:1; }
 /* vertical rhythm between the blocks a page stacks */
@@ -301,7 +301,7 @@ figure.sm svg { width:100%; height:64px; display:block; overflow:visible; }
 .flush-tbl .tablewrap { border:0; background:transparent; }
 .flush-tbl .tablewrap thead th { background:var(--surface-2); }
 
-/* ============================================================ Elo & the Belt */
+/* ============================================================ The Belt (Hall of Champions lineage) */
 .belt-hero { display:flex; align-items:center; gap:28px; padding:24px 28px; margin:0 0 18px; border-radius:14px; border:1px solid var(--hairline);
              background:linear-gradient(120deg, color-mix(in srgb, var(--c) 22%, var(--surface-2)) 0%, var(--surface-2) 65%); flex-wrap:wrap; }
 .belt-hero h2 { margin:0; font:700 48px/1 var(--disp); font-stretch:condensed; }

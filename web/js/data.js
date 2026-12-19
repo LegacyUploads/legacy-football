@@ -46,7 +46,9 @@ function onHistoryLoaded() {
   assignFallbackColors(H.people);
   const champs = champions();
   const last = champs[champs.length - 1];
-  ROLES.champ = last ? last.pid : null; ROLES.champSeason = last ? last.season : null;
+  // the reigning champion holds the Belt until the next title is decided (/api/history belt; older engines: the latest title)
+  const b = H.belt && H.belt.holder ? H.belt : null;
+  ROLES.champ = b ? b.holder : last ? last.pid : null; ROLES.champSeason = b ? b.holder_season : last ? last.season : null;
   const pl = plateInfo();
   ROLES.plate = pl.holder || null; ROLES.plateSeason = pl.holder_season || null;
   fillSeasonPicker();
@@ -139,8 +141,6 @@ function absorbInsights(ins) {
   normalizeRanks(ins);
   registerPeople(ins.teams.map(t => ({id: t.pid, logo: t.logo || undefined})));
   if (+ins.season === seasonNums().slice(-1)[0]) {   // badges show who holds things now, not in a past season
-    const holder = ins.teams.find(t => t.belt);
-    if (holder) ROLES.belt = holder.pid;
     const ph = ins.plate && ins.plate.active === false ? null : ins.plate && ins.plate.holder ? ins.plate.holder : (ins.teams.find(t => t.plate_holder) || {}).pid;
     if (ph) { ROLES.plate = ph; ROLES.plateSeason = (ins.plate && ins.plate.holder_season) || ROLES.plateSeason; }
     if (ins.plate && ins.plate.active === false) ROLES.plate = null;
