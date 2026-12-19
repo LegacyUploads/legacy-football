@@ -87,7 +87,7 @@ records, all-play, luck, streaks, power, odds, Elo, the Belt and the Plate are a
     "pid": "pid", "team": "Two-Point Tribe", "logo": "",
     "rank": 1, "record": {"w": 11, "l": 2, "t": 0}, "pf": 1522.9, "pa": 1271.4,
     "allplay": {"w": 98, "l": 32, "t": 0}, "xw": 9.8, "luck": 1.2,
-    "stolen": 2, "gifted": 1.5, "opp_luck": -0.5,   // opponents' big nights (see how.opp_luck); ties count half
+    "stolen": 2, "gifted": 1.5, "opp_luck": -0.5,
     "lucky_wins": 1, "unlucky_losses": 0,
     "streak": "W3", "last5": ["W", "W", "L", "W", "W"],
     "pf_by_week": [118.2, 97.4, null],
