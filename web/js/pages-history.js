@@ -282,9 +282,12 @@ async function pgRecords(ctx) {
   const mode = hasIdx ? `<span class="rb-mode">${segTabs("rbmode", [["raw", "Raw"], ["era", "Era-adjusted"]], RB_MODE, "Value type")}${infoBtn("Era-adjusted", "The score divided by that week's league average, times 100. 100 = an average week; 150 = half again better than average. Lets a 2015 score stand next to a 2026 one.")}</span>` : "";
   const blocks = recs.map(rec => {
     const es = rec.entries.slice(0, 10), useIdx = RB_MODE === "era" && es.some(e => e.index != null);
-    const isCount = /\b(wins?|titles?|streak|appearances?|games|seasons?|trips?|defenses?)\b/i.test(rec.name) && !useIdx;
+    // counts are "Most …"/"Longest …" records; "Lowest score in a win" or "Biggest playoff win" are points, not counts
+    const isCount = /^(most|longest)\b.*\b(wins?|titles?|streak|appearances?|games|seasons?|trips?|defenses?)\b/i.test(rec.name) && !useIdx;
+    const isPct = /^(best|worst) (record|win %)$/i.test(rec.name) && !useIdx;  // stored as 0-1, shown as 61.2%
     // margins under 0.1 get 2 decimals (the score-pair rule), so a 0.01 game never reads "0.0"
-    const show = v => v == null ? "—" : typeof v === "number" ? fmt(v, isCount ? 0 : v !== 0 && Math.abs(v) < 0.1 ? 2 : 1) : esc2(v);
+    const show = v => v == null ? "—" : typeof v !== "number" ? esc2(v) : isPct ? fmt(100 * v, 1) + "%"
+      : fmt(v, isCount ? 0 : v !== 0 && Math.abs(v) < 0.1 ? 2 : 1);
     const val = e => useIdx ? e.index : e.value, sorted = useIdx ? [...es].sort((a, b) => (b.index ?? 0) - (a.index ?? 0)) : es;
     const mx = Math.max(...sorted.map(e => Math.abs(val(e) ?? 0)), 1);
     return `<section class="panel rb"><div class="panel-h"><h2>${esc2(rec.name)}</h2><span class="sub-t">Top ${sorted.length}${useIdx ? ", era-adjusted (100 = average week)" : ""}</span></div>

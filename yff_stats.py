@@ -1927,7 +1927,7 @@ def held_value(name, v):
     if isinstance(v, int):
         return f"{v:,}"
     if name in ("Best record", "Worst record", "Best win %"):
-        return num(v, 3, comma=False)
+        return num(100 * v, 1, comma=False) + "%"
     if name in ("Luckiest season", "Unluckiest season"):
         return signed(v, 1)
     if name == "Closest game":

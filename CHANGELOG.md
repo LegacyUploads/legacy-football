@@ -7,6 +7,11 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.10.1 (2026-12-19)
+
+- Fixed: the Record Book showed Best win % as a 0 or 1 instead of the percentage. Best win %, Best record and Worst record now show as percentages (61.2%), here and in a manager's League records held.
+- Fixed: Lowest score in a win and Biggest playoff win were rounded to whole numbers; they now show one decimal like other scores.
+
 ## 1.10.0 (2026-12-19)
 
 - **Split championships.** On League details, pick the year and the second champion. Both count as champions everywhere: title counts, the Hall of Champions banner (both names on one banner), profiles, records and that season's write-up. The Belt is shared that year and both hand it to the next champion. The Plate isn't affected.
