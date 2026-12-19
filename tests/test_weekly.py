@@ -84,7 +84,7 @@ class Weekly(unittest.TestCase):
             types = Counter()
             for m in r["managers"]:
                 n = len(m["paragraph"].split())
-                self.assertTrue(60 <= n <= 110, (yr, w, tone, n, m["paragraph"]))
+                self.assertTrue(60 <= n <= (W.MAX_WORDS_ROAST if tone == "roast" else 110), (yr, w, tone, n, m["paragraph"]))
                 used = [f for f in m["facts"] if f["used"]]
                 for f in used:
                     if f["type"] in W.WEIGHTS:
@@ -482,6 +482,52 @@ class TrashTalk(unittest.TestCase):
         finally:
             with open(path, "w") as f:
                 f.write(saved)
+
+
+class MatchupWriteups(unittest.TestCase):
+    """Every game but the Game of the Week gets its own write-up: the result, the history, the stakes, a joke."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.lg = support.ensure_rosters()
+        cls.out = {(yr, w, t): W.build_weekly(cls.lg, yr, w, t) for yr in (2025, 2026)
+                   for w in cls.lg.season(yr).final_weeks[-4:] for t in ("roast", "broadcast")}
+
+    def test_every_game_but_gotw(self):
+        for k, r in self.out.items():
+            pairs = {frozenset((m["a"], m["b"])) for m in r["matchups"]}
+            games = {frozenset((g["a"], g["b"])) for g in r["scoreboard"]}
+            gotw = frozenset((r["gotw"]["a"], r["gotw"]["b"])) if r["gotw"] else None
+            self.assertEqual(pairs, games - {gotw}, k)
+            self.assertTrue(r["facts_check"]["ok"], (k, r["facts_check"]["problems"][:1]))
+
+    def test_length_winner_first_and_history(self):
+        for k, r in self.out.items():
+            for m in r["matchups"]:
+                n = len(m["text"].split())
+                self.assertTrue(45 <= n <= 130, (k, n, m["text"]))
+                a, b = (m["a"], m["b"]) if m["ap"] >= m["bp"] else (m["b"], m["a"])
+                A, B = self.lg.name(a), self.lg.name(b)
+                self.assertTrue(A in m["text"] and B in m["text"], m["text"])
+                self.assertRegex(m["text"], r"all-time|series|met|meeting|first time|[Hh]ead to head|edge|playoffs|Week \d", m["text"])   # the history between them
+
+    def test_harsh_voice_jokes_and_no_banned_words(self):
+        banned = re.compile(r"\b(" + "|".join(re.escape(x.strip()) for x in T.BANNED) + r")\b", re.I)
+        harsh = {t for ts in H.JABS.values() for t in ts}
+        joked = 0
+        for (yr, w, t), r in self.out.items():
+            for m in r["matchups"]:
+                self.assertNotRegex(m["text"], banned)
+                if t == "roast":
+                    joked += any(x.split("{")[0][:12] in m["text"] for x in harsh if x.split("{")[0][:12].strip())
+        self.assertGreater(joked, 0)
+
+    def test_export_has_them(self):
+        r = self.out[(2026, self.lg.season(2026).final_weeks[-1], "roast")]
+        md = W.to_markdown(r, self.lg)
+        self.assertIn("## Matchups", md)
+        for m in r["matchups"]:
+            self.assertIn(m["text"], md)
 
 
 class ChampionsBeltInTheWeekly(unittest.TestCase):

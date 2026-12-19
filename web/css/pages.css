@@ -110,6 +110,10 @@ a.mover:hover { background:var(--surface-3); }
 .prose.sm { font-size:14.5px; margin:0 0 6px; }
 .series { color:var(--text-2); font-size:14px; margin:8px 0 0; }
 .gotw .mu { border-color:rgba(245,184,46,.45); background:var(--surface-2); }
+.mu-stories { display:grid; gap:22px; }
+.mu-story { display:grid; grid-template-columns:minmax(260px, 340px) minmax(0, 1fr); gap:18px; align-items:start; }
+.mu-story .prose { margin:0; max-width:70ch; }
+@media (max-width: 900px) { .mu-story { grid-template-columns:1fr; gap:10px; } }
 .mu-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; }
 .mu-grid.three { grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); }
 .mgr-paras { display:flex; flex-direction:column; gap:12px; }

@@ -78,7 +78,7 @@ const PANEL_HELP = {
   "Hall of Fame": "The best performances of the week.",
   "Hall of Shame": "The worst performances of the week.",
   "Manager by manager": "A short note on how each team did this week.",
-  "Matchups": "A recap of every game this week.",
+  "Matchups": "A write-up of every other game this week: how it went, who carried it, the history between the two managers and what it means.",
   "Next week": "A look ahead at next week's games.",
   "Playoff picture": "Where the playoff race stands and each team's chances.",
   "Power rankings": "This week's power rankings with a line on each team.",

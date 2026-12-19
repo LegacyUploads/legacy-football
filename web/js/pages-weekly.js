@@ -57,7 +57,12 @@ async function pgWeekly(ctx) {
       <p class="prose">${esc2(g.text || "")}</p>
       ${g.series ? `<p class="series">All-time series: ${esc2(pname(g.a))} ${g.series.a_wins}, ${esc2(pname(g.b))} ${g.series.b_wins}${g.series.ties ? `, ${g.series.ties} tied` : ""}</p>` : ""}</section>` : "";
   const strip = scores.length ? `<section><h2 class="sec-h">Every score</h2><div class="panel sunk">${stripPlot(scores, median(scores.map(s => s.pts)))}</div></section>` : "";
-  const cards = `<section><h2 class="sec-h">Matchups</h2><div class="mu-grid">${games.filter(x => !g || !(x.a === g.a && x.b === g.b)).map(x => matchupCard(x, {season})).join("")}</div></section>`;
+  // every other game: its card with its own write-up underneath (older engines send no write-ups: cards only)
+  const muText = x => ((W.matchups || []).find(m => (m.a === x.a && m.b === x.b) || (m.a === x.b && m.b === x.a)) || {}).text || "";
+  const others = games.filter(x => !g || !(x.a === g.a && x.b === g.b));
+  const cards = (W.matchups || []).length
+    ? `<section><h2 class="sec-h">Matchups</h2><div class="mu-stories">${others.map(x => `<article class="mu-story">${matchupCard(x, {season})}${muText(x) ? `<p class="prose">${esc2(muText(x))}</p>` : ""}</article>`).join("")}</div></section>`
+    : `<section><h2 class="sec-h">Matchups</h2><div class="mu-grid">${others.map(x => matchupCard(x, {season})).join("")}</div></section>`;
   const paras = (W.managers || []).length ? `<section><h2 class="sec-h">Manager by manager</h2><div class="mgr-paras">${W.managers.slice().sort((a, b) => b.score - a.score).map(m => {
     const res = m.result === "W" ? "w" : m.result === "L" ? "l" : "t";
     return `<article class="mpara"><div class="mp-h">${mchip(m.pid, {team: m.team, size: 40})}<span class="grow"></span>
