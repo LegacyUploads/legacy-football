@@ -1768,7 +1768,7 @@ def managers_list(lg):
     for p in lg.h["people"]:
         pid = p["id"]
         s = lg.manager_summary(pid)
-        out.append({"pid": pid, "name": lg.name(pid), "color": p.get("color"), "initials": p.get("initials"),
+        out.append({"pid": pid, "name": lg.name(pid), "color": p.get("color"), "initials": lg.people[pid].get("initials"),
                     "logo": p.get("logo", ""), "since": p.get("since"), "seasons": p.get("seasons"),
                     "record": s["record"], "win_pct": s["win_pct"], "titles": s["titles"], "playoffs": s["playoffs"],
                     "pf_per_game": s["pf_per_game"], "luck": s["luck"], "best_finish": s["best_finish"],

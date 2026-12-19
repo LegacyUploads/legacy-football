@@ -197,6 +197,13 @@ document.addEventListener("mouseover", e => {
   if (!a || !document.body.classList.contains("rail") || isMobile()) return;
   a.setAttribute("data-tip", a.dataset.railTip);
 });
+// menu items explain their page on hover (help.js); in the icon rail the name comes first
+document.addEventListener("mouseover", e => {
+  const a = e.target.closest && e.target.closest("a.nav[data-page]");
+  if (!a || isMobile() || typeof navTip !== "function") return;
+  const t = navTip(a);
+  if (t) a.setAttribute("data-tip", t);
+});
 document.addEventListener("mouseout", e => { const a = e.target.closest && e.target.closest("[data-rail-tip]"); if (a) a.removeAttribute("data-tip"); });
 
 // ============================================================ Ctrl-K quick search

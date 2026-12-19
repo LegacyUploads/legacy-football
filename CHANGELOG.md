@@ -7,6 +7,11 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.13.0 (2026-12-19)
+
+- **Plain-English explanations everywhere.** Every page has a short line under its title saying what it is. Every panel and chart has an (i) you can click for what it shows. Every button, dropdown and menu item explains itself when you hover over it. They all live in one file (web/js/help.js).
+- Fixed: the Elo page could show a manager's Yahoo initials on their avatar instead of their nickname's.
+
 ## 1.12.0 (2026-12-19)
 
 - **Opponents' big nights**, a second kind of luck. A win is stolen when you lose a game in which you outscored what that opponent usually scores (his average that season, not counting this game). A win is gifted when you win while scoring less than his usual. The Luck Lab has a new table with each manager's career steals, gifts and net (plus this season's), a Career luck column for it, and a line in the headline about who's lost the most. Each profile shows the net under Career luck. The original luck number (wins vs expected) is unchanged.
