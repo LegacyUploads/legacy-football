@@ -3388,7 +3388,7 @@ def _preview(lg, wk):
     out = {"season": wk.season, "week": wk.week, "final": False, "has_rosters": False, "tone": wk.tone,
            "headline": head, "headline_pattern": "preview.0",
            "lede": f"Week {wk.week} isn't final yet. Here's where every matchup stands.",
-           "scoreboard": sb, "gotw": ({"a": flagged[0]["a"], "b": flagged[0]["b"], "ap": S.r2(flagged[0]["ap"]),
+           "scoreboard": sb, "matchups": [], "gotw": ({"a": flagged[0]["a"], "b": flagged[0]["b"], "ap": S.r2(flagged[0]["ap"]),
                                        "bp": S.r2(flagged[0]["bp"]), "decimals": wk.dec(flagged[0]), "text": "", "series": series}
                                       if flagged else None),
            "awards": [], "power": [], "playoff_picture": {"clinched": [], "eliminated": [], "bubble": [], "swings": [], "text": ""},
