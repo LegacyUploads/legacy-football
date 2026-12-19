@@ -64,6 +64,7 @@ const PANEL_HELP = {
   "Rank by week": "Each team's power ranking every week this season. Click a name to follow that team's line.",
   "Records watch": "League records that someone could break soon.",
   "Signature games": "This manager's most memorable games: the biggest wins, best scores and worst losses.",
+  "League's first season": "Yahoo may have seasons from before the league counts its history. Pick the season the league started, and anything earlier is left out of every page.",
   "Split championship": "Use this if two managers shared the title one year. Both will be counted as champion everywhere.",
   "Standings": "The regular-season standings.",
   "The Plate": "The license plate cover that last place gets after week 14. They keep it until next year's last-place team takes it.",
@@ -172,6 +173,7 @@ const FIELD_HELP = {
   sSeason: "Pick the season to replay with swapped schedules.",
   mSeason: "Pick the season to replay with the median game added, or all seasons.",
   lfSince: "The first season the Plate was handed out.",
+  lfFirst: "The season the league counts as its first. Earlier seasons are left out everywhere.",
   lfCoYear: "The season that had a split title.",
   lfCoPid: "The manager who shared that title with the champion.",
 };

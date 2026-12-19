@@ -595,6 +595,27 @@ def _api(path, body):
         return run_command("leagues", season=body.get("season"))
     if path == "/api/teams":
         return run_command("teams", league=body.get("league"), season=body.get("season"))
+    if path == "/api/first_season":
+        lk = _league_key(body.get("league"))
+        h = get_history(lk)
+        if "season" in body:   # save: a season, or null for "count every season Yahoo has"
+            fs = body.get("season")
+            if fs not in (None, ""):
+                fs = int(fs)
+                if fs not in (h.get("all_seasons") or []):
+                    yff.die(f"{fs} isn't one of this league's seasons")
+            with yff.CONFIG_LOCK:
+                cfg = yff.load_config()
+                if fs in (None, ""):
+                    cfg.pop("first_season", None)
+                else:
+                    cfg["first_season"] = fs
+                yff.save_config(cfg)
+            with _LOCK:
+                _LEAGUES.clear()
+            _PAGE_MEM.clear()
+            h = get_history(lk)
+        return {"first": yff.load_config().get("first_season"), "seasons": h.get("all_seasons") or []}
     if path == "/api/merges":
         return merges_status(_league_key(body.get("league")))
     if path == "/api/merges/save":

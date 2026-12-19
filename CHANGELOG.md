@@ -7,6 +7,10 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.16.0 (2026-12-19)
+
+- **League's first season** (League details). Yahoo can have seasons from before the league counts its history. Pick the season the league started and everything earlier is left out of every page: records, titles, head-to-head, the Record Book, Elo and The Weekly's history lines. Pick the earliest season again to bring them back; nothing is deleted.
+
 ## 1.15.1 (2026-12-19)
 
 - Fixed: league details (nickname, Name to show, favorite team, running jokes, never-mention) entered for a manager who was then merged into another with "Same person as" were left behind, so the merged manager showed his Yahoo team name. They now follow the merge: blanks get filled in, and jokes and never-mention lists are combined.
