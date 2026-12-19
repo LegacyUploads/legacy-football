@@ -234,7 +234,7 @@ class Purse(unittest.TestCase):
     def test_playoffs_and_payday_when_current_season_is_finished(self):
         """With 2025 as the latest season (finished), its playoff recaps talk money and payday says who won what."""
         h = support.history()
-        h25 = {k: (v if not isinstance(v, list) else [x for x in v if int(x.get("season", 0)) != 2026]) for k, v in h.items()}
+        h25 = {k: (v if not isinstance(v, list) else [x for x in v if not isinstance(x, dict) or int(x.get("season", 0)) != 2026]) for k, v in h.items()}
         lore = {"plate": {"since": 2019}, "money": {"seasons": {"2025": {"buy_in": 50, "payouts": [350, 200, 50]}}}}
         lg = S.LeagueStats(h25, yff_demo.lkey(2025), lore)
         self.assertEqual(lg.latest_year(), 2025)

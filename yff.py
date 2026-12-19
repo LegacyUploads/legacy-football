@@ -33,7 +33,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
-__version__ = "1.15.1"  # bump this (and CHANGELOG.md) with every release
+__version__ = "1.16.0"  # bump this (and CHANGELOG.md) with every release
 
 API_BASE = "https://fantasysports.yahooapis.com/fantasy/v2/"
 AUTH_URL = "https://api.login.yahoo.com/oauth2/request_auth"
@@ -953,7 +953,15 @@ def league_history(y, lk, refresh=False, progress=None):
             _write_json_atomic(HISTORY_CACHE, cache)
         seasons.append(entry)
         key = entry.get("prev")
-    return assemble_history(seasons, load_config().get("person_aliases", {}))
+    cfg = load_config()
+    every = sorted(int(s["season"]) for s in seasons)
+    first = cfg.get("first_season")
+    if first and any(int(s["season"]) >= int(first) for s in seasons):
+        # the league counts from this season; Yahoo's earlier ones are left out everywhere (and kept in the cache)
+        seasons = [s for s in seasons if int(s["season"]) >= int(first)]
+    h = assemble_history(seasons, cfg.get("person_aliases", {}))
+    h["all_seasons"] = every
+    return h
 
 
 def assign_colors(seasons_by_person):

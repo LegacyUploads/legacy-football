@@ -21,8 +21,9 @@ async function pgLeagueDetails() {
   const name = L.sacko_name || (L.plate || {}).name || "The Plate", since = (L.plate || {}).since ?? null;
   const val = v => v == null || v === "" ? "" : String(v);
   const mgrs = L.managers || {};
-  let MG = {merges: []};
+  let MG = {merges: []}, FS = null;
   try { MG = await call("/api/merges", {}); } catch (e) { /* older engine: no merging */ }
+  try { FS = await call("/api/first_season", {}); } catch (e) { /* older engine: every season counts */ }
   const yearsOf = p => [...new Set((p.teams || []).map(t => +t.season))].sort((a, b) => a - b);
   const span = ys => ys.length ? (ys[0] === ys[ys.length - 1] ? `${ys[0]}` : `${ys[0]}–${ys[ys.length - 1]}`) : "";
   const people = ((typeof H !== "undefined" && H && H.people) || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
@@ -52,6 +53,12 @@ async function pgLeagueDetails() {
   const coStart = {year: coYear, pid: coYear ? coMap[coYear] : ""};
   const html = head + `<form class="lore-form" id="loreForm" novalidate>
     ${STATUS.demo ? `<p class="note">${icon("info")}<span>Demo mode: these are the demo league's own details, kept separate from your real league's.</span></p>` : ""}
+    ${FS && FS.seasons.length > 1 ? `<section class="panel"><div class="panel-h"><h2>League's first season</h2></div>
+      <p class="lf-help" style="margin-top:-4px">Yahoo has this league going back to ${FS.seasons[0]}. If the league counts from a later season, pick it and everything before it is left out: records, titles, head-to-head, the Record Book and Elo.</p>
+      <div class="lf-grid">
+        <label>Count seasons starting in <select id="lfFirst">${FS.seasons.map(y => `<option value="${y}"${(FS.first ? +FS.first : FS.seasons[0]) === y ? " selected" : ""}>${y}${y === FS.seasons[0] ? " (every season Yahoo has)" : ""}</option>`).join("")}</select></label>
+        <div style="align-self:end"><button type="button" class="btn" id="lfFirstSave" disabled>Save first season</button></div>
+      </div></section>` : ""}
     <section class="panel"><div class="panel-h"><h2>The Plate</h2></div>
       <div class="lf-grid">
         <label>Punishment name <input id="lfName" type="text" maxlength="40" value="${esc2(name)}" autocomplete="off"><span class="lf-help">What the league calls it. Shown everywhere the Plate appears.</span></label>
@@ -122,6 +129,20 @@ function bindLeagueDetails(el, start) {
     return s;
   }
   f.addEventListener("input", check); f.addEventListener("change", check);
+  const fsSel = $("lfFirst"), fsBtn = $("lfFirstSave");
+  if (fsSel && fsBtn) {
+    const fs0 = fsSel.value;
+    fsSel.addEventListener("change", () => { fsBtn.disabled = fsSel.value === fs0; });
+    fsBtn.addEventListener("click", async () => {
+      fsBtn.disabled = true;
+      const y = +fsSel.value;
+      try {
+        await call("/api/first_season", {season: y === +fsSel.options[0].value ? null : y});   // the earliest = every season
+        clearApiCache(); HIST_KEY = null; H = null;
+        toast(`Counting from ${y}. Reloading the league…`); setTimeout(() => location.reload(), 600);
+      } catch (err) { fsBtn.disabled = false; showErr($("lfErr"), `Couldn't save the first season: ${err.message}`); }
+    });
+  }
   f.querySelectorAll(".lfUndo").forEach(b => b.addEventListener("click", async () => {
     b.disabled = true;
     try { await call("/api/merges/save", {undo: b.dataset.pid}); clearApiCache(); HIST_KEY = null; location.reload(); }
