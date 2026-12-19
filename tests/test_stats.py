@@ -333,3 +333,26 @@ class Insights(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NormTableThreads(unittest.TestCase):
+    def test_parallel_first_use_sees_a_whole_table(self):
+        import threading
+        S._NORM[:] = []
+        bad, go = [], threading.Event()
+
+        def use():
+            go.wait()
+            try:
+                t = S.norm_table()
+                t[65535]
+            except Exception as e:  # noqa: BLE001
+                bad.append(e)
+        th = [threading.Thread(target=use) for _ in range(8)]
+        for t in th:
+            t.start()
+        go.set()
+        for t in th:
+            t.join()
+        self.assertEqual(bad, [])
+        self.assertEqual(len(S.norm_table()), 65536)

@@ -57,13 +57,15 @@ Input `{league, refresh?}`. Output as today plus these additions (all optional, 
   "finishes": [{"season": "2025", "pid": "pid", "team": "...", "rank": 1, "finished": true}],
   "plate": {"name": "The Plate", "active": true, "holder": "pid", "holder_season": 2025, "decided": true, "since": 2015,
             "text": "A license plate cover that says \"I suck at Fantasy Football\". ..."},
-  "belt": {"holder": "pid", "holder_season": 2025}
+  "belt": {"holder": "pid", "co_holder": null, "holder_season": 2025},
+  "co_champions": {}
 }
 ```
 
 `seasons[].plate` is that season's Plate loser (section 10), null while its regular season is unfinished or before
 the first Plate season. Top-level `plate` is the holder as of now. Top-level `belt` is the reigning champion, who holds
-the Belt (section 15); the UI's belt glyph marks only this manager.
+the Belt (section 15); the UI's belt glyph marks only this manager (and `co_holder`, the co-champion, after a split
+title). `co_champions` = the split titles in effect, `{"2019": "<pid>"}` (section 16).
 
 `color` is the manager's fixed identity color (one of 12). People are taken in order of first appearance and each
 gets the lowest of the 12 slots not held by anyone whose seasons overlap theirs, so no two people in the same season
@@ -288,7 +290,7 @@ Plate that season.
 
 ```json
 {
-  "champions": [{"season": 2025, "pid": "pid", "team": "...", "runner_up": "pid", "reg_season_champ": "pid",
+  "champions": [{"season": 2025, "pid": "pid", "co_champion": null, "team": "...", "runner_up": "pid", "reg_season_champ": "pid",
                  "scoring_title": "pid", "sacko": "pid", "toilet_bowl": "pid"}],
   "titles_by_manager": [{"pid": "pid", "titles": 3, "seasons": [2016, 2019, 2025]}],
   "hall_of_fame":  [{"title": "...", "pid": "pid", "season": 2019, "text": "...", "kind": "season|game|career",
@@ -312,7 +314,8 @@ Plate that season.
 }
 ```
 `index` is the era-adjusted value: the score ÷ that week's league average × 100. Top 10 per record, raw by default.
-`champions[].sacko` is that season's Plate loser (section 10; null before the Plate started); `toilet_bowl` keeps
+`champions[].co_champion` is the second champion of a split title (section 16), else null; `titles_by_manager` counts
+it as a title for both. `champions[].sacko` is that season's Plate loser (section 10; null before the Plate started); `toilet_bowl` keeps
 its key, and its display name everywhere a name is generated (trophy names, manager honors, text) is
 "Consolation bracket winner". Hall of Fame / Shame: at most one plaque per title, the most notable instance (e.g. the
 longest or most recent back-to-back run, the highest-seeded Cinderella); the others are listed in `also`
@@ -351,7 +354,8 @@ the Plate and purse parts from the app (section 12), never by hand:
  "managers": {"<pid>": {"display_name": "", "favorite_team": "", "philosophy": "", "dont_mention": ["..."]}},
  "hall_of_fame_manual": [], "hall_of_shame_manual": [], "commissioner_notes": {"2026-13": "..."},
  "plate": {"since": 2019, "text": "...", "overrides": {"2019": "<pid>"}},
- "money": {"seasons": {"2026": {"buy_in": 100, "payouts": [700, 400, 100]}}}}
+ "money": {"seasons": {"2026": {"buy_in": 100, "payouts": [700, 400, 100]}}},
+ "co_champions": {"2019": "<pid>"}}
 ```
 Endpoints read it when present; it is optional.
 
@@ -428,12 +432,12 @@ a past season).
 
 So the owner never edits JSON by hand.
 - `/api/lore {league}` → the effective lore with defaults filled in: `sacko_name` ("The Plate"), `trophy_name` (""),
-  `plate` {`since` (default: first season), `text`, `overrides`}, `money` {`seasons`}, plus any other keys in the file,
+  `plate` {`since` (default: first season), `text`, `overrides`}, `money` {`seasons`}, `co_champions` ({}), plus any other keys in the file,
   and `seasons` (the league's seasons), `teams_by_season` ({"2026": 12}) and `current_season` (the form only edits that
   season's money).
 - `/api/lore/save {league, patch}` → merges only `sacko_name`, `trophy_name`, `plate` (`since`, `text`, `overrides`),
-  `money` (`seasons`) and `managers`, then returns the same answer as `/api/lore`. `null` removes a value (back to its default);
-  `overrides` and `money.seasons` merge per season (`{"2026": null}` removes that season). Every other key in the file
+  `money` (`seasons`), `co_champions` and `managers`, then returns the same answer as `/api/lore`. `null` removes a value (back to its default);
+  `overrides`, `money.seasons` and `co_champions` merge per season (`{"2026": null}` removes that season). Every other key in the file
   is kept unchanged. Strict checks, each rejected with a plain-English 400: unknown keys; `since` must be one of the
   league's seasons (an integer) or null; season keys are 4-digit years; override managers must exist; amounts are
   numbers 0-100,000 with at most 2 decimals; at most 12 payouts; names at most 60 characters, texts at most 300.
@@ -521,7 +525,7 @@ records.
 
 - `/api/history` `belt` {holder, holder_season}; `/api/insights` `belt` {holder, holder_season, decided} as of the week;
   `/api/trophies` `belt` {holder, holder_season, decided, how, history newest first: season, pid, team, from (the previous
-  champion, null for the first), record (regular season), seed}; `/api/manager` `belt_years` [{title, through}] (the
+  champion, null for the first), record (regular season), seed, co_pid and from_co (split titles, section 16)}; `/api/manager` `belt_years` [{title, through}] (the
   Belt from that title until the next champion: `through` = the season it was handed over in, null while held) and
   `belt_holder`.
 - `/api/weekly` `belt_ceremony` {pid, from, text, season}: only in the recap of the week the title is decided, 40-80
@@ -533,3 +537,25 @@ records.
 - UI: the belt glyph marks only the reigning champion (tooltip "Reigning champion: holds the Belt (2025 title)"),
   replacing the old champion "1" badge; the Hall of Champions shows the Belt lineage as handoffs, newest first, with
   back-to-back holders and the longest hold; the manager profile's Honors grid shows Belt years.
+
+## 16. Split championships (`co_champions`, 1.9.x)
+
+A league can split a title. The lore key `"co_champions": {"2019": "<pid>"}` adds a second champion for that season,
+alongside Yahoo's final-rank-1 team, which stays the champion too. Runner-up stays as Yahoo has it.
+- Set and cleared from League details ("Split championship": a season select with finished seasons only plus "None",
+  and that season's other managers) through `/api/lore/save {patch: {"co_champions": {"2019": "<pid>"}}}`; `null`
+  removes a season; it merges per season like `money.seasons`. Checks, each a plain-English 400: the key is a 4-digit
+  year of a finished season; the manager had a team that season; the manager isn't already that season's champion.
+  An entry that stops being valid (say, the season's champion changes) is ignored, never shown.
+- Both are champions everywhere: `/api/trophies` `champions[].co_champion` and `titles_by_manager`; `/api/managers`
+  and `/api/manager` `kpis.titles`; `/api/manager` `finishes[].champion` (true for both) plus `finishes[].co_champion`
+  (true for the second champion), `trophies[]` gets `{"name": "Co-champion", "id": "champion", "label": "Co-champion",
+  "kind": "good", "split": true}`; badges and records that count titles ("Most titles", Dynasty); playoff history.
+- The Belt is shared: the season's `belt.history` entry has `co_pid` (the co-champion, else absent or null) and the next
+  entry has `from_co`; `belt` as of a week has `co_holder`; both managers get the champion glyph while they hold it, both
+  get `belt_years` and `belt_holder`, and both hand it to the next champion. `/api/weekly` `belt_ceremony` adds `co_pid`
+  and `from_co`, and its text names both.
+- The Weekly: in the championship week the recap's headline says the title was split ("Chris and Jeff split the 2023
+  title"), the champion's paragraph gets a `champion_split` fact and the co-champion's a `co_champion` fact (instead of
+  champion and runner-up), and the Belt one-liner the next season goes to both holders.
+- The Plate is unaffected.

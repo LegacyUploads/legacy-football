@@ -605,6 +605,12 @@ RECORD = {
                    "roast": ["After {k} tries, {n} has finally beaten {o}."]},
 }
 PLAYOFF = {
+    "co_champion": {"broadcast": ["{n} is the {season} co-champion: the league split the title.", "{n} shares the {season} championship."],
+                    "hype": ["{n} IS A {season} CO-CHAMPION! Split title, full celebration!"],
+                    "analyst": ["{n} is the {season} co-champion; the title was split."]},
+    "champion_split": {"broadcast": ["{n} wins the {season} title, shared this year with a co-champion.", "{n} is a {season} co-champion."],
+                       "hype": ["{n} IS A {season} CHAMPION! Split title, but a title!"],
+                       "analyst": ["{n} is a {season} co-champion; the league split the title."]},
     "champion": {"broadcast": ["{n} is the {season} champion."], "hype": ["{n} IS YOUR {season} CHAMPION!"],
                  "analyst": ["{n} wins the {season} league title."], "roast": ["{n} is the {season} champion, and the speech has been ready since August."]},
     "advance": {"broadcast": ["{n} moves on to the {next}.", "{n} is headed to the {next}.", "Next stop for {n}: the {next}.",
@@ -1107,9 +1113,14 @@ def manager_facts(wk, pid, recs):
             F(Fact("playoff", "out", numbers=[], round=label.lower(), weight=95, polarity="bad"))
     elif g["type"] == "consolation":
         F(Fact("playoff", "consolation", numbers=[], weight=40))
+    # a split title (lore co_champions): both champions say so in the title week; runner-up stays as Yahoo has it
+    co = lg.co_champion(wk.season)
+    if co and wk.week == sv.title_week() and pid in (co, sv.champion()):
+        facts["list"][:] = [f for f in facts["list"] if not (f.type == "playoff" and f.kind in ("champion", "runner_up"))]
+        F(Fact("playoff", "co_champion" if pid == co else "champion_split", numbers=[wk.season], weight=100, polarity="good"))
     # the champion's Belt: a one-liner for the holder once a season, and once per playoff run
     hb = lg.belt_as_of(wk.season, wk.week - 1)
-    if hb["holder"] == pid and hb["holder_season"] and hb["holder_season"] < wk.season:
+    if pid in (hb["holder"], hb.get("co_holder")) and hb["holder_season"] and hb["holder_season"] < wk.season:
         kw_b = dict(hs=hb["holder_season"])
         if g["type"] == "regular":
             if wk.week == min(sv.final_weeks or [wk.week]):
@@ -1757,7 +1768,7 @@ def _secondary_pools(wk, pid, facts, chosen):
     for f in sorted(chosen, key=lambda x: x.slot):
         pool = None
         if f.type == "playoff":
-            pool = {"champion": "champion", "runner_up": "runner_up", "out": "playoff_out", "advance": "playoff_adv",
+            pool = {"champion": "champion", "co_champion": "champion", "champion_split": "champion", "runner_up": "runner_up", "out": "playoff_out", "advance": "playoff_adv",
                     "consolation": "consolation" if res == "W" else None}.get(f.kind)
         elif f.type == "optimal":
             pool = {"would_have_won": "bench_l", "left_lots": "bench_w" if res == "W" else "bench_any"}.get(f.kind)
@@ -2279,6 +2290,8 @@ HEAD_MAIN = {
     "plate_first": ["{L} gets {pm}", "{PC} goes to {L}", "{L} finishes last and takes {pm}"],
     "plate_repeat": ["{PC} stays with {L}", "{L} keeps {pm} for another year", "{L} finishes last again and keeps {pm}"],
     "plate_clinch": ["{L} locks up {pm}", "{PC} is headed to {L}", "{L} clinches last place and {pm}"],
+    "title_split": ["{A} and {C} split the {season} title", "{A} and {C} share the {season} championship",
+                    "{season} title split between {A} and {C}"],
     "title": ["{A} wins the {season} title", "{A} is the {season} champion", "{A} beats {B} for the {season} title",
               "{A} takes the {season} crown"],
     "clinch": ["{X} clinches a playoff spot", "{X} punches a playoff ticket", "{X} locks up a playoff berth"],
@@ -2325,6 +2338,11 @@ def headline(wk, awards, mf, target, belt_change, ceremony):
     pc = facts_of("plate_clinched", ("",))
     if pc and not ceremony:
         cands.append(("plate_clinch", dict(L=wk.name(pc[0][0])), [], [pc[0][0]]))
+    split = facts_of("playoff", ("champion_split",))
+    co = [p for p, _ in facts_of("playoff", ("co_champion",))]
+    if split or co:
+        a_, c_ = (split[0][0] if split else wk.sv.champion()), (co[0] if co else wk.lg.co_champion(wk.season))
+        cands.append(("title_split", dict(A=wk.name(a_), C=wk.name(c_), season=wk.season), [wk.season], [a_, c_]))
     ch = facts_of("playoff", ("champion",))
     if ch:
         p = ch[0][0]
@@ -2837,6 +2855,13 @@ BELT_CEREMONY = {  # 40-80 words, the week the title is decided
 }
 
 
+BELT_SPLIT = {  # added to the Belt ceremony when the league split the title
+    "broadcast": "The {season} title was split: {C} is co-champion, and {N} and {C} share the Belt.",
+    "hype": "And it's a split title! {C} is co-champion too, and the Belt is shared!",
+    "analyst": "The league split the {season} title: {C} is co-champion, and the Belt is shared.",
+    "friendly": "The {season} title was split, so {C} is co-champion and shares the Belt. Double the gloating.",
+    "roast": "The {season} title was split with {C}, so even the Belt comes with a roommate.",
+}
 BELT_CEREMONY_CLOSE = {
     "broadcast": "The lineage in the Hall of Champions gets a new line, and every other manager gets a full season to try to take it away.",
     "hype": "The whole league is chasing {N} now, and the Belt is the prize everybody wants! What a season!",
@@ -2862,18 +2887,28 @@ def belt_ceremony(wk):
     st = sv.standings(sv.reg_weeks)[ch]["record"]
     seed = sv.seeds_final().get(ch)
     kind = "first" if prev is None else "repeat" if prev == ch else "handoff"
-    kw = dict(N=wk.name(ch), O=wk.name(opp), P=wk.name(prev) if prev else "", season=wk.season, ws=ws, ls=ls, m=mt,
+    prev_co = hist[0]["from_co"] if hist else None
+    pnames = " and ".join(wk.name(p) for p in (prev, prev_co) if p)
+    kw = dict(N=wk.name(ch), O=wk.name(opp), P=pnames, season=wk.season, ws=ws, ls=ls, m=mt,
               rec=rec_str(st), seed=seed if seed is not None else "")
     nums = [me, op, dgap(max(me, op), min(me, op), dd), wk.season] + rec_nums(st) + ([seed] if seed else [])
     tpls = wk.kit.BELT_CEREMONY[kind] if wk.kit else BELT_CEREMONY.get(wk.tone, BELT_CEREMONY["broadcast"])[kind]
     text = wk.voice.pick("belt-ceremony-" + kind, tpls, "belt", lambda x: _fmt(x, **kw)) or _fmt(tpls[0], **kw)
+    co = lg.co_champion(wk.season)
+    if co:  # a split title: both champions share the Belt
+        text += " " + _fmt(BELT_SPLIT.get(wk.tone, BELT_SPLIT["broadcast"]), C=wk.name(co), N=wk.name(ch), season=wk.season)
     if wc(text) < 40:  # the short phrasings get the tone's closing line
         text += " " + _fmt(BELT_CEREMONY_CLOSE.get(wk.tone, BELT_CEREMONY_CLOSE["broadcast"]), **kw)
     if wk.banned_hit([ch, prev] if prev else [ch], text):
         text = f"{wk.name(ch)} wins the {wk.season} title and the Belt."
-    while wc(text) > 80 and ". " in text:
+    while wc(text) > 80 and ". " in text and not (co and wk.name(co) not in text.rsplit(". ", 1)[0]):
         text = text.rsplit(". ", 1)[0] + "."
-    return {"pid": ch, "from": prev, "text": text, "season": wk.season}, nums
+    if co and wc(text) > 80:  # keep the split sentence: drop from the middle instead
+        sents = text.split(". ")
+        while wc(". ".join(sents)) > 80 and len(sents) > 2:
+            sents.pop(-2)
+        text = ". ".join(sents)
+    return {"pid": ch, "co_pid": co, "from": prev, "from_co": prev_co, "text": text, "season": wk.season}, nums
 
 
 def playoff_picture(wk):

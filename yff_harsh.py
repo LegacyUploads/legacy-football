@@ -661,6 +661,8 @@ HEAD_ROAST = {
     "plate_first": ["{L} earns {pm}; the bumper never stood a chance", "{PC} goes to {L}, and it was earned", "{L} finishes dead last and gets {pm}"],
     "plate_repeat": ["{PC} stays with {L}, who learned nothing", "{L} keeps {pm}: same car, same failure", "{L} finishes last again; the bumper isn't surprised"],
     "plate_clinch": ["{L} locks up {pm} with weeks of bad decisions", "{PC} is headed to {L}'s bumper, deservedly", "{L} clinches last place and {pm}"],
+    "title_split": ["{A} and {C} split the {season} title; neither earned it alone", "{A} and {C} share a {season} title by committee",
+                    "{season} title split: {A} and {C} each get half the credit"],
     "title": ["{A} wins the {season} title; the league's standards collapse", "{A} is the {season} champion somehow",
               "{A} beats {B} for the {season} title", "{A} takes the {season} championship, luck included"],
     "clinch": ["{X} clinches; the first-round exit is penciled in", "{X} is in, by default mostly", "{X} punches a playoff ticket nobody envies"],

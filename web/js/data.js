@@ -49,6 +49,7 @@ function onHistoryLoaded() {
   // the reigning champion holds the Belt until the next title is decided (/api/history belt; older engines: the latest title)
   const b = H.belt && H.belt.holder ? H.belt : null;
   ROLES.champ = b ? b.holder : last ? last.pid : null; ROLES.champSeason = b ? b.holder_season : last ? last.season : null;
+  ROLES.champ2 = b ? b.co_holder || null : last ? coChampion(last.season) : null;   // a split title: both hold the Belt
   const pl = plateInfo();
   ROLES.plate = pl.holder || null; ROLES.plateSeason = pl.holder_season || null;
   fillSeasonPicker();
@@ -94,9 +95,15 @@ function resolveWeek(season) {
   if (w) return w;
   return lastFinalWeek(season) || 1;
 }
+// every title: Yahoo's rank-1 team plus, for a split title, the co-champion (lore co_champions, /api/history).
+// Sorted by season with the co-champion first, so the last entry is always the season's Yahoo champion.
+const coChampion = season => (H && H.co_champions && H.co_champions[String(season)]) || null;
+const isChampion = (pid, season) => !!H && (H.finishes.some(f => f.pid === pid && +f.season === +season && f.finished && f.rank === 1) || coChampion(season) === pid);
 function champions() {
   if (!H) return [];
-  return H.finishes.filter(f => f.finished && f.rank === 1).map(f => ({season: +f.season, pid: f.pid, team: f.team})).sort((a, b) => a.season - b.season);
+  const out = H.finishes.filter(f => f.finished && f.rank === 1).map(f => ({season: +f.season, pid: f.pid, team: f.team}));
+  out.slice().forEach(c => { const co = coChampion(c.season); if (co) out.push({season: c.season, pid: co, team: teamOf(co, c.season), co: true, partner: c.pid}); });
+  return out.sort((a, b) => a.season - b.season || (b.co ? 1 : 0) - (a.co ? 1 : 0));
 }
 function lastPlace(season) {
   const fs = H.finishes.filter(f => +f.season === +season && f.finished && f.rank);
