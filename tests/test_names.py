@@ -33,6 +33,29 @@ class ShownName(unittest.TestCase):
         self.assertEqual(S.LeagueStats(h, support.LEAGUE, lore).name(pid), "Big D")
 
 
+class MergedLore(unittest.TestCase):
+    def test_details_follow_the_merge(self):
+        lore = {"managers": {"team:a": {"nickname": "Brian", "bits": ["still mad about 2018"], "dont_mention": ["x"]},
+                             "team:b": {"nickname": "Brian", "bits": ["drafts kickers early"]},
+                             "team:c": {"favorite_team": "Jets", "bits": ["still mad about 2018"]},
+                             "nick:z": {"nickname": "Zed"}}}
+        out = yff_app.fold_merged_lore(lore, {"team:a": "team:c", "team:b": "team:a"})
+        m = out["managers"]["team:c"]
+        self.assertEqual(m["nickname"], "Brian")
+        self.assertEqual(m["favorite_team"], "Jets")
+        self.assertEqual(m["bits"], ["still mad about 2018", "drafts kickers early"])
+        self.assertEqual(m["dont_mention"], ["x"])
+        self.assertEqual(out["managers"]["nick:z"], {"nickname": "Zed"})
+        self.assertEqual(lore["managers"]["team:c"], {"favorite_team": "Jets", "bits": ["still mad about 2018"]})  # input untouched
+
+    def test_merged_manager_shows_the_nickname(self):
+        h = support.history()
+        ppl = h["people"]
+        a, b = ppl[0]["id"], ppl[1]["id"]
+        out = yff_app.fold_merged_lore({"managers": {a: {"nickname": "Brian"}}}, {a: b})
+        self.assertEqual(S.LeagueStats(h, support.LEAGUE, out).name(b), "Brian")
+
+
 class ReportRows(unittest.TestCase):
     def test_yahoo_rows_use_the_shown_name(self):
         support.history()

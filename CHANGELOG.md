@@ -7,6 +7,10 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.15.1 (2026-12-19)
+
+- Fixed: league details (nickname, Name to show, favorite team, running jokes, never-mention) entered for a manager who was then merged into another with "Same person as" were left behind, so the merged manager showed his Yahoo team name. They now follow the merge: blanks get filled in, and jokes and never-mention lists are combined.
+
 ## 1.15.0 (2026-12-19)
 
 - **A write-up for every matchup.** Each game of the week (besides the Game of the Week, which already had one) gets its own paragraph under its card: how it went, who carried each side, the history between the two managers (series record and streak, their last meeting, the series' biggest beatdown, playoff meetings, total points), what it means for the standings and playoff odds, a joke, and sometimes one of your running jokes. They're in the exported week too.

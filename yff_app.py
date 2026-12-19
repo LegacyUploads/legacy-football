@@ -200,10 +200,41 @@ def load_lore():
         mt = os.path.getmtime(path)
     except OSError:
         mt = None
-    if path != _LORE["path"] or mt != _LORE["mtime"]:
-        _LORE.update(path=path, mtime=mt, data=yff_lore.read(path) if mt is not None else {})
+    al = yff.load_config().get("person_aliases") or {}
+    if path != _LORE["path"] or mt != _LORE["mtime"] or al != _LORE.get("aliases"):
+        _LORE.update(path=path, mtime=mt, aliases=al, data=fold_merged_lore(yff_lore.read(path) if mt is not None else {}, al))
         _LORE["version"] += 1
     return _LORE["data"]
+
+
+def fold_merged_lore(lore, aliases):
+    """League details entered for a manager who was later merged ("Same person as") follow him into the
+    merged manager: a nickname, Name to show, favorite team or the like fills in where the merged manager has
+    none, and running jokes and never-mention lists are combined. The file itself isn't changed."""
+    mg = lore.get("managers") if isinstance(lore, dict) else None
+    if not aliases or not isinstance(mg, dict):
+        return lore
+
+    def final(pid):
+        for _ in range(10):
+            if aliases.get(pid) in (None, pid):
+                return pid
+            pid = aliases[pid]
+        return pid
+    out = dict(mg)
+    for f in sorted(aliases):
+        src = mg.get(f)
+        into = final(f)
+        if not isinstance(src, dict) or into == f:
+            continue
+        dst = dict(out.get(into) or {})
+        for k, v in src.items():
+            if isinstance(v, list):
+                dst[k] = list(dst.get(k) or []) + [x for x in v if x not in (dst.get(k) or [])]
+            elif v not in (None, "") and dst.get(k) in (None, ""):
+                dst[k] = v
+        out[into] = dst
+    return dict(lore, managers=out)
 
 
 def _league_key(lk):
