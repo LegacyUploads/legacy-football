@@ -104,22 +104,31 @@ def parse_trades(fc):
     picks; each pick names who sent it, who got it, whose pick it was to begin with, and the round."""
     out = []
     for tx in yff.entities(yff.dig(fc, "league", "transactions"), "transaction"):
-        if tx.get("type") != "trade" or tx.get("status") not in (None, "successful"):
+        if not isinstance(tx, dict) or tx.get("type") != "trade" or tx.get("status") not in (None, "successful"):
             continue
-        picks = []
-        for pk in yff.entities(tx.get("picks"), "pick"):
-            picks.append({"round": yff._num(pk.get("round"), int), "from": pk.get("source_team_key"),
-                          "to": pk.get("destination_team_key"), "orig": pk.get("original_team_key")})
-        players = []
-        for p in yff.entities(tx.get("players"), "player"):
-            td = p.get("transaction_data", {})
-            td = td[0] if isinstance(td, list) and td else td
-            td = td if isinstance(td, dict) else {}
-            players.append({"key": p.get("player_key"), "name": yff.dig(p, "name", "full"),
-                            "from": td.get("source_team_key"), "to": td.get("destination_team_key")})
-        out.append({"ts": yff._num(tx.get("timestamp"), int), "trader": tx.get("trader_team_key"),
-                    "tradee": tx.get("tradee_team_key"), "picks": picks, "players": players})
+        try:
+            out.append(_trade(tx))
+        except Exception as e:  # noqa: BLE001  one odd trade shouldn't lose the season's others
+            out.append({"ts": yff._num(tx.get("timestamp"), int), "picks": [], "players": [], "bad": str(e)[:200],
+                        "keys": sorted(k for k in tx if k != "__multi__")})
     return out
+
+
+def _trade(tx):
+    picks = []
+    for pk in yff.entities(tx.get("picks"), "pick"):
+        picks.append({"round": yff._num(pk.get("round"), int), "from": pk.get("source_team_key"),
+                      "to": pk.get("destination_team_key"), "orig": pk.get("original_team_key")})
+    players = []
+    for p in yff.entities(tx.get("players"), "player"):
+        td = p.get("transaction_data", {})
+        td = td[0] if isinstance(td, list) and td else td
+        td = td if isinstance(td, dict) else {}
+        players.append({"key": p.get("player_key"), "name": yff.dig(p, "name", "full"),
+                        "from": td.get("source_team_key"), "to": td.get("destination_team_key")})
+    return {"ts": yff._num(tx.get("timestamp"), int), "trader": tx.get("trader_team_key"),
+            "tradee": tx.get("tradee_team_key"), "picks": picks, "players": players,
+            "keys": sorted(k for k in tx if k != "__multi__")}   # what Yahoo sent, to spot a pick under another name
 
 
 TRADES_PAGE = 25   # Yahoo hands transactions out a page at a time
@@ -376,12 +385,15 @@ class DownloadJob:
                         CACHE.put_extra(lk, "draft", parse_draft(y.get(f"league/{lk}/draftresults")))
                     elif kind == "trades":
                         CACHE.put_extra(lk, "trades", self._trades(y, lk, demo))
+                        CACHE.put_extra(lk, "trades_error", None)
                     else:
                         CACHE.put_extra(lk, "transactions", parse_transactions(y.get(f"league/{lk}/transactions")))
                     unsaved += 1
                     with self.lock:
                         self.state["errors_in_a_row"] = 0
                 except Exception as e:  # keep going; the item stays missing so the next run retries it
+                    if kind == "trades":   # kept so the Keepers page can say what Yahoo answered
+                        CACHE.put_extra(lk, "trades_error", f"{e}"[:300])
                     with self.lock:
                         self.state["errors_in_a_row"] += 1
                         self.state["last_error"] = f"{kind} {lk} week {week}: {e}"[:400]
@@ -408,7 +420,14 @@ class DownloadJob:
         """Every trade of a season, a page at a time (seasons have few, so usually one request)."""
         out, start = [], 0
         while True:
-            fc = y.get(f"league/{lk}/transactions;types=trade;start={start};count={TRADES_PAGE}")
+            try:
+                fc = y.get(f"league/{lk}/transactions;types=trade;start={start};count={TRADES_PAGE}")
+            except Exception:
+                if start:
+                    raise
+                if not demo:   # Yahoo turned the paged ask down: once more the plain way
+                    time.sleep(MIN_INTERVAL)
+                return parse_trades(y.get(f"league/{lk}/transactions;types=trade"))
             out += parse_trades(fc)
             n = len(yff.entities(yff.dig(fc, "league", "transactions"), "transaction"))
             if n < TRADES_PAGE or start >= 10 * TRADES_PAGE:

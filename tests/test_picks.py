@@ -141,6 +141,20 @@ class TradedPicks(unittest.TestCase):
         notes = {k["player"]: k["note"] for k in r["seasons"][0]["keepers"]}
         self.assertEqual(notes["Two"], "his other keeper took the 2nd, so he used a 1st")
 
+    def test_failed_download_shows_why(self):
+        lg = base()
+        del lg.rosters.x[("2025.l.1", "trades")]
+        lg.rosters.x[("2025.l.1", "trades_error")] = "Yahoo API 500 (no)"
+        texts = [p["text"] for p in K.Keepers(lg, lg.rosters).build(since=2025)["problems"]]
+        self.assertIn("Traded picks for the 2026 draft (2025's trades) aren't saved yet. The last try failed: Yahoo API 500 (no)", texts)
+
+    def test_unreadable_trade_is_a_problem(self):
+        raw = {"league": [{"league_key": "1"}, {"transactions": {"0": {"transaction": [
+            {"type": "trade", "status": "successful", "timestamp": "1760000000"}, {"picks": "weird"}]}, "count": 1}}]}
+        out = yff_rosters.parse_trades(yff.norm(raw))
+        self.assertEqual(out[0]["picks"], [])
+        self.assertIn("picks", out[0]["keys"])
+
     def test_unreadable_draft_order(self):
         lg = base()
         d = lg.rosters.x[("2025.l.1", "draft")]
