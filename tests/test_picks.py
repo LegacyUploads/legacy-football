@@ -141,6 +141,40 @@ class TradedPicks(unittest.TestCase):
         notes = {k["player"]: k["note"] for k in r["seasons"][0]["keepers"]}
         self.assertEqual(notes["Two"], "his other keeper took the 2nd, so he used a 1st")
 
+    def test_moved_up_keeper_counts_down_from_where_he_went(self):
+        # Bowers: a 10th doubled up with Achane's 10th, moved to a 9th, so the next year he costs an 8th
+        lg = League([2024, 2025, 2026])
+        lg.trades(2024); lg.trades(2025); lg.trades(2026)
+        lg.draft(2024, 10, players={("amy", 10): 11, ("bob", 10): 12})          # Bowers (11) Amy's, Achane (12) traded to her
+        lg.draft(2025, 10, players={("amy", 10): 12, ("amy", 9): 11})
+        lg.draft(2026, 10, players={("amy", 9): 12, ("amy", 8): 11})
+        lg.roster(2025, 1, "amy", [P(11, "Bowers", keeper=True), P(12, "Achane", keeper=True)])
+        lg.roster(2026, 1, "amy", [P(11, "Bowers", keeper=True), P(12, "Achane", keeper=True)])
+        lg.roster(2026, 16, "amy", [P(11, "Bowers"), P(12, "Achane")])
+        r = K.Keepers(lg, lg.rosters).build(since=2025)
+        by = {(s["season"], k["player"]): k for s in r["seasons"] for k in s["keepers"]}
+        self.assertEqual((by[(2025, "Bowers")]["round"], by[(2025, "Bowers")]["cost"]), (9, 10))
+        self.assertEqual((by[(2026, "Bowers")]["round"], by[(2026, "Bowers")]["cost"], by[(2026, "Bowers")]["note"]), (8, 8, ""))
+        self.assertEqual(by[(2026, "Achane")]["cost"], 9)
+        opt = {p["player"]: p for m in r["options"]["managers"] if m["manager"] == "amy" for p in m["players"]}
+        self.assertEqual((opt["Bowers"]["cost"], opt["Achane"]["cost"]), (7, 8))
+
+    def test_put_in_too_early_keeps_counting_from_his_cost(self):
+        # Bucky: cost a 14th but entered in the 13th for no reason, then a 12th: his 3rd year still costs a 12th
+        lg = League([2024, 2025, 2026])
+        lg.trades(2024); lg.trades(2025); lg.trades(2026)
+        lg.draft(2024, 14, players={("amy", 14): 11})
+        lg.draft(2025, 14, players={("amy", 13): 11})
+        lg.draft(2026, 14, players={("amy", 12): 11})
+        lg.roster(2025, 1, "amy", [P(11, "Bucky", keeper=True)]); lg.roster(2026, 1, "amy", [P(11, "Bucky", keeper=True)])
+        lg.roster(2026, 16, "amy", [P(11, "Bucky")])
+        r = K.Keepers(lg, lg.rosters).build(since=2025)
+        by = {(s["season"], k["player"]): k for s in r["seasons"] for k in s["keepers"]}
+        self.assertIn("earlier than he had to", by[(2025, "Bucky")]["note"])
+        self.assertEqual(by[(2026, "Bucky")]["cost"], 13)
+        opt = {p["player"]: p for m in r["options"]["managers"] if m["manager"] == "amy" for p in m["players"]}
+        self.assertEqual(opt["Bucky"]["cost"], 12)
+
     def test_failed_download_shows_why(self):
         lg = base()
         del lg.rosters.x[("2025.l.1", "trades")]

@@ -7,6 +7,11 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.19.4 (2026-12-20)
+
+- A keeper moved up a round because his team's pick was traded or two keepers cost the same round now counts down from the round he moved to the next year. Brock Bowers: a 10th moved to a 9th in 2025, so an 8th in 2026 and a 7th in 2027.
+- A keeper put in an earlier round for no such reason still counts from his real cost (Bucky Irving costs a 12th in 2027).
+
 ## 1.19.3 (2026-12-19)
 
 - Each keeper now carries where he was picked in the previous draft (round, pick and team), to check a keeper's cost against.

@@ -10,7 +10,9 @@ Legacy's rules:
   - an undrafted pickup costs a 10th (a 7th in 2024, the first keeper year);
   - a kept player traded to another team keeps his keeper years and cost there;
   - two keepers costing the same round, or a keeper whose round was traded away, use the next earlier round,
-    so a keeper can sit in an earlier round than his cost, never a later one.
+    so a keeper can sit in an earlier round than his cost, never a later one. A keeper moved up that way counts
+    down from the round he moved to the next year (Bowers: a 10th moved to a 9th in 2025, so an 8th in 2026);
+    one put in an earlier round for no such reason keeps counting from his cost.
 Traded draft picks come from Yahoo's trades (yff_picks), checked against each draft.
 Players match across seasons by Yahoo's player id (the number after ".p."; the game part changes every year).
 """
@@ -145,9 +147,9 @@ class Keepers:
                     problems.append({"season": y, "manager": m, "text": f"{self.lg.name(m)} has {len(ps)} players marked as keepers in {y} (the limit is {MAX_KEEPERS})."})
                 for k, pl in ps.items():
                     pick = rnd.get((m, k))
-                    yrs, base = streak.get(k, (0, None))
+                    yrs, base, orig = streak.get(k, (0, None, None))
                     if yrs == 0:
-                        base = drafted_round.get(y - 1, {}).get(k) or undrafted_round(y)
+                        base = orig = drafted_round.get(y - 1, {}).get(k) or undrafted_round(y)
                     cost = max(1, base - yrs)
                     got = pts.get((m, k), [0.0, 0.0])
                     note, bad = [], []
@@ -158,7 +160,7 @@ class Keepers:
                         bad.append(f"{self.lg.name(m)} kept {pl['name']} in the {_ord(r)} in {y}, but the rules say {_an(cost)} {_ord(cost)} or earlier")
                     if yrs >= MAX_YEARS:
                         bad.append(f"{self.lg.name(m)} kept {pl['name']} a {_ord(yrs + 1)} year in a row in {y} (the limit is {MAX_YEARS})")
-                    if base == 1 and yrs >= 1:
+                    if orig == 1 and yrs >= 1:
                         bad.append(f"{self.lg.name(m)} kept {pl['name']}, a 1st-rounder, a second time in {y}")
                     for t in bad:
                         problems.append({"season": y, "manager": m, "text": t + "."})
@@ -167,8 +169,11 @@ class Keepers:
                                  "pts": round(got[0], 2), "pts_started": round(got[1], 2),
                                  "note": "; ".join(note), "problem": "; ".join(bad),
                                  "drafted_before": drafted_at.get(y - 1, {}).get(k, [])})
-                    new_streak[k] = (yrs + 1, base)
-            self._explain_early(pk, y, kept)
+                    new_streak[k] = (yrs + 1, base, orig)
+            # moved up a round for a traded pick or a doubled-up round: next year counts down from where he went
+            for k, r in self._explain_early(pk, y, kept).items():
+                n, _, o = new_streak[k]
+                new_streak[k] = (n, r + n - 1, o)
             # keeping nobody, or one, is allowed: a note on the season, not a problem
             teams = {self.owner[t] for t in self.owner if t.startswith(s["league_key"] + ".t.")}
             none_ = sorted(teams - set(marks), key=self.lg.name)
@@ -198,8 +203,9 @@ class Keepers:
 
     def _explain_early(self, pk, y, kept):
         """A note on each keeper sitting in an earlier round than his cost: his pick was traded, or his other
-        keeper took that round (both fine), or he used an earlier pick than he had to."""
-        held = pk.held(y)
+        keeper took that round (both fine), or he used an earlier pick than he had to. Returns {player id: round}
+        for the keepers moved up for one of the fine reasons."""
+        held, moved = pk.held(y), {}
         by = defaultdict(list)
         for k in kept:
             by[k["manager"]].append(k)
@@ -216,11 +222,14 @@ class Keepers:
                 elif not h.get(c):
                     to = pk.taker(y, m, c)
                     t = f"his {_ord(c)} was traded{f' to {self.lg.name(to)}' if to and to != m else ''}, so he used {_an(r)} {_ord(r)}"
+                    moved[k["player_id"]] = r
                 elif act == exp:
                     t = f"his other keeper took the {_ord(c)}, so he used {_an(r)} {_ord(r)}"
+                    moved[k["player_id"]] = r
                 else:
                     t = f"used {_an(r)} {_ord(r)} for {_an(c)} {_ord(c)}-round cost, earlier than he had to"
                 k["note"] = "; ".join(x for x in (k["note"], t) if x)
+        return moved
 
     def options(self, streak, drafted_round, nxt=None):
         """Next year's choices: everyone on each manager's latest roster, what he'd cost and whether he can be kept."""
@@ -239,14 +248,14 @@ class Keepers:
         for m, players in ends.items():
             rows = []
             for k, p in players.items():
-                yrs, base = streak.get(k, (0, None))
+                yrs, base, orig = streak.get(k, (0, None, None))
                 if yrs == 0:
-                    base = drafted_round.get(y, {}).get(k) or undrafted_round(y + 1)
+                    base = orig = drafted_round.get(y, {}).get(k) or undrafted_round(y + 1)
                 cost = max(1, base - yrs)
                 why = ""
                 if yrs >= MAX_YEARS:
                     why = "already kept 3 years"
-                elif base == 1 and yrs >= 1:
+                elif orig == 1 and yrs >= 1:
                     why = "1st-rounder already kept once"
                 got = pts.get((m, k), [0.0, 0.0])
                 uses, uses_why = cost, ""
