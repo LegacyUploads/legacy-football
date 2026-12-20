@@ -7,6 +7,10 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.19.2 (2026-12-19)
+
+- Fixed: trades with two or more draft picks (or players) in them couldn't be read, because Yahoo sends those as a list. Seasons with an unreadable trade are fetched again: click Get keeper data from Yahoo.
+
 ## 1.19.1 (2026-12-19)
 
 - When a season's trades can't be downloaded, Problems to fix now shows what Yahoo answered instead of just asking again.

@@ -147,7 +147,7 @@ class Picks:
         holder, moves, problems = {}, [], []
         for t in sorted(tr, key=lambda t: t.get("ts") or 0):
             if t.get("bad"):
-                problems.append({"season": y, "text": f"Couldn't read a {day(t.get('ts'))} trade from Yahoo ({t['bad']}), so any picks in it are missing."})
+                problems.append({"season": y, "text": f"Couldn't read a {day(t.get('ts'))} trade from Yahoo ({t['bad']}), so any picks in it are missing. Click Get keeper data from Yahoo to try again."})
             for pk in t.get("picks") or []:
                 r, o, f, to = pk.get("round"), self.owner.get(pk.get("orig")), self.owner.get(pk.get("from")), self.owner.get(pk.get("to"))
                 if not (r and o and f and to):
@@ -165,7 +165,7 @@ class Picks:
         """Every traded pick from `since` on, each completed draft checked against the trades, and who holds
         which picks for the next draft."""
         if not self.kp.seasons:
-            return {"moves": [], "problems": [], "needs_trades": [], "next": None}
+            return {"moves": [], "problems": [], "needs_trades": [], "next": None, "debug": {}}
         last = int(self.kp.seasons[-1]["season"])
         moves, problems, needs = [], [], []
         for y in range(int(since), last + 2):

@@ -181,7 +181,8 @@ class Keepers:
         last_ok = bool(seasons) and seasons[-1]["ok"]
         options = self.options(streak, drafted_round, nxt) if last_ok else None
         if picks:
-            picks = {"moves": picks["moves"], "needs_trades": picks["needs_trades"], "debug": picks["debug"],
+            refetch = sorted(int(y) for y, v in picks["debug"].items() if v["bad"])
+            picks = {"moves": picks["moves"], "needs_trades": sorted(set(picks["needs_trades"]) | set(refetch)), "debug": picks["debug"],
                      "next": {k: v for k, v in nxt.items() if k not in ("holder", "held")} if nxt else None}
         return {"rules": {"keepers": MAX_KEEPERS, "years": MAX_YEARS, "undrafted_round": UNDRAFTED_ROUND,
                           "undrafted_by_season": {str(k): v for k, v in UNDRAFTED_BY_SEASON.items()}},
