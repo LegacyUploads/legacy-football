@@ -7,6 +7,16 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.19.0 (2026-12-19)
+
+- Traded draft picks on the Keepers page, from Yahoo's own trades (a pick traded during a season is a pick in next season's draft):
+  - **Draft picks for 2027**: who owns other teams' picks and who traded theirs away.
+  - **Every traded pick** since keepers began: whose pick it was, who sent it, who got it, and the player taken with it.
+  - Each draft is checked against the trades (who picked in whose spot). A pick made in someone else's spot with no trade behind it, or a trade the draft doesn't show, is listed under Problems to fix.
+- Keeper options use the picks: if a team's pick in a keeper's round was traded away, the card shows the earlier pick he'd have to use (hover for why).
+- A keeper kept in an earlier round than his cost now says why: his pick in that round was traded (and to whom), or his other keeper took that round.
+- The button is now **Get keeper data from Yahoo**. It also fetches each season's trades (about one request a season), and every update re-checks this season's trades.
+
 ## 1.18.6 (2026-12-19)
 
 - Keeper options list everyone on each roster (the top six up front, the rest under "Show more"), ranked by the player's full-season points on any team, so a mid-season trade pickup like Christian Watson isn't buried under his few weeks on the new team. Hover a traded player for the split.

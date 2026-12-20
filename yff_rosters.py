@@ -99,6 +99,32 @@ def parse_transactions(fc):
     return out
 
 
+def parse_trades(fc):
+    """Completed trades with their players and draft picks. Yahoo's draft pick trading trades next season's
+    picks; each pick names who sent it, who got it, whose pick it was to begin with, and the round."""
+    out = []
+    for tx in yff.entities(yff.dig(fc, "league", "transactions"), "transaction"):
+        if tx.get("type") != "trade" or tx.get("status") not in (None, "successful"):
+            continue
+        picks = []
+        for pk in yff.entities(tx.get("picks"), "pick"):
+            picks.append({"round": yff._num(pk.get("round"), int), "from": pk.get("source_team_key"),
+                          "to": pk.get("destination_team_key"), "orig": pk.get("original_team_key")})
+        players = []
+        for p in yff.entities(tx.get("players"), "player"):
+            td = p.get("transaction_data", {})
+            td = td[0] if isinstance(td, list) and td else td
+            td = td if isinstance(td, dict) else {}
+            players.append({"key": p.get("player_key"), "name": yff.dig(p, "name", "full"),
+                            "from": td.get("source_team_key"), "to": td.get("destination_team_key")})
+        out.append({"ts": yff._num(tx.get("timestamp"), int), "trader": tx.get("trader_team_key"),
+                    "tradee": tx.get("tradee_team_key"), "picks": picks, "players": players})
+    return out
+
+
+TRADES_PAGE = 25   # Yahoo hands transactions out a page at a time
+
+
 # --------------------------------------------------------------------------- the cache
 
 class RosterCache:
@@ -238,8 +264,12 @@ def keeper_plan(history):
     """Yahoo's keeper marks: each season's draft again and every team's first-week roster again (rosters saved
     before 1.18 didn't keep the mark). Once per season; a season is done when its week-1 rosters carry the field."""
     tasks = []
+    since = yff.load_config().get("keepers_since")
     for s in sorted(history["seasons"], key=lambda s: -int(s["season"])):
         lk = s["league_key"]
+        # the trades carry next season's picks: from the season before the first keeper season on
+        if since and int(s["season"]) >= int(since) - 1 and (CACHE.extra(lk, "trades") is None or not s.get("finished")):
+            tasks.append(("trades", lk, None, None))
         if CACHE.extra(lk, "keepers_checked"):
             continue
         tw = season_team_weeks(history, s)
@@ -270,6 +300,8 @@ def plan(history, league_key, scope):
             tasks.append(("draft", lk, None, None))
         if CACHE.extra(lk, "transactions") is None or not s.get("finished"):
             tasks.append(("transactions", lk, None, None))  # the unfinished season's list is refreshed per run
+        if yff.load_config().get("keepers_since") and not s.get("finished"):
+            tasks.append(("trades", lk, None, None))   # this season's trades carry next season's picks
     return tasks
 
 
@@ -342,6 +374,8 @@ class DownloadJob:
                         CACHE.put(lk, week, tk, parse_roster(fc))
                     elif kind == "draft":
                         CACHE.put_extra(lk, "draft", parse_draft(y.get(f"league/{lk}/draftresults")))
+                    elif kind == "trades":
+                        CACHE.put_extra(lk, "trades", self._trades(y, lk, demo))
                     else:
                         CACHE.put_extra(lk, "transactions", parse_transactions(y.get(f"league/{lk}/transactions")))
                     unsaved += 1
@@ -369,6 +403,19 @@ class DownloadJob:
                 self.state["eta_seconds"] = 0
             if on_change:
                 on_change()
+
+    def _trades(self, y, lk, demo):
+        """Every trade of a season, a page at a time (seasons have few, so usually one request)."""
+        out, start = [], 0
+        while True:
+            fc = y.get(f"league/{lk}/transactions;types=trade;start={start};count={TRADES_PAGE}")
+            out += parse_trades(fc)
+            n = len(yff.entities(yff.dig(fc, "league", "transactions"), "transaction"))
+            if n < TRADES_PAGE or start >= 10 * TRADES_PAGE:
+                return out
+            start += TRADES_PAGE
+            if not demo:
+                time.sleep(MIN_INTERVAL)
 
     def _tick(self, i, total, began, demo):
         with self.lock:

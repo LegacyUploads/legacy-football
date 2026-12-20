@@ -495,3 +495,5 @@ input[aria-invalid="true"] { border-color:var(--loss); }
 .kp-season-note { margin:10px 4px 0; }
 .kp-more summary { cursor:pointer; font-size:13px; color:var(--text-2); margin-top:6px; }
 .kp-more[open] summary { margin-bottom:4px; }
+.kp-t td.kp-up { color:var(--warn, #fbbf24); white-space:nowrap; }
+.kp-t td.kp-up .small { color:var(--text-3, var(--text-2)); }

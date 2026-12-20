@@ -11,10 +11,13 @@ Legacy's rules:
   - a kept player traded to another team keeps his keeper years and cost there;
   - two keepers costing the same round, or a keeper whose round was traded away, use the next earlier round,
     so a keeper can sit in an earlier round than his cost, never a later one.
+Traded draft picks come from Yahoo's trades (yff_picks), checked against each draft.
 Players match across seasons by Yahoo's player id (the number after ".p."; the game part changes every year).
 """
 
 from collections import defaultdict
+
+import yff_picks
 
 MAX_KEEPERS = 2
 MAX_YEARS = 3
@@ -103,6 +106,7 @@ class Keepers:
         Nothing is guessed: a season without Yahoo's marks, or a keeper that breaks the rules, is listed under
         problems so it can be fixed."""
         seasons, problems = [], []
+        pk = yff_picks.Picks(self)
         # player id -> (years kept in a row, base round of the first keep). Keyed by the player, not the team:
         # a kept player traded to another team keeps his keeper years and cost there.
         streak = {}
@@ -115,10 +119,10 @@ class Keepers:
                 continue
             marks = self.flagged(s)
             if not picks:
-                problems.append({"season": y, "text": f"No {y} draft results are saved. Get keeper marks from Yahoo to fetch them."})
+                problems.append({"season": y, "text": f"No {y} draft results are saved. Click Get keeper data from Yahoo to fetch them."})
             if not marks:
                 if not self.rc.extra(s["league_key"], "keepers_checked"):
-                    t = f"Yahoo's keeper marks for {y} aren't saved yet. Click Get keeper marks from Yahoo."
+                    t = f"Yahoo's keeper marks for {y} aren't saved yet. Click Get keeper data from Yahoo."
                 elif y == int(since):
                     t = (f"Yahoo has no keepers marked in {y}. If {y} was the league's first draft, change "
                          f"Keepers started in (top right) to {y + 1}.")
@@ -147,8 +151,6 @@ class Keepers:
                         bad.append(f"{pl['name']} is marked as {self.lg.name(m)}'s keeper in {y} but isn't in that team's draft results")
                     elif r > cost:
                         bad.append(f"{self.lg.name(m)} kept {pl['name']} in the {_ord(r)} in {y}, but the rules say {_an(cost)} {_ord(cost)} or earlier")
-                    elif r < cost:
-                        note.append(f"used {_an(r)} {_ord(r)} for {_an(cost)} {_ord(cost)}-round cost (a traded pick, or two keepers in one round)")
                     if yrs >= MAX_YEARS:
                         bad.append(f"{self.lg.name(m)} kept {pl['name']} a {_ord(yrs + 1)} year in a row in {y} (the limit is {MAX_YEARS})")
                     if base == 1 and yrs >= 1:
@@ -160,6 +162,7 @@ class Keepers:
                                  "pts": round(got[0], 2), "pts_started": round(got[1], 2),
                                  "note": "; ".join(note), "problem": "; ".join(bad)})
                     new_streak[k] = (yrs + 1, base)
+            self._explain_early(pk, y, kept)
             # keeping nobody, or one, is allowed: a note on the season, not a problem
             teams = {self.owner[t] for t in self.owner if t.startswith(s["league_key"] + ".t.")}
             none_ = sorted(teams - set(marks), key=self.lg.name)
@@ -167,15 +170,50 @@ class Keepers:
             kept.sort(key=lambda x: (x["round"] or 99, self.lg.name(x["manager"])))
             seasons.append({"season": y, "keepers": kept, "ok": True, "kept_none": none_, "kept_one": one})
             streak = new_streak
+        picks = pk.report(since) if since is not None else None
+        nxt = picks["next"] if picks else None
+        if picks:
+            problems += picks["problems"]
+            for x in picks["needs_trades"]:
+                problems.append({"season": x + 1, "text": f"Traded picks for the {x + 1} draft ({x}'s trades) aren't saved yet. Click Get keeper data from Yahoo."})
         last_ok = bool(seasons) and seasons[-1]["ok"]
-        options = self.options(streak, drafted_round) if last_ok else None
+        options = self.options(streak, drafted_round, nxt) if last_ok else None
+        if picks:
+            picks = {"moves": picks["moves"], "needs_trades": picks["needs_trades"],
+                     "next": {k: v for k, v in nxt.items() if k not in ("holder", "held")} if nxt else None}
         return {"rules": {"keepers": MAX_KEEPERS, "years": MAX_YEARS, "undrafted_round": UNDRAFTED_ROUND,
                           "undrafted_by_season": {str(k): v for k, v in UNDRAFTED_BY_SEASON.items()}},
                 "since": since, "seasons_all": [int(x["season"]) for x in self.seasons],
                 "seasons": seasons, "options": options, "problems": problems,
-                "needs_marks": [x["season"] for x in seasons if not x["ok"]], **self.summaries([x for x in seasons if x["ok"]])}
+                "needs_marks": [x["season"] for x in seasons if not x["ok"]], "picks": picks, **self.summaries([x for x in seasons if x["ok"]])}
 
-    def options(self, streak, drafted_round):
+    def _explain_early(self, pk, y, kept):
+        """A note on each keeper sitting in an earlier round than his cost: his pick was traded, or his other
+        keeper took that round (both fine), or he used an earlier pick than he had to."""
+        held = pk.held(y)
+        by = defaultdict(list)
+        for k in kept:
+            by[k["manager"]].append(k)
+        for m, ks in by.items():
+            h = held.get(m)
+            exp = pk.expected(h, [k["cost"] for k in ks]) if h else None
+            act = sorted((k["round"] for k in ks if k["round"]), reverse=True)
+            for k in ks:
+                r, c = k["round"], k["cost"]
+                if not r or r >= c:
+                    continue
+                if not h:
+                    t = f"used {_an(r)} {_ord(r)} for {_an(c)} {_ord(c)}-round cost (a traded pick, or two keepers in one round)"
+                elif not h.get(c):
+                    to = pk.taker(y, m, c)
+                    t = f"his {_ord(c)} was traded{f' to {self.lg.name(to)}' if to and to != m else ''}, so he used {_an(r)} {_ord(r)}"
+                elif act == exp:
+                    t = f"his other keeper took the {_ord(c)}, so he used {_an(r)} {_ord(r)}"
+                else:
+                    t = f"used {_an(r)} {_ord(r)} for {_an(c)} {_ord(c)}-round cost, earlier than he had to"
+                k["note"] = "; ".join(x for x in (k["note"], t) if x)
+
+    def options(self, streak, drafted_round, nxt=None):
         """Next year's choices: everyone on each manager's latest roster, what he'd cost and whether he can be kept."""
         if not self.seasons:
             return None
@@ -202,14 +240,24 @@ class Keepers:
                 elif base == 1 and yrs >= 1:
                     why = "1st-rounder already kept once"
                 got = pts.get((m, k), [0.0, 0.0])
+                uses, uses_why = cost, ""
+                if nxt:
+                    uses = yff_picks.Picks.latest_at_or_before(nxt["held"].get(m, {}), cost)
+                    if uses is None:
+                        uses_why = f"he has no {y + 1} pick in the {_ord(cost)} round or earlier"
+                    elif uses != cost:
+                        h = nxt["holder"].get((m, cost), m)
+                        gone = f"his {_ord(cost)} belongs to {self.lg.name(h)}" if h != m else f"he has no {_ord(cost)}"
+                        uses_why = f"{gone}, so he'd use {_an(uses)} {_ord(uses)}"
                 rows.append({"player": p["name"], "pos": p.get("pos") or "", "player_id": k, "cost": cost,
+                             "uses": uses, "uses_why": uses_why,
                              "years_kept": yrs, "eligible": not why, "why": why,
                              "drafted": drafted_round.get(y, {}).get(k), "pts": round(got[0], 2),
                              "pts_season": round(whole.get(k, 0.0), 2)})
             rows.sort(key=lambda r: (not r["eligible"], -r["pts_season"]))
             out.append({"manager": m, "players": rows})
         out.sort(key=lambda r: self.lg.name(r["manager"]))
-        return {"for_season": y + 1, "from_season": y, "managers": out}
+        return {"for_season": y + 1, "from_season": y, "managers": out, "picks_known": bool(nxt)}
 
     def summaries(self, seasons):
         allk = [dict(k, season=s["season"]) for s in seasons for k in s["keepers"]]
