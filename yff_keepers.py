@@ -111,10 +111,15 @@ class Keepers:
         # a kept player traded to another team keeps his keeper years and cost there.
         streak = {}
         drafted_round = {}   # season -> {player id: round}
+        drafted_at = {}
         for s in self.seasons:
             y = int(s["season"])
             picks = self.draft(s)
             drafted_round[y] = {pid_of(p["player_key"]): p["round"] for p in picks if p.get("player_key")}
+            drafted_at[y] = defaultdict(list)   # every pick of the player in that draft, to show where a cost came from
+            for p in picks:
+                if p.get("player_key"):
+                    drafted_at[y][pid_of(p["player_key"])].append({"round": p["round"], "pick": p.get("pick"), "by": self.owner.get(p.get("team_key"))})
             if since is None or y < int(since):
                 continue
             marks = self.flagged(s)
@@ -160,7 +165,8 @@ class Keepers:
                     kept.append({"manager": m, "player": pl["name"], "pos": pl.get("pos") or "", "player_id": k,
                                  "round": r, "cost": cost, "year": yrs + 1, "base": base,
                                  "pts": round(got[0], 2), "pts_started": round(got[1], 2),
-                                 "note": "; ".join(note), "problem": "; ".join(bad)})
+                                 "note": "; ".join(note), "problem": "; ".join(bad),
+                                 "drafted_before": drafted_at.get(y - 1, {}).get(k, [])})
                     new_streak[k] = (yrs + 1, base)
             self._explain_early(pk, y, kept)
             # keeping nobody, or one, is allowed: a note on the season, not a problem
