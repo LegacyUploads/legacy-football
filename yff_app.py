@@ -28,6 +28,7 @@ from urllib.parse import unquote, urlparse
 import yff
 import yff_demo
 import yff_lore
+import yff_keepers
 import yff_rosters
 import yff_stats
 import yff_weekly
@@ -338,14 +339,14 @@ def get_stats(lk):
             entry["stats"] = yff_stats.LeagueStats(h, lk, lore)
             entry["sig"] = sig
             if not DEMO["on"]:
-                threading.Thread(target=write_snapshot, args=(lk, h, lore), daemon=True).start()
+                threading.Thread(target=write_snapshot, args=(lk, h, lore, entry["stats"]), daemon=True).start()
         return entry["stats"]
 
 
 SNAPSHOT = os.path.join(APP_DIR, "league_snapshot.json")
 
 
-def write_snapshot(lk, h, lore):
+def write_snapshot(lk, h, lore, stats=None):
     """league_snapshot.json in the app folder: the league's history with merges applied and the names the app shows,
     so a copy of the numbers outside the app matches what the app shows. No keys, tokens, money or running jokes.
     Best effort: a failure here never affects the app."""
@@ -361,6 +362,11 @@ def write_snapshot(lk, h, lore):
                "plate": {k: v for k, v in (lore.get("plate") or {}).items() if k in ("since", "overrides")},
                "nicknames": {pid: m.get("nickname") for pid, m in mgrs.items() if isinstance(m, dict) and m.get("nickname")},
                "history": hist}
+        if stats is not None:
+            try:
+                out["keepers"] = yff_keepers.Keepers(stats).build()
+            except Exception as e:  # noqa: BLE001
+                out["keepers_error"] = str(e)
         data = json.dumps(out, indent=1, sort_keys=True)
         with _SNAP_LOCK:
             try:
@@ -509,7 +515,7 @@ def _team_manager_names(season_lk):
 # Pages that take real work to build (playoff odds, the Weekly, the Hall of Champions...) are saved on this computer
 # once built (CONFIG_DIR/page_cache/), keyed by everything they're built from: the app version, the league's games,
 # the lore file and the player details. The next start opens them from disk; anything new gets a new key.
-PAGE_CACHED = {"/api/insights", "/api/weekly", "/api/trophies", "/api/managers", "/api/manager", "/api/elo"}
+PAGE_CACHED = {"/api/insights", "/api/weekly", "/api/trophies", "/api/managers", "/api/manager", "/api/elo", "/api/keepers"}
 PAGE_CACHE_DIR = os.path.join(yff.CONFIG_DIR, "page_cache")
 _PAGE_MEM = {}
 
@@ -595,6 +601,10 @@ def _api(path, body):
         return run_command("leagues", season=body.get("season"))
     if path == "/api/teams":
         return run_command("teams", league=body.get("league"), season=body.get("season"))
+    if path == "/api/keepers":
+        lk = _league_key(body.get("league"))
+        get_history(lk)
+        return yff_keepers.Keepers(get_stats(lk)).build()
     if path == "/api/first_season":
         lk = _league_key(body.get("league"))
         h = get_history(lk)

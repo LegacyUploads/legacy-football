@@ -24,6 +24,7 @@ const PAGES = [
   {id: "h2h", label: "Head-to-head", group: "History", icon: "h2h", hist: "h2h"},
   {id: "grid", label: "Rivalry grid", group: "History", icon: "grid", hist: "grid"},
   {id: "luck", label: "Luck Lab", group: "History", icon: "dice", render: pgLuck},
+  {id: "keepers", label: "Keepers", group: "History", icon: "draft", render: pgKeepers},
   {id: "median", label: "Median scoring", group: "History", icon: "median", hist: "median"},
   {id: "swap", label: "Schedule swap", group: "History", icon: "swap", hist: "swap"},
   {id: "elo", label: "Elo ratings", group: "History", icon: "power", render: pgElo},

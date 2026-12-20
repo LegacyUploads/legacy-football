@@ -479,3 +479,12 @@ input[aria-invalid="true"] { border-color:var(--loss); }
 .pl-also a { color:var(--text-1); text-decoration:none; } .pl-also a:hover { text-decoration:underline; }
 
 .lf-mgr { border-top:1px solid var(--hairline); padding:8px 0; }
+
+/* Keepers */
+.kp-opts { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:14px; }
+.kp-card { border:1px solid var(--line, rgba(255,255,255,.08)); border-radius:10px; padding:10px 12px; min-width:0; }
+.kp-h { margin-bottom:6px; }
+.kp-t { width:100%; font-size:14px; border-collapse:collapse; }
+.kp-t td { padding:3px 4px; border-top:1px solid var(--line, rgba(255,255,255,.06)); }
+.kp-t tr:first-child td { border-top:0; }
+.kp-t .kp-no td { color:var(--text-3, var(--text-2)); }
