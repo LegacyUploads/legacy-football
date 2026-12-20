@@ -518,6 +518,11 @@ def _tx_json(s, tx):
                                   "destination_type": "team", "destination_team_key": ta["key"], "destination_team_name": ta["name"]}])]
         head = {"type": "trade", "status": "successful", "timestamp": str(tx["ts"]),
                 "trader_team_key": ta["key"], "tradee_team_key": tb["key"]}
+        if tx["ts"] % 2:   # some demo trades throw in a next-season draft pick, the way Yahoo lists one
+            rnd = 3 + tx["ts"] % 7
+            return {"transaction": [head, {"picks": _coll([{"pick": {"source_team_key": ta["key"], "destination_team_key": tb["key"],
+                                                                    "original_team_key": ta["key"], "round": str(rnd)}}])},
+                                    {"players": _coll(players)}]}
     else:
         t = s.by_key[tx["team"]]
         players = [pj(tx["add"], [{"type": "add", "source_type": "freeagents", "destination_type": "team",
@@ -651,8 +656,8 @@ def get_raw(self, path):
             want = set(types.split(","))
             txs = [t for t in txs if t["type"] == "trade" and "trade" in want
                    or t["type"] == "add/drop" and want & {"add", "drop", "add/drop"}]
-        if f.get("count"):
-            txs = txs[:int(f["count"])]
+        start = int(f.get("start", 0))
+        txs = txs[start:start + int(f["count"])] if f.get("count") else txs[start:]
         return _wrap(league=[meta, {"transactions": _coll([_tx_json(s, t) for t in txs])}])
     raise _err(f"demo has no data for {path}")
 

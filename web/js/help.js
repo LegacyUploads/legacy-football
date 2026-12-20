@@ -66,7 +66,8 @@ const PANEL_HELP = {
   "Records watch": "League records that someone could break soon.",
   "Signature games": "This manager's most memorable games: the biggest wins, best scores and worst losses.",
   "League's first season": "Yahoo may have seasons from before the league counts its history. Pick the season the league started, and anything earlier is left out of every page.",
-  "Problems to fix": "Seasons without Yahoo's keeper marks, and keepers that break the league's rules. Nothing on this page is guessed.",
+  "Problems to fix": "Seasons without Yahoo's keeper marks, keepers that break the league's rules, and traded picks that don't match the draft. Nothing on this page is guessed.",
+  "Every traded pick": "Every draft pick traded in Yahoo since keepers began: whose pick it was, who sent it, who got it, and the player taken with it.",
   "Best keepers ever": "The keepers who scored the most points in the year they were kept.",
   "Best bargains": "Keepers kept in the 6th round or later who still scored big.",
   "Biggest busts": "Keepers who cost a 1st-to-4th-round pick and scored the least.",
@@ -143,7 +144,7 @@ const BUTTON_HELP = {
   "ctrl k": "Search for any page or manager. Shortcut: Ctrl+K.",
   "exit broadcast (esc)": "Leave the slideshow.",
   "exit presenting (esc)": "Leave full-screen mode.",
-  "get keeper marks from yahoo": "Ask Yahoo once which players were kept each season. The Keepers page only uses Yahoo's marks.",
+  "get keeper data from yahoo": "Ask Yahoo once which players were kept each season and which draft picks were traded. The Keepers page only uses Yahoo's own data.",
   "next slide": "Go to the next slide.",
   "previous slide": "Go back one slide.",
   "pause": "Pause the slideshow.",
@@ -192,6 +193,7 @@ const _norm = s => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
 const PANEL_PREFIX = [
   ["Keepers, ", "Who each manager kept that season, the round it took up, and how many points the keeper scored."],
   ["Keeper options for ", "Everyone on each team's latest roster who can be kept next year, what round they'd cost, and why some can't be kept."],
+  ["Draft picks for ", "Which teams own other teams' picks in the coming draft, and which teams traded theirs away."],
 ];
 const _titleHelp = t => { const x = String(t || "").trim(); return PANEL_HELP[x] || (PANEL_PREFIX.find(([p]) => x.startsWith(p)) || [])[1] || ""; };
 

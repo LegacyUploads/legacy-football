@@ -92,7 +92,7 @@ class KeeperRules(unittest.TestCase):
         self.assertEqual((self.by[2023][("amy", "Ace")]["cost"], self.by[2023][("amy", "Ace")]["year"]), (4, 2))
         k = self.by[2024][("amy", "Ace")]
         self.assertEqual((k["round"], k["cost"], k["year"]), (2, 3, 3))
-        self.assertIn("traded pick", k["note"])
+        self.assertIn("3rd was traded", k["note"])   # no 3rd of hers in that draft
         self.assertEqual(k["problem"], "")
 
     def test_rule_breaks_are_problems(self):
