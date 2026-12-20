@@ -101,7 +101,9 @@ class KeeperRules(unittest.TestCase):
         self.assertTrue(self.by[2023][("bob", "Waivo")]["problem"])
 
     def test_missing_keepers_and_missing_marks_are_problems(self):
-        self.assertIn("Yahoo shows no keepers for Bob in 2024.", self.probs)
+        self.assertFalse(any("Bob in 2024" in t for t in self.probs))    # keeping nobody is allowed
+        s24 = next(s for s in self.r["seasons"] if s["season"] == 2024)
+        self.assertEqual((s24["kept_none"], s24["kept_one"]), (["bob"], ["amy"]))
         self.assertTrue(any("keeper marks for 2025 aren't saved" in t for t in self.probs))
         self.assertEqual(self.r["needs_marks"], [2025])
         self.assertIsNone(self.r["options"])      # next year's options need the latest season's marks
@@ -120,6 +122,19 @@ class KeeperRules(unittest.TestCase):
         r = K.Keepers(lg, lg.rosters).build()
         self.assertEqual(r["seasons"], [])
         self.assertIsNone(r["since"])
+
+    def test_undrafted_cost_by_season(self):
+        self.assertEqual((K.undrafted_round(2024), K.undrafted_round(2025), K.undrafted_round(2030)), (7, 10, 10))
+        lg = FakeLeague([2023, 2024, 2025])
+        lg.pick(2023, 1, 3, 70)
+        lg.roster(2023, 1, 1, [P(70, "Bee")])
+        lg.pick(2024, 1, 7, 71)                                      # Kyren: undrafted in 2023, kept in a 7th
+        lg.roster(2024, 1, 1, [P(71, "Kyren", keeper=True)]); lg.roster(2024, 1, 2, [])
+        lg.pick(2025, 1, 6, 71)                                      # then a 6th
+        lg.roster(2025, 1, 1, [P(71, "Kyren", keeper=True)]); lg.roster(2025, 1, 2, [])
+        r = K.Keepers(lg, lg.rosters).build(since=2024)
+        got = [(k["round"], k["cost"], k["note"]) for s in r["seasons"] for k in s["keepers"]]
+        self.assertEqual(got, [(7, 7, ""), (6, 6, "")])
 
     def test_roster_parse_reads_the_mark(self):
         import yff_rosters as R

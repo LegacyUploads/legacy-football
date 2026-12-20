@@ -492,3 +492,4 @@ input[aria-invalid="true"] { border-color:var(--loss); }
 .kp-bad { color:var(--bad, #f87171); }
 .kp-bad svg { width:14px; height:14px; vertical-align:-2px; }
 .kp-since select { margin-left:6px; }
+.kp-season-note { margin:10px 4px 0; }
