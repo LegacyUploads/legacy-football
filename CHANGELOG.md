@@ -7,6 +7,10 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.18.6 (2026-12-19)
+
+- Keeper options list everyone on each roster (the top six up front, the rest under "Show more"), ranked by the player's full-season points on any team, so a mid-season trade pickup like Christian Watson isn't buried under his few weeks on the new team. Hover a traded player for the split.
+
 ## 1.18.5 (2026-12-19)
 
 - Keepers: a kept player's keeper years and cost follow him when he's traded. Drake London (kept by Matt & Tom in 2024, then by Tyler in 2025 and 2026) is in his third year and can't be kept in 2027; Kyren Williams (Frank in 2024 and 2025, Daniel in 2026) likewise.

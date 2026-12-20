@@ -44,12 +44,16 @@ async function pgKeepers() {
   // next year's options, one card per manager
   const O = K.options;
   const opts = O && O.managers.length ? panel(`Keeper options for ${O.for_season}`, `<div class="kp-opts">${O.managers.map(m => {
-    const el = m.players.filter(p => p.eligible).slice(0, 6), no = m.players.filter(p => !p.eligible).slice(0, 2);
-    return `<div class="kp-card"><div class="kp-h">${mchip(m.manager, {size: 26, primary: "name"})}</div><table class="kp-t"><tbody>${
-      el.map(p => `<tr><td><b>${esc2(p.player)}</b> <span class="small">${esc2(p.pos)}</span></td><td class="num">${kpOrd(p.cost)}</td><td class="num small">${p.years_kept ? `kept ${p.years_kept}×` : p.drafted ? "" : "undrafted"}</td><td class="num">${f1(p.pts)}</td></tr>`).join("")}${
-      no.map(p => `<tr class="kp-no"><td>${esc2(p.player)} <span class="small">${esc2(p.pos)}</span></td><td colspan="3" class="small">Can't keep: ${esc2(p.why)}</td></tr>`).join("")}${
-      el.length || no.length ? "" : `<tr><td class="small">Nobody on the roster</td></tr>`}</tbody></table></div>`; }).join("")}</div>`,
-    {sub: `From each team's last ${O.from_season} roster: the round each player would cost and their ${O.from_season} points. Traded picks aren't in Yahoo's data, so check those yourself.`}) : "";
+    // everyone on the roster: the top six up front, the rest one click away
+    const el = m.players.filter(p => p.eligible), no = m.players.filter(p => !p.eligible);
+    const pt = p => p.pts_season != null ? p.pts_season : p.pts;
+    const tr = p => `<tr${p.pts_season != null && p.pts_season - p.pts > 0.05 ? ` data-tip="${esc2(`${f1(p.pts_season)} this season in all, ${f1(p.pts)} of them on this team`)}"` : ""}><td><b>${esc2(p.player)}</b> <span class="small">${esc2(p.pos)}</span></td><td class="num">${kpOrd(p.cost)}</td><td class="num small">${p.years_kept ? `kept ${p.years_kept}×` : p.drafted ? "" : "undrafted"}</td><td class="num">${f1(pt(p))}</td></tr>`;
+    const nr = p => `<tr class="kp-no"><td>${esc2(p.player)} <span class="small">${esc2(p.pos)}</span></td><td colspan="3" class="small">Can't keep: ${esc2(p.why)}</td></tr>`;
+    const more = el.slice(6);
+    return `<div class="kp-card"><div class="kp-h">${mchip(m.manager, {size: 26, primary: "name"})}</div><table class="kp-t"><tbody>${el.slice(0, 6).map(tr).join("")}${no.map(nr).join("")}${
+      el.length || no.length ? "" : `<tr><td class="small">Nobody on the roster</td></tr>`}</tbody></table>${
+      more.length ? `<details class="kp-more"><summary>Show ${more.length} more</summary><table class="kp-t"><tbody>${more.map(tr).join("")}</tbody></table></details>` : ""}</div>`; }).join("")}</div>`,
+    {sub: `Everyone on each team's latest ${O.from_season} roster, by ${O.from_season} points (on any team, so a mid-season trade counts in full) and the round he'd cost. Traded picks aren't in Yahoo's data, so check those yourself.`}) : "";
   const best = panel("Best keepers ever", `<div class="tablewrap" style="max-height:none"><table>${thead(true)}<tbody>${(K.best || []).slice(0, 10).map(k => row(k, true)).join("")}</tbody></table></div>`, {cls: "flush-tbl", sub: "Most points in the year kept"});
   const bargains = panel("Best bargains", `<div class="tablewrap" style="max-height:none"><table>${thead(true)}<tbody>${(K.bargains || []).slice(0, 8).map(k => row(k, true)).join("")}</tbody></table></div>`, {cls: "flush-tbl", sub: "Kept in the 6th round or later"});
   const busts = panel("Biggest busts", `<div class="tablewrap" style="max-height:none"><table>${thead(true)}<tbody>${(K.busts || []).slice(0, 8).map(k => row(k, true)).join("")}</tbody></table></div>`, {cls: "flush-tbl", sub: "Kept in the first four rounds, fewest points"});

@@ -155,6 +155,18 @@ class KeeperRules(unittest.TestCase):
         self.assertFalse(bob["Drake"]["eligible"])
         self.assertEqual(bob["Drake"]["years_kept"], 3)
 
+    def test_options_list_everyone_with_full_season_points(self):
+        lg = FakeLeague([2025, 2026])
+        lg.pick(2025, 1, 1, 1); lg.roster(2025, 1, 1, [P(1, "Ace", keeper=False)]); lg.roster(2025, 1, 2, [])
+        lg.pick(2026, 2, 4, 60)
+        lg.roster(2026, 1, 1, [P(90, "Kicker", "K", pts=5)]); lg.roster(2026, 1, 2, [P(60, "Watson", "WR", pts=30, keeper=True)])
+        for w in (2, 3):   # Watson traded to Amy after week 1
+            lg.roster(2026, w, 2, []); lg.roster(2026, w, 1, [P(90, "Kicker", "K", pts=5), P(60, "Watson", "WR", pts=10)])
+        r = K.Keepers(lg, lg.rosters).build(since=2026)
+        amy = {p["player"]: p for m in r["options"]["managers"] if m["manager"] == "amy" for p in m["players"]}
+        self.assertEqual((amy["Watson"]["pts"], amy["Watson"]["pts_season"]), (20.0, 50.0))
+        self.assertEqual([p["player"] for m in r["options"]["managers"] if m["manager"] == "amy" for p in m["players"]], ["Watson", "Kicker"])
+
     def test_roster_parse_reads_the_mark(self):
         import yff_rosters as R
         self.assertTrue(R.keeper_flag({"is_keeper": {"status": "1", "cost": "7", "kept": True}}))

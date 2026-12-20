@@ -493,3 +493,5 @@ input[aria-invalid="true"] { border-color:var(--loss); }
 .kp-bad svg { width:14px; height:14px; vertical-align:-2px; }
 .kp-since select { margin-left:6px; }
 .kp-season-note { margin:10px 4px 0; }
+.kp-more summary { cursor:pointer; font-size:13px; color:var(--text-2); margin-top:6px; }
+.kp-more[open] summary { margin-bottom:4px; }
