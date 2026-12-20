@@ -7,6 +7,10 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.18.4 (2026-12-19)
+
+- Keepers: once Yahoo's marks have been fetched, a season with nobody marked says so (and, for the first keeper season, suggests starting a year later) instead of asking to fetch again.
+
 ## 1.18.3 (2026-12-19)
 
 - Keepers: an undrafted pickup kept in 2024 cost a 7th (the rule then); a 10th since.

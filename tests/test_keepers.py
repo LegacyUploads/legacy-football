@@ -105,6 +105,10 @@ class KeeperRules(unittest.TestCase):
         s24 = next(s for s in self.r["seasons"] if s["season"] == 2024)
         self.assertEqual((s24["kept_none"], s24["kept_one"]), (["bob"], ["amy"]))
         self.assertTrue(any("keeper marks for 2025 aren't saved" in t for t in self.probs))
+        lg = league()
+        lg.rosters.extra = lambda lk, f: (lg.rosters.drafts.get(lk) if f == "draft" else 1 if f == "keepers_checked" else None)
+        r = K.Keepers(lg, lg.rosters).build(since=2025)
+        self.assertIn("change Keepers started in (top right) to 2026", r["problems"][0]["text"])
         self.assertEqual(self.r["needs_marks"], [2025])
         self.assertIsNone(self.r["options"])      # next year's options need the latest season's marks
 
