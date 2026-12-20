@@ -8,6 +8,7 @@ Legacy's rules:
     earlier, the year after that two rounds earlier; three years at most;
   - a 1st-rounder can be kept once (in the 1st), then goes back into the pool;
   - an undrafted pickup costs a 10th (a 7th in 2024, the first keeper year);
+  - a kept player traded to another team keeps his keeper years and cost there;
   - two keepers costing the same round, or a keeper whose round was traded away, use the next earlier round,
     so a keeper can sit in an earlier round than his cost, never a later one.
 Players match across seasons by Yahoo's player id (the number after ".p."; the game part changes every year).
@@ -102,7 +103,9 @@ class Keepers:
         Nothing is guessed: a season without Yahoo's marks, or a keeper that breaks the rules, is listed under
         problems so it can be fixed."""
         seasons, problems = [], []
-        streak = {}          # (manager, player id) -> (years kept in a row, base round of the first keep)
+        # player id -> (years kept in a row, base round of the first keep). Keyed by the player, not the team:
+        # a kept player traded to another team keeps his keeper years and cost there.
+        streak = {}
         drafted_round = {}   # season -> {player id: round}
         for s in self.seasons:
             y = int(s["season"])
@@ -133,7 +136,7 @@ class Keepers:
                     problems.append({"season": y, "manager": m, "text": f"{self.lg.name(m)} has {len(ps)} players marked as keepers in {y} (the limit is {MAX_KEEPERS})."})
                 for k, pl in ps.items():
                     pick = rnd.get((m, k))
-                    yrs, base = streak.get((m, k), (0, None))
+                    yrs, base = streak.get(k, (0, None))
                     if yrs == 0:
                         base = drafted_round.get(y - 1, {}).get(k) or undrafted_round(y)
                     cost = max(1, base - yrs)
@@ -156,7 +159,7 @@ class Keepers:
                                  "round": r, "cost": cost, "year": yrs + 1, "base": base,
                                  "pts": round(got[0], 2), "pts_started": round(got[1], 2),
                                  "note": "; ".join(note), "problem": "; ".join(bad)})
-                    new_streak[(m, k)] = (yrs + 1, base)
+                    new_streak[k] = (yrs + 1, base)
             # keeping nobody, or one, is allowed: a note on the season, not a problem
             teams = {self.owner[t] for t in self.owner if t.startswith(s["league_key"] + ".t.")}
             none_ = sorted(teams - set(marks), key=self.lg.name)
@@ -186,7 +189,7 @@ class Keepers:
         for m, players in ends.items():
             rows = []
             for k, p in players.items():
-                yrs, base = streak.get((m, k), (0, None))
+                yrs, base = streak.get(k, (0, None))
                 if yrs == 0:
                     base = drafted_round.get(y, {}).get(k) or undrafted_round(y + 1)
                 cost = max(1, base - yrs)
