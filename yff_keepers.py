@@ -114,7 +114,14 @@ class Keepers:
             if not picks:
                 problems.append({"season": y, "text": f"No {y} draft results are saved. Get keeper marks from Yahoo to fetch them."})
             if not marks:
-                problems.append({"season": y, "text": f"Yahoo's keeper marks for {y} aren't saved yet. Click Get keeper marks from Yahoo."})
+                if not self.rc.extra(s["league_key"], "keepers_checked"):
+                    t = f"Yahoo's keeper marks for {y} aren't saved yet. Click Get keeper marks from Yahoo."
+                elif y == int(since):
+                    t = (f"Yahoo has no keepers marked in {y}. If {y} was the league's first draft, change "
+                         f"Keepers started in (top right) to {y + 1}.")
+                else:
+                    t = f"Yahoo has no keepers marked in {y}."
+                problems.append({"season": y, "text": t})
                 seasons.append({"season": y, "keepers": [], "ok": False})
                 streak = {}
                 continue
