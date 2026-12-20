@@ -119,6 +119,25 @@ class Picks:
         prev = self.by_year.get(y - 1)
         return None if not prev else self.rc.extra(prev["league_key"], "trades")
 
+    def trades_error(self, y):
+        prev = self.by_year.get(y - 1)
+        return prev and self.rc.extra(prev["league_key"], "trades_error")
+
+    def debug(self, since):
+        """What was saved of each season's trades: counts, the field names Yahoo sent, and the last error."""
+        out = {}
+        for y in range(int(since) - 1, max(self.by_year) + 1):
+            s = self.by_year.get(y)
+            if not s:
+                continue
+            tr = self.rc.extra(s["league_key"], "trades")
+            out[str(y)] = {"saved": tr is not None, "trades": len(tr or []), "with_picks": sum(1 for t in tr or [] if t.get("picks")),
+                           "picks": sum(len(t.get("picks") or []) for t in tr or []),
+                           "keys": sorted({k for t in tr or [] for k in t.get("keys") or []}),
+                           "bad": [t["bad"] for t in tr or [] if t.get("bad")][:3],
+                           "error": self.rc.extra(s["league_key"], "trades_error")}
+        return out
+
     def ledger(self, y):
         """Season y's picks after season y-1's trades: ({(original manager, round): holder}, moves, problems),
         or None when the trades aren't saved."""
@@ -127,6 +146,8 @@ class Picks:
             return None
         holder, moves, problems = {}, [], []
         for t in sorted(tr, key=lambda t: t.get("ts") or 0):
+            if t.get("bad"):
+                problems.append({"season": y, "text": f"Couldn't read a {day(t.get('ts'))} trade from Yahoo ({t['bad']}), so any picks in it are missing."})
             for pk in t.get("picks") or []:
                 r, o, f, to = pk.get("round"), self.owner.get(pk.get("orig")), self.owner.get(pk.get("from")), self.owner.get(pk.get("to"))
                 if not (r and o and f and to):
@@ -179,7 +200,7 @@ class Picks:
                         m["used_by"], m["used_on"] = self.owner.get(p["team_key"]), names.get(pid_of(p.get("player_key")))
             moves += mv
         return {"moves": sorted(moves, key=lambda m: (-m["draft"], m["ts"] or 0)), "problems": problems,
-                "needs_trades": sorted(set(needs)), "next": self.next_draft(last + 1)}
+                "needs_trades": sorted(set(needs)), "next": self.next_draft(last + 1), "debug": self.debug(since)}
 
     def next_draft(self, y):
         """Who holds which picks for the coming draft (season y), from season y-1's trades."""

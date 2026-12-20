@@ -7,6 +7,13 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.19.1 (2026-12-19)
+
+- When a season's trades can't be downloaded, Problems to fix now shows what Yahoo answered instead of just asking again.
+- If Yahoo turns down the paged request for trades, the app asks once more the plain way.
+- One trade the app can't read no longer loses the whole season's trades; it's listed as a problem instead.
+- league_snapshot.json notes what was saved of each season's trades (counts and the field names Yahoo sent), to check the traded picks against.
+
 ## 1.19.0 (2026-12-19)
 
 - Traded draft picks on the Keepers page, from Yahoo's own trades (a pick traded during a season is a pick in next season's draft):

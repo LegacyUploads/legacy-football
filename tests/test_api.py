@@ -221,6 +221,27 @@ class Rosters(unittest.TestCase):
         finally:
             yff_rosters.MIN_INTERVAL = old
 
+    def test_trades_fall_back_and_keep_the_error(self):
+        seen = []
+        def picky(y, path):
+            if "transactions;types=trade" in path:
+                seen.append(path)
+                if ";start=" in path:
+                    raise yff.YffError("Yahoo API 400 (bad paging)")
+            return self.real(y, path)
+        yff.Yahoo.get_raw = picky
+        yff_rosters.JOB._run([("trades", support.LEAGUE, None, None)], True, None)
+        self.assertEqual(len(seen), 2)
+        self.assertIsNotNone(yff_rosters.CACHE.extra(support.LEAGUE, "trades"))
+        self.assertIsNone(yff_rosters.CACHE.extra(support.LEAGUE, "trades_error"))
+        def broken(y, path):
+            if "transactions;types=trade" in path:
+                raise yff.YffError("Yahoo API 500 (no)")
+            return self.real(y, path)
+        yff.Yahoo.get_raw = broken
+        yff_rosters.JOB._run([("trades", support.LEAGUE, None, None)], True, None)
+        self.assertIn("Yahoo API 500", yff_rosters.CACHE.extra(support.LEAGUE, "trades_error"))
+
     def test_stops_after_repeated_errors(self):
         def broken(y, path):
             if "/roster;" in path:

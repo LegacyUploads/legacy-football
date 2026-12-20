@@ -175,11 +175,13 @@ class Keepers:
         if picks:
             problems += picks["problems"]
             for x in picks["needs_trades"]:
-                problems.append({"season": x + 1, "text": f"Traded picks for the {x + 1} draft ({x}'s trades) aren't saved yet. Click Get keeper data from Yahoo."})
+                err = pk.trades_error(x + 1)
+                problems.append({"season": x + 1, "text": f"Traded picks for the {x + 1} draft ({x}'s trades) aren't saved yet. " + (
+                    f"The last try failed: {err}" if err else "Click Get keeper data from Yahoo.")})
         last_ok = bool(seasons) and seasons[-1]["ok"]
         options = self.options(streak, drafted_round, nxt) if last_ok else None
         if picks:
-            picks = {"moves": picks["moves"], "needs_trades": picks["needs_trades"],
+            picks = {"moves": picks["moves"], "needs_trades": picks["needs_trades"], "debug": picks["debug"],
                      "next": {k: v for k, v in nxt.items() if k not in ("holder", "held")} if nxt else None}
         return {"rules": {"keepers": MAX_KEEPERS, "years": MAX_YEARS, "undrafted_round": UNDRAFTED_ROUND,
                           "undrafted_by_season": {str(k): v for k, v in UNDRAFTED_BY_SEASON.items()}},
