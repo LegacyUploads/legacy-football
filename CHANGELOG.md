@@ -7,6 +7,10 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.18.2 (2026-12-19)
+
+- Fixed: "[WinError 5] Access is denied" saving the settings file on Windows when something (a page reading it, another copy of the app, an antivirus scan) had it open for a moment, which showed up as "Can't reach Yahoo". The app now reads the settings file only when it changed and retries a save for up to a couple of seconds.
+
 ## 1.18.1 (2026-12-19)
 
 - **Keepers: nothing is guessed.** The Keepers page only uses Yahoo's own keeper marks. A season without them, a team Yahoo shows no keepers for, more than two keepers, a keeper missing from the draft, a keeper in a later round than his cost, a fourth straight year, or a 1st-rounder kept twice is listed under **Problems to fix** instead.

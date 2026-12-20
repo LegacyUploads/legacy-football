@@ -33,7 +33,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
-__version__ = "1.18.1"  # bump this (and CHANGELOG.md) with every release
+__version__ = "1.18.2"  # bump this (and CHANGELOG.md) with every release
 
 API_BASE = "https://fantasysports.yahooapis.com/fantasy/v2/"
 AUTH_URL = "https://api.login.yahoo.com/oauth2/request_auth"
@@ -44,25 +44,61 @@ CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
 
 # --------------------------------------------------------------------------- config
 
-def load_config():
-    if os.path.exists(CONFIG_PATH):
-        with open(CONFIG_PATH) as f:
-            return json.load(f)
-    return {}
-
-
 CONFIG_LOCK = threading.RLock()
+_CFG_CACHE = {"stamp": None, "text": None}
+
+
+def _retry_io(fn, tries=12):
+    """Windows refuses to read or swap a file another program (or another copy of this app, or an antivirus scan)
+    has open for a moment ("[WinError 5] Access is denied"); wait a little and try again."""
+    delay = 0.02
+    for i in range(tries):
+        try:
+            return fn()
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(delay)
+            delay = min(delay * 2, 0.4)
+
+
+def load_config():
+    """The settings file, read again only when it changed on disk (pages ask for it many times a second, and
+    every open handle on Windows can block the next save). Each call gets its own copy to change."""
+    with CONFIG_LOCK:
+        try:
+            st = os.stat(CONFIG_PATH)
+        except OSError:
+            _CFG_CACHE.update(stamp=None, text=None)
+            return {}
+        stamp = (st.st_mtime_ns, st.st_size)
+        if _CFG_CACHE["stamp"] != stamp or _CFG_CACHE["text"] is None:
+            def read():
+                with open(CONFIG_PATH) as f:
+                    return f.read()
+            _CFG_CACHE.update(stamp=stamp, text=_retry_io(read))
+        return json.loads(_CFG_CACHE["text"]) if _CFG_CACHE["text"].strip() else {}
 
 
 def save_config(cfg):
     """Write the whole file to a temporary file and swap it in, so a crash or a reader in another thread
-    never sees a half-written config (which would lose the sign-in)."""
+    never sees a half-written config (which would lose the sign-in). Retries the swap while Windows has the
+    file locked for a moment."""
     os.makedirs(CONFIG_DIR, exist_ok=True)
+    text = json.dumps(cfg, indent=2)
     with CONFIG_LOCK:
         tmp = CONFIG_PATH + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(cfg, f, indent=2)
-        os.replace(tmp, CONFIG_PATH)
+
+        def write():
+            with open(tmp, "w") as f:
+                f.write(text)
+        _retry_io(write)
+        _retry_io(lambda: os.replace(tmp, CONFIG_PATH))
+        try:
+            st = os.stat(CONFIG_PATH)
+            _CFG_CACHE.update(stamp=(st.st_mtime_ns, st.st_size), text=text)
+        except OSError:
+            _CFG_CACHE.update(stamp=None, text=None)
     try:
         os.chmod(CONFIG_PATH, 0o600)  # tokens live here; keep it private
     except OSError:
