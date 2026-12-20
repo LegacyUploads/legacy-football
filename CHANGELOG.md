@@ -7,6 +7,11 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.18.0 (2026-12-19)
+
+- **Keepers use Yahoo's own marks.** The first guess (a player a manager drafted who was already on that manager's roster) can't tell a keeper from a player the manager simply drafted again, which got Frank's 2026 keepers wrong. Yahoo marks keepers on its rosters, so the Keepers page now has **Get keeper marks from Yahoo**: a one-time fetch of each team's first-week roster and each season's draft (about 13 requests a season). Seasons with Yahoo's marks use them; any without still show the guess, labeled as one.
+- Rosters downloaded from now on keep Yahoo's keeper mark, and draft results keep any extra details Yahoo sends.
+
 ## 1.17.0 (2026-12-19)
 
 - **Keepers** (History → Keepers). Worked out from each season's draft and rosters (the player details download), using the league's rules: two a year, the first year at the round he was drafted the year before, one round earlier each year after, three years at most, a 1st-rounder only once, an undrafted pickup in the 10th. Shows:
