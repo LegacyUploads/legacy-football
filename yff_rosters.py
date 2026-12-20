@@ -114,13 +114,33 @@ def parse_trades(fc):
     return out
 
 
+def _items(block, field):
+    """Every dict carrying `field` inside a block, whatever shape Yahoo sent it in: a collection, a list,
+    or several same-named entries merged into a list (how a trade with two or more picks comes back)."""
+    out = []
+
+    def walk(o):
+        if isinstance(o, dict):
+            if field in o:
+                out.append(o)
+            else:
+                for k, v in o.items():
+                    if k != "__multi__":
+                        walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+    walk(block)
+    return out
+
+
 def _trade(tx):
     picks = []
-    for pk in yff.entities(tx.get("picks"), "pick"):
+    for pk in _items(tx.get("picks"), "round"):
         picks.append({"round": yff._num(pk.get("round"), int), "from": pk.get("source_team_key"),
                       "to": pk.get("destination_team_key"), "orig": pk.get("original_team_key")})
     players = []
-    for p in yff.entities(tx.get("players"), "player"):
+    for p in _items(tx.get("players"), "player_key"):
         td = p.get("transaction_data", {})
         td = td[0] if isinstance(td, list) and td else td
         td = td if isinstance(td, dict) else {}
@@ -129,6 +149,12 @@ def _trade(tx):
     return {"ts": yff._num(tx.get("timestamp"), int), "trader": tx.get("trader_team_key"),
             "tradee": tx.get("tradee_team_key"), "picks": picks, "players": players,
             "keys": sorted(k for k in tx if k != "__multi__")}   # what Yahoo sent, to spot a pick under another name
+
+
+def trades_stale(lk):
+    """A season's trades need fetching: never saved, or saved with a trade an older version couldn't read."""
+    tr = CACHE.extra(lk, "trades")
+    return tr is None or any(t.get("bad") for t in tr)
 
 
 TRADES_PAGE = 25   # Yahoo hands transactions out a page at a time
@@ -277,7 +303,7 @@ def keeper_plan(history):
     for s in sorted(history["seasons"], key=lambda s: -int(s["season"])):
         lk = s["league_key"]
         # the trades carry next season's picks: from the season before the first keeper season on
-        if since and int(s["season"]) >= int(since) - 1 and (CACHE.extra(lk, "trades") is None or not s.get("finished")):
+        if since and int(s["season"]) >= int(since) - 1 and (trades_stale(lk) or not s.get("finished")):
             tasks.append(("trades", lk, None, None))
         if CACHE.extra(lk, "keepers_checked"):
             continue

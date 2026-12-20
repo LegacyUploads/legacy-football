@@ -148,6 +148,20 @@ class TradedPicks(unittest.TestCase):
         texts = [p["text"] for p in K.Keepers(lg, lg.rosters).build(since=2025)["problems"]]
         self.assertIn("Traded picks for the 2026 draft (2025's trades) aren't saved yet. The last try failed: Yahoo API 500 (no)", texts)
 
+    def test_several_picks_in_one_trade(self):
+        # Yahoo sends a trade with two or more picks (and two or more players) as one list, not a collection
+        raw = {"league": [{"league_key": "1"}, {"transactions": {"0": {"transaction": [
+            {"type": "trade", "status": "successful", "timestamp": "1763100000"},
+            {"picks": [{"pick": {"source_team_key": "a", "destination_team_key": "b", "original_team_key": "a", "round": "3"}},
+                       {"pick": {"source_team_key": "b", "destination_team_key": "a", "original_team_key": "b", "round": "4"}}]},
+            {"players": [{"player": [[{"player_key": "p.1"}, {"name": {"full": "One"}}], {"transaction_data": {"source_team_key": "a", "destination_team_key": "b"}}]},
+                         {"player": [[{"player_key": "p.2"}, {"name": {"full": "Two"}}], {"transaction_data": {"source_team_key": "b", "destination_team_key": "a"}}]}]}]},
+            "count": 1}}]}
+        out = yff_rosters.parse_trades(yff.norm(raw))
+        self.assertNotIn("bad", out[0])
+        self.assertEqual([(x["round"], x["from"], x["to"]) for x in out[0]["picks"]], [(3, "a", "b"), (4, "b", "a")])
+        self.assertEqual([x["name"] for x in out[0]["players"]], ["One", "Two"])
+
     def test_unreadable_trade_is_a_problem(self):
         raw = {"league": [{"league_key": "1"}, {"transactions": {"0": {"transaction": [
             {"type": "trade", "status": "successful", "timestamp": "1760000000"}, {"picks": "weird"}]}, "count": 1}}]}
