@@ -66,6 +66,32 @@ def league():
     return lg
 
 
+class YahooMarks(unittest.TestCase):
+    """When Yahoo marks keepers on the rosters, those win over the guess: re-drafting your own guy isn't a keep."""
+
+    def test_marks_beat_the_guess(self):
+        lg = FakeLeague([2025, 2026])
+        lg.pick(2025, 1, 1, 50); lg.pick(2025, 1, 7, 51); lg.pick(2025, 1, 2, 52)
+        lg.roster(2025, 17, 1, [P(50, "Chase", "WR"), P(51, "Rice", "WR"), P(52, "Hampton")])
+        lg.roster(2025, 17, 2, [])
+        lg.pick(2026, 1, 1, 50); lg.pick(2026, 1, 2, 52); lg.pick(2026, 1, 7, 51)   # all three back on the team
+        mk = lambda pid, name, kept: dict(P(pid, name, "WR", game="460"), keeper=kept)
+        lg.roster(2026, 1, 1, [mk(50, "Chase", False), mk(52, "Hampton", False), mk(51, "Rice", True)])
+        lg.roster(2026, 1, 2, [])
+        r = K.Keepers(lg, lg.rosters).build()
+        s26 = r["seasons"][-1]
+        self.assertEqual(s26["source"], "yahoo")
+        self.assertEqual([(k["player"], k["round"], k["cost"]) for k in s26["keepers"]], [("Rice", 7, 7)])
+        self.assertEqual(r["estimated"], [])
+
+    def test_roster_parse_reads_the_mark(self):
+        import yff_rosters as R
+        self.assertTrue(R.keeper_flag({"is_keeper": {"status": "1", "cost": "7", "kept": True}}))
+        self.assertFalse(R.keeper_flag({"is_keeper": {"status": False, "cost": False, "kept": False}}))
+        self.assertIsNone(R.keeper_flag({"name": "x"}))
+        self.assertTrue(R.keeper_flag({"is_keeper": "1"}))
+
+
 class KeeperRules(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

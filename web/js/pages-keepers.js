@@ -43,10 +43,30 @@ async function pgKeepers() {
   const mgrs = panel("Keepers by manager", `<div class="tablewrap" style="max-height:none"><table><thead><tr><th>Manager</th><th class="num">Keepers</th><th class="num" ${tipAttr("Average points per keeper, regular season")}>Avg points</th><th>Best keeper</th></tr></thead><tbody>${
     (K.by_manager || []).map(m => `<tr><td>${mname(m.manager, 22)}</td><td class="num">${m.keepers}</td><td class="num"><b>${f1(m.avg)}</b></td><td>${esc2(m.best.player)} <span class="small">${m.best.season}, ${f1(m.best.pts)}</span></td></tr>`).join("")}</tbody></table></div>`, {cls: "flush-tbl"});
   const missing = (K.missing || []).length ? `<p class="note">No draft or rosters saved for ${K.missing.join(", ")}, so keepers for those seasons (and the season after) can't be worked out. The player details download fills them in.</p>` : "";
+  // seasons worked out without Yahoo's marks: offer the one-time check
+  const est = (K.estimated || []);
+  const guess = est.length ? `<section class="panel kp-guess"><p><b>${est.length === seasons.length ? "These keepers are a best guess." : `Keepers for ${est.join(", ")} are a best guess.`}</b> They're players a manager drafted who were already on that manager's roster, which can't tell a keeper from a player the manager simply drafted again. Yahoo marks the real keepers on its rosters, and the app can fetch those marks once: one request for each team's first-week roster and each season's draft, about ${Math.max(1, Math.round(est.length * 13 / 60))} minute${est.length * 13 >= 90 ? "s" : ""}.</p>
+    <div class="row-actions"><button type="button" class="btn primary" id="kpFetch">Get keeper marks from Yahoo</button> <span class="small" id="kpProg"></span></div></section>` : "";
   const how = howBox([
     ["How keepers are found", "Yahoo puts keepers into the draft at the round they cost, so a keeper is a player a manager drafted who was already on that manager's roster at the end of the season before."],
     ["What a keeper costs", `The first year, the round he was drafted the year before; then one round earlier each year he's kept, up to ${K.rules ? K.rules.years : 3} years. A 1st-rounder can be kept once. An undrafted pickup costs a ${kpOrd(K.rules ? K.rules.undrafted_round : 10)}.`],
     ["An earlier round than the cost", "Two keepers costing the same round, or a keeper whose round was traded away, use the next earlier pick. Those show a note."]]);
-  return {html: pageHead({eyebrow: "History · Keepers", title: "Keepers", headline}) + opts + bySeason + `<div class="two">${best}${mgrs}</div><div class="two">${bargains}${busts}</div>` + most + missing + how,
-    after: el => { const s = el.querySelector('[data-seg="kpseason"]'); if (s) s.onclick = e => { const b = e.target.closest("button[data-v]"); if (b) { KP_SEASON = +b.dataset.v; rerender(); } }; }};
+  return {html: pageHead({eyebrow: "History · Keepers", title: "Keepers", headline}) + guess + opts + bySeason + `<div class="two">${best}${mgrs}</div><div class="two">${bargains}${busts}</div>` + most + missing + how,
+    after: el => {
+      const s = el.querySelector('[data-seg="kpseason"]'); if (s) s.onclick = e => { const b = e.target.closest("button[data-v]"); if (b) { KP_SEASON = +b.dataset.v; rerender(); } };
+      const f = el.querySelector("#kpFetch");
+      if (f) f.onclick = async () => {
+        f.disabled = true; const prog = el.querySelector("#kpProg");
+        try {
+          let st = await rosterDownload("keepers");
+          while (st.running) {
+            prog.textContent = `Fetching… ${st.done} of ${st.total}`;
+            await new Promise(r => setTimeout(r, 3000));
+            st = await rosterStatus();
+          }
+          prog.textContent = st.last_error ? `Stopped: ${st.last_error}` : "Done.";
+          clearApiCache(); rerender();
+        } catch (e) { prog.textContent = e.message || String(e); f.disabled = false; }
+      };
+    }};
 }

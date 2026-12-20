@@ -57,6 +57,22 @@ class Keepers:
                 break
         return out
 
+    def flagged(self, s):
+        """Yahoo's own keeper marks from the season's first saved week: {manager: {player id: player}}, or None
+        when the saved rosters carry no marks (saved before 1.18, or Yahoo sent none for that season)."""
+        weeks = self._weeks(s)
+        if not weeks:
+            return None
+        known, out = False, defaultdict(dict)
+        for tk, players in self.rc.week(s["league_key"], weeks[0]).items():
+            m = self.owner.get(tk)
+            for p in players:
+                if p.get("keeper") is not None:
+                    known = True
+                if p.get("keeper") and m:
+                    out[m][pid_of(p["key"])] = p
+        return dict(out) if known and out else None
+
     def season_points(self, s):
         """(manager pid, player id) -> [points on his roster, points started], regular season."""
         pts = defaultdict(lambda: [0.0, 0.0])
@@ -93,11 +109,20 @@ class Keepers:
                 prev, streak = s, {}
                 continue
             pts = self.season_points(s)
+            marks = self.flagged(s)
             by_team = defaultdict(list)
-            for p in picks:
-                m = self.owner.get(p.get("team_key"))
-                if m and pid_of(p.get("player_key")) in (ends.get(m) or {}):
-                    by_team[m].append(p)
+            if marks:
+                # Yahoo says who was kept; the draft says the round each one took up
+                rnd = {(self.owner.get(p.get("team_key")), pid_of(p.get("player_key"))): p for p in picks}
+                for m, ps in marks.items():
+                    for k, pl in ps.items():
+                        by_team[m].append(rnd.get((m, k)) or {"round": None, "player_key": pl["key"], "team_key": None})
+                        ends.setdefault(m, {}).setdefault(k, pl)
+            else:
+                for p in picks:
+                    m = self.owner.get(p.get("team_key"))
+                    if m and pid_of(p.get("player_key")) in (ends.get(m) or {}):
+                        by_team[m].append(p)
             kept, new_streak = [], {}
             py = int(prev["season"])
             for m, cand in by_team.items():
@@ -126,10 +151,11 @@ class Keepers:
                                  "pts": round(got[0], 2), "pts_started": round(got[1], 2), "note": "; ".join(note)})
                     new_streak[(m, k)] = (yrs + 1, base)
             kept.sort(key=lambda x: (x["round"] or 99, self.lg.name(x["manager"])))
-            seasons.append({"season": y, "keepers": kept})
+            seasons.append({"season": y, "keepers": kept, "source": "yahoo" if marks else "estimated"})
             streak, prev = new_streak, s
         options = self.options(streak, drafted_round)
         return {"rules": {"keepers": MAX_KEEPERS, "years": MAX_YEARS, "undrafted_round": UNDRAFTED_ROUND},
+                "estimated": [x["season"] for x in seasons if x["source"] == "estimated"],
                 "seasons": seasons, "options": options, "missing": missing, **self.summaries(seasons)}
 
     def options(self, streak, drafted_round):

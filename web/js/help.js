@@ -142,6 +142,7 @@ const BUTTON_HELP = {
   "ctrl k": "Search for any page or manager. Shortcut: Ctrl+K.",
   "exit broadcast (esc)": "Leave the slideshow.",
   "exit presenting (esc)": "Leave full-screen mode.",
+  "get keeper marks from yahoo": "Ask Yahoo once which players were actually kept each season, so the Keepers page doesn't have to guess.",
   "next slide": "Go to the next slide.",
   "previous slide": "Go back one slide.",
   "pause": "Pause the slideshow.",

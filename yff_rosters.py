@@ -44,6 +44,19 @@ def cache_path():
 
 # --------------------------------------------------------------------------- parsing Yahoo answers
 
+def keeper_flag(p):
+    """Yahoo's keeper mark on a rostered player, when the league uses keepers: True/False, or None if Yahoo
+    sent nothing. It comes as is_keeper {status, cost, kept} (or a bare value) depending on the season."""
+    v = p.get("is_keeper") if isinstance(p, dict) else None
+    if v is None:
+        return None
+    if isinstance(v, dict):
+        v = v.get("kept", v.get("status"))
+    if isinstance(v, str):
+        return v.strip().lower() in ("1", "true", "yes", "kept")
+    return bool(v)
+
+
 def parse_roster(fc):
     """Normalized Yahoo roster answer -> list of players with slot, positions and the week's points."""
     team = fc.get("team", {}) if isinstance(fc, dict) else {}
@@ -56,15 +69,16 @@ def parse_roster(fc):
                     "pos": p.get("display_position") or "", "elig": elig, "slot": slot,
                     "nfl": p.get("editorial_team_abbr") or "",
                     "pts": round(yff._num(yff.dig(p, "player_points", "total")) or 0.0, 2),
-                    "status": p.get("status") or ""})
+                    "status": p.get("status") or "", "keeper": keeper_flag(p)})
     return out
 
 
 def parse_draft(fc):
     picks = []
     for d in yff.entities(yff.dig(fc, "league", "draft_results"), "draft_result"):
+        extra = {k: v for k, v in d.items() if k not in ("pick", "round", "team_key", "player_key") and not isinstance(v, (dict, list))}
         picks.append({"pick": yff._num(d.get("pick"), int), "round": yff._num(d.get("round"), int),
-                      "team_key": d.get("team_key"), "player_key": d.get("player_key")})
+                      "team_key": d.get("team_key"), "player_key": d.get("player_key"), **({"extra": extra} if extra else {})})
     return picks
 
 
@@ -220,8 +234,28 @@ def annotate_history(history):
     return history
 
 
+def keeper_plan(history):
+    """Yahoo's keeper marks: each season's draft again and every team's first-week roster again (rosters saved
+    before 1.18 didn't keep the mark). Once per season; a season is done when its week-1 rosters carry the field."""
+    tasks = []
+    for s in sorted(history["seasons"], key=lambda s: -int(s["season"])):
+        lk = s["league_key"]
+        if CACHE.extra(lk, "keepers_checked"):
+            continue
+        tw = season_team_weeks(history, s)
+        if not tw:
+            continue
+        w1 = min(w for w, _ in tw)
+        tasks += [("roster", lk, w1, tk) for w, tk in tw if w == w1]
+        tasks.append(("draft", lk, None, None))
+        tasks.append(("keepers_done", lk, w1, None))
+    return tasks
+
+
 def plan(history, league_key, scope):
     """The requests a download would make, newest season first, skipping everything already saved."""
+    if scope == "keepers":
+        return keeper_plan(history)
     seasons = sorted(history["seasons"], key=lambda s: -int(s["season"]))
     if scope == "current":
         pick = [s for s in seasons if s["league_key"] == league_key] or seasons[:1]
@@ -254,8 +288,8 @@ class DownloadJob:
             return dict(self.state)
 
     def start(self, history, league_key, scope, demo=False, on_change=None):
-        if scope not in ("current", "all"):
-            yff.die('scope must be "current" or "all"')
+        if scope not in ("current", "all", "keepers"):
+            yff.die('scope must be "current", "all" or "keepers"')
         with self.lock:
             if self.thread and self.thread.is_alive():
                 return dict(self.state)
@@ -289,7 +323,12 @@ class DownloadJob:
                     with self.lock:
                         self.state["stopped"] = "stopped by request"
                     break
-                if kind == "roster" and CACHE.has(lk, week, tk):  # saved meanwhile
+                if kind == "keepers_done":   # no request: marks the season's keeper check finished (if the rosters came)
+                    if any("keeper" in p for ps in CACHE.week(lk, week).values() for p in ps):
+                        CACHE.put_extra(lk, "keepers_checked", int(time.time()))
+                    self._tick(i, len(tasks), began, demo)
+                    continue
+                if kind == "roster" and CACHE.has(lk, week, tk) and self.state.get("scope") != "keepers":  # saved meanwhile
                     self._tick(i, len(tasks), began, demo)
                     continue
                 if not demo:
