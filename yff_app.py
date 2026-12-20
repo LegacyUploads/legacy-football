@@ -364,7 +364,7 @@ def write_snapshot(lk, h, lore, stats=None):
                "history": hist}
         if stats is not None:
             try:
-                out["keepers"] = yff_keepers.Keepers(stats).build()
+                out["keepers"] = yff_keepers.Keepers(stats).build(since=yff.load_config().get("keepers_since"))
             except Exception as e:  # noqa: BLE001
                 out["keepers_error"] = str(e)
         data = json.dumps(out, indent=1, sort_keys=True)
@@ -532,7 +532,7 @@ def _page_key(path, body):
         rsig = f"{os.path.getmtime(rp)}:{os.path.getsize(rp)}"
     except OSError:
         rsig = "-"
-    raw = json.dumps([yff.__version__, path, body, lk, hsig, lore, rsig], sort_keys=True, default=str)
+    raw = json.dumps([yff.__version__, path, body, lk, hsig, lore, rsig, yff.load_config().get("keepers_since")], sort_keys=True, default=str)
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
 
@@ -604,7 +604,18 @@ def _api(path, body):
     if path == "/api/keepers":
         lk = _league_key(body.get("league"))
         get_history(lk)
-        return yff_keepers.Keepers(get_stats(lk)).build()
+        return yff_keepers.Keepers(get_stats(lk)).build(since=yff.load_config().get("keepers_since"))
+    if path == "/api/keepers/since":   # the league's first keeper season (null clears it)
+        v = body.get("season")
+        with yff.CONFIG_LOCK:
+            cfg = yff.load_config()
+            if v in (None, ""):
+                cfg.pop("keepers_since", None)
+            else:
+                cfg["keepers_since"] = int(v)
+            yff.save_config(cfg)
+        _PAGE_MEM.clear()
+        return {"since": yff.load_config().get("keepers_since")}
     if path == "/api/first_season":
         lk = _league_key(body.get("league"))
         h = get_history(lk)

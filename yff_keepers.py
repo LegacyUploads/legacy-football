@@ -1,14 +1,15 @@
-"""Keepers, worked out from data the player download already saves: every season's draft and every week's rosters.
+"""Keepers, from Yahoo's own keeper marks on each season's first-week rosters, checked against the league's rules.
 
-Yahoo puts keepers into the draft at the round they cost, so a keeper is a player a manager "drafted" who was
-already on that manager's roster at the end of the previous season. The league's rules (Legacy's):
+Nothing is guessed. Seasons start at the league's first keeper season (set on the Keepers page); a season
+without Yahoo's marks, or a keeper that breaks a rule, shows up under problems so it can be fixed.
+Legacy's rules:
   - two keepers a year;
   - the first year a player is kept he costs the round he was drafted the year before, the next year one round
     earlier, the year after that two rounds earlier; three years at most;
   - a 1st-rounder can be kept once (in the 1st), then goes back into the pool;
   - an undrafted pickup costs a 10th;
-  - two keepers costing the same round, or a keeper whose round was traded away, use the next earlier round
-    (so the round used can be one earlier than the cost; the draft shows the round actually used).
+  - two keepers costing the same round, or a keeper whose round was traded away, use the next earlier round,
+    so a keeper can sit in an earlier round than his cost, never a later one.
 Players match across seasons by Yahoo's player id (the number after ".p."; the game part changes every year).
 """
 
@@ -90,73 +91,70 @@ class Keepers:
         return pts
 
     # ---- the report
-    def build(self):
-        seasons, missing = [], []
-        prev = None
-        streak = {}   # (manager, player id) -> (years kept in a row, base round of the first keep)
-        drafted_round = {}  # season -> {player id: round}
+    def build(self, since=None):
+        """Keepers from Yahoo's own marks only, for seasons from `since` (the league's first keeper season) on.
+        Nothing is guessed: a season without Yahoo's marks, or a keeper that breaks the rules, is listed under
+        problems so it can be fixed."""
+        seasons, problems = [], []
+        streak = {}          # (manager, player id) -> (years kept in a row, base round of the first keep)
+        drafted_round = {}   # season -> {player id: round}
         for s in self.seasons:
             y = int(s["season"])
             picks = self.draft(s)
             drafted_round[y] = {pid_of(p["player_key"]): p["round"] for p in picks if p.get("player_key")}
-            if not picks or not self._weeks(s):
-                missing.append(y)
-            if prev is None or not picks:
-                prev, streak = s, {}
+            if since is None or y < int(since):
                 continue
-            ends = self.final_rosters(prev)
-            if not ends:
-                prev, streak = s, {}
+            marks = self.flagged(s)
+            if not picks:
+                problems.append({"season": y, "text": f"No {y} draft results are saved. Get keeper marks from Yahoo to fetch them."})
+            if not marks:
+                problems.append({"season": y, "text": f"Yahoo's keeper marks for {y} aren't saved yet. Click Get keeper marks from Yahoo."})
+                seasons.append({"season": y, "keepers": [], "ok": False})
+                streak = {}
                 continue
             pts = self.season_points(s)
-            marks = self.flagged(s)
-            by_team = defaultdict(list)
-            if marks:
-                # Yahoo says who was kept; the draft says the round each one took up
-                rnd = {(self.owner.get(p.get("team_key")), pid_of(p.get("player_key"))): p for p in picks}
-                for m, ps in marks.items():
-                    for k, pl in ps.items():
-                        by_team[m].append(rnd.get((m, k)) or {"round": None, "player_key": pl["key"], "team_key": None})
-                        ends.setdefault(m, {}).setdefault(k, pl)
-            else:
-                for p in picks:
-                    m = self.owner.get(p.get("team_key"))
-                    if m and pid_of(p.get("player_key")) in (ends.get(m) or {}):
-                        by_team[m].append(p)
+            rnd = {(self.owner.get(p.get("team_key")), pid_of(p.get("player_key"))): p for p in picks}
             kept, new_streak = [], {}
-            py = int(prev["season"])
-            for m, cand in by_team.items():
-                def expect(p):
-                    k = pid_of(p["player_key"])
+            for m, ps in marks.items():
+                if len(ps) > MAX_KEEPERS:
+                    problems.append({"season": y, "manager": m, "text": f"{self.lg.name(m)} has {len(ps)} players marked as keepers in {y} (the limit is {MAX_KEEPERS})."})
+                for k, pl in ps.items():
+                    pick = rnd.get((m, k))
                     yrs, base = streak.get((m, k), (0, None))
                     if yrs == 0:
-                        base = drafted_round.get(py, {}).get(k) or UNDRAFTED_ROUND
-                    return yrs, base, max(1, base - yrs)
-                # more than two of last year's players re-drafted: the keepers are the ones sitting at their cost
-                cand.sort(key=lambda p: (abs((p["round"] or 99) - expect(p)[2]) > 1, abs((p["round"] or 99) - expect(p)[2]), p["round"] or 99))
-                for p in cand[:MAX_KEEPERS]:
-                    k = pid_of(p["player_key"])
-                    yrs, base, cost = expect(p)
-                    player = ends[m][k]
+                        base = drafted_round.get(y - 1, {}).get(k) or UNDRAFTED_ROUND
+                    cost = max(1, base - yrs)
                     got = pts.get((m, k), [0.0, 0.0])
-                    note = []
-                    if p["round"] is not None and p["round"] < cost:
-                        note.append(f"used {_an(p['round'])} {_ord(p['round'])} for {_an(cost)} {_ord(cost)}-round cost (a traded pick, or two keepers in one round)")
+                    note, bad = [], []
+                    r = pick["round"] if pick else None
+                    if pick is None:
+                        bad.append(f"{pl['name']} is marked as {self.lg.name(m)}'s keeper in {y} but isn't in that team's draft results")
+                    elif r > cost:
+                        bad.append(f"{self.lg.name(m)} kept {pl['name']} in the {_ord(r)} in {y}, but the rules say {_an(cost)} {_ord(cost)} or earlier")
+                    elif r < cost:
+                        note.append(f"used {_an(r)} {_ord(r)} for {_an(cost)} {_ord(cost)}-round cost (a traded pick, or two keepers in one round)")
                     if yrs >= MAX_YEARS:
-                        note.append("kept more than 3 years in a row")
+                        bad.append(f"{self.lg.name(m)} kept {pl['name']} a {_ord(yrs + 1)} year in a row in {y} (the limit is {MAX_YEARS})")
                     if base == 1 and yrs >= 1:
-                        note.append("a 1st-rounder kept a second time")
-                    kept.append({"manager": m, "player": player["name"], "pos": player.get("pos") or "", "player_id": k,
-                                 "round": p["round"], "cost": cost, "year": yrs + 1, "base": base,
-                                 "pts": round(got[0], 2), "pts_started": round(got[1], 2), "note": "; ".join(note)})
+                        bad.append(f"{self.lg.name(m)} kept {pl['name']}, a 1st-rounder, a second time in {y}")
+                    for t in bad:
+                        problems.append({"season": y, "manager": m, "text": t + "."})
+                    kept.append({"manager": m, "player": pl["name"], "pos": pl.get("pos") or "", "player_id": k,
+                                 "round": r, "cost": cost, "year": yrs + 1, "base": base,
+                                 "pts": round(got[0], 2), "pts_started": round(got[1], 2),
+                                 "note": "; ".join(note), "problem": "; ".join(bad)})
                     new_streak[(m, k)] = (yrs + 1, base)
+            for m in sorted({self.owner[t] for t in self.owner if t.startswith(s["league_key"] + ".t.")} - set(marks)):
+                problems.append({"season": y, "manager": m, "text": f"Yahoo shows no keepers for {self.lg.name(m)} in {y}."})
             kept.sort(key=lambda x: (x["round"] or 99, self.lg.name(x["manager"])))
-            seasons.append({"season": y, "keepers": kept, "source": "yahoo" if marks else "estimated"})
-            streak, prev = new_streak, s
-        options = self.options(streak, drafted_round)
+            seasons.append({"season": y, "keepers": kept, "ok": True})
+            streak = new_streak
+        last_ok = bool(seasons) and seasons[-1]["ok"]
+        options = self.options(streak, drafted_round) if last_ok else None
         return {"rules": {"keepers": MAX_KEEPERS, "years": MAX_YEARS, "undrafted_round": UNDRAFTED_ROUND},
-                "estimated": [x["season"] for x in seasons if x["source"] == "estimated"],
-                "seasons": seasons, "options": options, "missing": missing, **self.summaries(seasons)}
+                "since": since, "seasons_all": [int(x["season"]) for x in self.seasons],
+                "seasons": seasons, "options": options, "problems": problems,
+                "needs_marks": [x["season"] for x in seasons if not x["ok"]], **self.summaries([x for x in seasons if x["ok"]])}
 
     def options(self, streak, drafted_round):
         """Next year's choices: everyone on each manager's latest roster, what he'd cost and whether he can be kept."""
