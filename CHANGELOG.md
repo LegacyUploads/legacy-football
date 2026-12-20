@@ -7,6 +7,14 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.17.0 (2026-12-19)
+
+- **Keepers** (History → Keepers). Worked out from each season's draft and rosters (the player details download), using the league's rules: two a year, the first year at the round he was drafted the year before, one round earlier each year after, three years at most, a 1st-rounder only once, an undrafted pickup in the 10th. Shows:
+  - **Keeper options for next season:** everyone on each team's latest roster, the round he'd cost, how many years he's been kept, and who can't be kept and why.
+  - **Keepers by season:** who each manager kept, the round it took up, which year of the three it was, and his points that season; a note when an earlier round was used (a traded pick, or two keepers in one round).
+  - Best keepers ever, best bargains (6th round or later), biggest busts (rounds 1–4), the most-kept players, and keepers by manager.
+- Traded draft picks aren't in Yahoo's data, so check those yourself when planning.
+
 ## 1.16.0 (2026-12-19)
 
 - **League's first season** (League details). Yahoo can have seasons from before the league counts its history. Pick the season the league started and everything earlier is left out of every page: records, titles, head-to-head, the Record Book, Elo and The Weekly's history lines. Pick the earliest season again to bring them back; nothing is deleted.

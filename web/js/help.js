@@ -30,6 +30,7 @@ const PAGE_HELP = {
   teams: "Every team this season and who runs it.",
   settings: "How this league scores points, straight from Yahoo.",
   "league-details": "Set up the extras: the Plate, the money, nicknames and notes for the write-ups, merging people who show up twice, and split titles. Only you see this; nothing is sent to Yahoo.",
+  keepers: "Who each manager kept every year, what it cost, how it paid off, and who each manager can keep next year.",
   manager: "Everything about one manager: titles, record, best seasons, rivals and the records they hold.",
 };
 
@@ -65,6 +66,11 @@ const PANEL_HELP = {
   "Records watch": "League records that someone could break soon.",
   "Signature games": "This manager's most memorable games: the biggest wins, best scores and worst losses.",
   "League's first season": "Yahoo may have seasons from before the league counts its history. Pick the season the league started, and anything earlier is left out of every page.",
+  "Best keepers ever": "The keepers who scored the most points in the year they were kept.",
+  "Best bargains": "Keepers kept in the 6th round or later who still scored big.",
+  "Biggest busts": "Keepers who cost a 1st-to-4th-round pick and scored the least.",
+  "Most-kept players": "The players kept the most times, by anyone.",
+  "Keepers by manager": "How many keepers each manager has used and how many points they averaged.",
   "Split championship": "Use this if two managers shared the title one year. Both will be counted as champion everywhere.",
   "Standings": "The regular-season standings.",
   "The Plate": "The license plate cover that last place gets after week 14. They keep it until next year's last-place team takes it.",
@@ -179,10 +185,16 @@ const FIELD_HELP = {
 };
 
 const _norm = s => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
-const _titleHelp = t => PANEL_HELP[String(t || "").trim()] || "";
+// headings that carry a season: matched by how they start
+const PANEL_PREFIX = [
+  ["Keepers, ", "Who each manager kept that season, the round it took up, and how many points the keeper scored."],
+  ["Keeper options for ", "Everyone on each team's latest roster who can be kept next year, what round they'd cost, and why some can't be kept."],
+];
+const _titleHelp = t => { const x = String(t || "").trim(); return PANEL_HELP[x] || (PANEL_PREFIX.find(([p]) => x.startsWith(p)) || [])[1] || ""; };
 
 function _buttonHelp(b) {
   const seg = b.closest("[data-seg]");
+  if (seg && seg.dataset.seg === "kpseason") return `Show the keepers from ${b.dataset.v}.`;
   if (seg && b.dataset.v != null) return BUTTON_HELP[`${seg.dataset.seg}:${b.dataset.v}`] || "";
   if (b.dataset.hl) return "Show this team's line on the chart.";
   if (b.dataset.elo) return "Show this manager's line on the chart.";

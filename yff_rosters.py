@@ -133,6 +133,12 @@ class RosterCache:
             wk = self.data["leagues"].get(lk, {}).get("weeks", {}).get(str(week), {})
             return {tk: v["players"] for tk, v in wk.items()}
 
+    def weeks(self, lk):
+        """The weeks of a league with any roster saved, oldest first."""
+        with self.lock:
+            self._ensure()
+            return sorted(int(w) for w in self.data["leagues"].get(lk, {}).get("weeks", {}))
+
     def put(self, lk, week, tk, players):
         with self.lock:
             self.league(lk)["weeks"].setdefault(str(week), {})[tk] = {"players": players, "fetched": int(time.time())}
