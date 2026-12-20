@@ -185,6 +185,9 @@ class Keepers:
         if not ends:
             return None
         pts = self.season_points(s)
+        whole = defaultdict(float)   # player id -> his season points on any team (a mid-season trade counts in full)
+        for (_, k), v in pts.items():
+            whole[k] += v[0]
         out = []
         for m, players in ends.items():
             rows = []
@@ -201,8 +204,9 @@ class Keepers:
                 got = pts.get((m, k), [0.0, 0.0])
                 rows.append({"player": p["name"], "pos": p.get("pos") or "", "player_id": k, "cost": cost,
                              "years_kept": yrs, "eligible": not why, "why": why,
-                             "drafted": drafted_round.get(y, {}).get(k), "pts": round(got[0], 2)})
-            rows.sort(key=lambda r: (not r["eligible"], -r["pts"]))
+                             "drafted": drafted_round.get(y, {}).get(k), "pts": round(got[0], 2),
+                             "pts_season": round(whole.get(k, 0.0), 2)})
+            rows.sort(key=lambda r: (not r["eligible"], -r["pts_season"]))
             out.append({"manager": m, "players": rows})
         out.sort(key=lambda r: self.lg.name(r["manager"]))
         return {"for_season": y + 1, "from_season": y, "managers": out}
