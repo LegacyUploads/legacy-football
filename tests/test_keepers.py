@@ -140,6 +140,21 @@ class KeeperRules(unittest.TestCase):
         got = [(k["round"], k["cost"], k["note"]) for s in r["seasons"] for k in s["keepers"]]
         self.assertEqual(got, [(7, 7, ""), (6, 6, "")])
 
+    def test_keeper_years_follow_a_trade(self):
+        # Drake: drafted 5th by Amy, kept by Amy (5th), traded to Bob, kept by Bob (4th), then (3rd): his 3rd year
+        lg = FakeLeague([2023, 2024, 2025, 2026])
+        lg.pick(2023, 1, 5, 80); lg.roster(2023, 1, 1, [P(80, "Drake", "WR")])
+        lg.pick(2024, 1, 5, 80); lg.roster(2024, 1, 1, [P(80, "Drake", "WR", keeper=True)]); lg.roster(2024, 1, 2, [])
+        lg.pick(2025, 2, 4, 80); lg.roster(2025, 1, 2, [P(80, "Drake", "WR", keeper=True)]); lg.roster(2025, 1, 1, [])
+        lg.pick(2026, 2, 3, 80); lg.roster(2026, 1, 2, [P(80, "Drake", "WR", keeper=True)]); lg.roster(2026, 1, 1, [])
+        lg.roster(2026, 16, 2, [P(80, "Drake", "WR")]); lg.roster(2026, 16, 1, [])
+        r = K.Keepers(lg, lg.rosters).build(since=2024)
+        got = [(s["season"], k["manager"], k["round"], k["cost"], k["year"], k["note"]) for s in r["seasons"] for k in s["keepers"]]
+        self.assertEqual(got, [(2024, "amy", 5, 5, 1, ""), (2025, "bob", 4, 4, 2, ""), (2026, "bob", 3, 3, 3, "")])
+        bob = {p["player"]: p for m in r["options"]["managers"] if m["manager"] == "bob" for p in m["players"]}
+        self.assertFalse(bob["Drake"]["eligible"])
+        self.assertEqual(bob["Drake"]["years_kept"], 3)
+
     def test_roster_parse_reads_the_mark(self):
         import yff_rosters as R
         self.assertTrue(R.keeper_flag({"is_keeper": {"status": "1", "cost": "7", "kept": True}}))
