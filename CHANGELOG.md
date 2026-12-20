@@ -7,6 +7,10 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.19.3 (2026-12-19)
+
+- Each keeper now carries where he was picked in the previous draft (round, pick and team), to check a keeper's cost against.
+
 ## 1.19.2 (2026-12-19)
 
 - Fixed: trades with two or more draft picks (or players) in them couldn't be read, because Yahoo sends those as a list. Seasons with an unreadable trade are fetched again: click Get keeper data from Yahoo.
