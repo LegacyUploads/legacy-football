@@ -7,6 +7,11 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.18.3 (2026-12-19)
+
+- Keepers: an undrafted pickup kept in 2024 cost a 7th (the rule then); a 10th since.
+- Keepers: a manager keeping nobody, or just one, is a note under that season's table instead of a problem.
+
 ## 1.18.2 (2026-12-19)
 
 - Fixed: "[WinError 5] Access is denied" saving the settings file on Windows when something (a page reading it, another copy of the app, an antivirus scan) had it open for a moment, which showed up as "Can't reach Yahoo". The app now reads the settings file only when it changed and retries a save for up to a couple of seconds.

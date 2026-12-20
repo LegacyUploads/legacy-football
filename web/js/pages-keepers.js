@@ -36,7 +36,9 @@ async function pgKeepers() {
   const thead = withSeason => `<thead><tr>${withSeason ? `<th class="num">Season</th>` : ""}<th>Manager</th><th>Player</th><th class="num" ${tipAttr("The draft round the keeper took up")}>Round</th>${withSeason ? "" : `<th class="num" ${tipAttr("How many years in a row this manager has kept the player")}>Kept</th>`}<th class="num" ${tipAttr("Points while on the manager's roster, regular season")}>Points</th>${withSeason ? "" : "<th></th>"}</tr></thead>`;
   const picker = (K.seasons || []).length > 1 ? segTabs("kpseason", K.seasons.slice().reverse().map(s => [s.season, String(s.season)]), cur && cur.season, "Season") : "";
   const bySeason = cur ? panel(`Keepers, ${cur.season}`, picker + (cur.ok
-      ? `<div class="tablewrap" style="max-height:none"><table>${thead(false)}<tbody>${cur.keepers.map(k => row(k, false)).join("")}</tbody></table></div>`
+      ? `<div class="tablewrap" style="max-height:none"><table>${thead(false)}<tbody>${cur.keepers.map(k => row(k, false)).join("")}</tbody></table></div>` +
+        ([...(cur.kept_none || []).length ? [`Kept nobody: ${cur.kept_none.map(pname).map(esc2).join(", ")}`] : [],
+          ...(cur.kept_one || []).length ? [`Kept one: ${cur.kept_one.map(pname).map(esc2).join(", ")}`] : []].map(t => `<p class="note kp-season-note">${t}.</p>`).join(""))
       : `<p class="note">Yahoo's keeper marks for ${cur.season} aren't saved yet. Use <b>Get keeper marks from Yahoo</b> above.</p>`),
     {cls: "flush-tbl", sub: "Who each manager kept, from Yahoo's keeper marks"}) : "";
   // next year's options, one card per manager
@@ -60,7 +62,7 @@ async function pgKeepers() {
   const problems = probs.length ? `<section class="panel kp-probs"><div class="panel-h"><h2>Problems to fix</h2></div><ul>${probs.map(x => `<li><span class="kp-bad">${icon("alert")}</span> ${esc2(x.text)}</li>`).join("")}</ul>${fetchBtn}</section>` : "";
   const how = howBox([
     ["How keepers are found", "From Yahoo's own keeper marks on each team's first-week roster, with the round from that season's draft. Nothing is guessed: a missing mark or a keeper that breaks a rule is listed under Problems to fix."],
-    ["What a keeper costs", `The first year, the round he was drafted the year before; then one round earlier each year he's kept, up to ${K.rules ? K.rules.years : 3} years. A 1st-rounder can be kept once. An undrafted pickup costs a ${kpOrd(K.rules ? K.rules.undrafted_round : 10)}.`],
+    ["What a keeper costs", `The first year, the round he was drafted the year before; then one round earlier each year he's kept, up to ${K.rules ? K.rules.years : 3} years. A 1st-rounder can be kept once. An undrafted pickup costs a ${kpOrd(K.rules ? K.rules.undrafted_round : 10)}${K.rules && K.rules.undrafted_by_season && Object.keys(K.rules.undrafted_by_season).length ? ` (${Object.entries(K.rules.undrafted_by_season).map(([y, r]) => `${kpOrd(r)} in ${y}`).join(", ")})` : ""}.`],
     ["An earlier round than the cost", "Two keepers costing the same round, or a keeper whose round was traded away, use the next earlier pick. Those show a note; a later round than the cost is a problem."]]);
   return {html: pageHead({eyebrow: "History · Keepers", title: "Keepers", headline, actions: sincePick}) + problems + opts + bySeason + `<div class="two">${best}${mgrs}</div><div class="two">${bargains}${busts}</div>` + most + how,
     after: el => {
