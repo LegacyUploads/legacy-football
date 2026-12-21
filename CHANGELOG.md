@@ -7,6 +7,11 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.23.0 (2026-12-21)
+
+- Running joke rewrites: an optional running_jokes_remix.json in the app folder holds funny rewrites of each manager's running jokes. When a joke comes up, the write-ups use one of its rewrites (a different one each time it comes around) instead of the joke as typed. Jokes without rewrites still show as typed.
+- league_snapshot.json now includes the running jokes and never-mention lines, so the rewrites can be written from them.
+
 ## 1.22.0 (2026-12-21)
 
 - Brutal matchup write-ups: they were mostly the plain report (score, top scorers, series, odds) with one joke that usually got cut for length. Now, in the Brutal voice:
