@@ -898,6 +898,7 @@ class Week:
         self.g = week_index(lg, self.season, self.week)
         self.jokes = set()      # joke ids used this week (no joke twice in a recap)
         self.owner_text = []    # owner-written bits used (left out of the facts check)
+        self._bit_turn = {}
 
     def mlore(self, pid):
         m = (self.lore.get("managers") or {}).get(pid)
@@ -925,14 +926,19 @@ class Week:
 
     def bit(self, pid):
         """(index, text) of the owner's running joke for this manager, on about 1 week in 3 (trash talk only)."""
-        bits = [str(b).strip() for b in (self.mlore(pid).get("bits") or []) if str(b).strip()]
+        bits = [(i, str(b).strip()) for i, b in enumerate(self.mlore(pid).get("bits") or []) if str(b).strip()]
+        rx = remixes().get(pid)
+        if rx is not None:   # the owner's lines are premises: only the ones with rewrites take turns, never shown as typed
+            bits = [(i, b) for i, b in bits if rx.get(b)]
         if not bits or not self.kit or self.g % 3 != _h(pid) % 3:
             return None
         prev = self.prev_played(pid)
         if prev is not None and prev % 3 == _h(pid) % 3:
             return None
-        i = (self.g // 3) % len(bits)
-        return i, bits[i]
+        k = self.g // 3
+        i, b = bits[k % len(bits)]
+        self._bit_turn[pid] = k // len(bits)   # how many times this premise has come around before
+        return i, b
 
     def name(self, pid):
         return self.lg.name(pid)
@@ -1903,7 +1909,7 @@ def _remixed(wk, pid, facts, i, bit):
     alts = (remixes().get(pid) or {}).get(bit.strip())
     if not alts:
         return None
-    line = alts[(wk.g // 3) % len(alts)]
+    line = alts[wk._bit_turn.get(pid, wk.g // 3) % len(alts)]   # a different rewrite each time the premise comes back
     t = _fmt(line, n=facts["base"]["n"], o=wk.name(facts["opp"]) if facts.get("opp") else "")
     if not t or wk.banned_hit([pid, facts["opp"]], t) or not wk.book.claim(t):
         return None
@@ -1923,7 +1929,7 @@ def roast_bit(wk, pid, facts):
     if wk.banned_hit([pid, facts["opp"]], bit):
         return None
     rx = _remixed(wk, pid, facts, i, bit)
-    if rx:
+    if rx or pid in remixes():   # a premise with rewrites is never shown as typed
         return rx
     bit = bit if bit[-1:] in ".!?" else bit + "."
     first = bit.split(" ", 1)[0]
