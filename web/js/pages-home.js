@@ -274,7 +274,7 @@ function rosterBannerSlot(W, o = {}) {
   if (!o.always && store.get("rosterBannerHidden", false)) return "";
   return `<div class="banner" id="rosterBanner" role="region" aria-label="Player details download">
     <span class="b-ic">${icon("download")}</span>
-    <div class="b-t"><b>Get player details for richer recaps</b><span>One-time download, saved on your PC, never repeated. Adds top performers, bench points and lineup awards.</span>
+    <div class="b-t"><b>Get player details for richer recaps</b><span>One-time download, saved on your PC, never repeated. Adds top performers, bench points and lineup awards. <b>Update</b> at the top gets this season's for you.</span>
       <div id="rosterProg" class="hidden"><div class="progress"><i style="width:0%"></i></div><span class="small" id="rosterProgTxt"></span></div></div>
     <div class="b-a"><button class="btn ghost sm" type="button" data-rost="current">Current season</button><button class="btn ghost sm" type="button" data-rost="all">All seasons</button>
       ${o.always ? "" : `<button class="icon-btn" type="button" data-rost="hide" aria-label="Hide this message on Home" title="Hide on Home (it stays on The Weekly)">${icon("close")}</button>`}</div></div>`;

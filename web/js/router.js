@@ -261,13 +261,27 @@ function setPresent(on) {
 $("presentBtn").onclick = () => setPresent(true);
 $("presentExit").onclick = () => setPresent(false);
 document.addEventListener("keydown", e => { if (e.key === "Escape" && document.body.classList.contains("present")) setPresent(false); });
+// Update: one button for everything new. This season's scores and results straight from Yahoo, then the player
+// details, transactions and trades still missing for it, then the page drawn again.
 $("goBtn").onclick = async () => {
-  clearApiCache();
+  const b = $("goBtn"), label = b.innerHTML, show = t => { b.innerHTML = `<span class="spin"></span><span class="tb-hide-m">${t}</span>`; };
+  b.disabled = true; show("Updating…");
+  let err = null;
+  try {
+    let s = await call("/api/update", {league: anchorLeague()});
+    while (s.running) {
+      show(s.total ? `Updating ${s.done}/${s.total}` : "Updating…");
+      await new Promise(r => setTimeout(r, 1500));
+      s = await rosterStatus();
+    }
+    err = s.last_error && s.stopped ? s.last_error : null;
+    clearApiCache();
+    if (H) await loadHistory(false);
+  } catch (e) { err = e.message || String(e); }
+  finally { b.innerHTML = label; b.disabled = false; }
+  toast(err ? `Update stopped: ${err}` : "Up to date with Yahoo.");
   const p = PAGE[(STATE.route || {}).id || "home"];
-  if (p && p.report) return go(true);   // ask Yahoo now, not the saved copy
-  $("goBtn").disabled = true;
-  try { await call("/api/history", {league: anchorLeague(), fresh: true}); if (H) await loadHistory(false); }
-  catch (e) { toast(e.message || String(e)); } finally { $("goBtn").disabled = false; }
+  if (p && p.report) return go(true);   // a report asks Yahoo for its own table
   rerender();
 };
 $("bcastBtn").onclick = () => openBroadcast();
