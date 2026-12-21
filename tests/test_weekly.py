@@ -453,6 +453,33 @@ class TrashTalk(unittest.TestCase):
             self.assertLessEqual(sum(flags), len(flags) * 0.36 + 1, pid)
             self.assertFalse(any(a and b for a, b in zip(flags, flags[1:])), pid)  # never in two games running
 
+    def test_running_joke_rewrites(self):
+        lore = self.lg.lore.get("managers") or {}
+        pid, m = next((p, x) for p, x in lore.items() if x.get("bits"))
+        rx = {"managers": {pid: {b: [f"REMIX{i} of {{n}} against {{o}}."] for i, b in enumerate(m["bits"])}}}
+        import tempfile
+        old = W.REMIX_FILE
+        with tempfile.TemporaryDirectory() as d:
+            W.REMIX_FILE = os.path.join(d, "running_jokes_remix.json")
+            with open(W.REMIX_FILE, "w", encoding="utf-8") as f:
+                json.dump(rx, f)
+            try:
+                hits = 0
+                for (yr, w) in sorted(self.out):
+                    r = W.build_weekly(self.lg, yr, w)
+                    self.assertTrue(r["facts_check"]["ok"], (yr, w))
+                    me = next((x for x in r["managers"] if x["pid"] == pid), None)
+                    for f in (me or {}).get("facts", []):
+                        if f["used"] and f["type"] == "bit":
+                            hits += 1
+                            self.assertRegex(me["paragraph"], r"REMIX\d of .+ against .+\.")   # the rewrite, not the joke as typed
+                            for b in m["bits"]:
+                                self.assertNotIn(b[1:].rstrip("."), me["paragraph"])
+                self.assertGreater(hits, 0)
+            finally:
+                W.REMIX_FILE = old
+                W._REMIX["sig"] = None
+
     def test_nickname_at_most_once_and_not_every_week(self):
         lore = self.lg.lore.get("managers") or {}
         for pid, m in lore.items():

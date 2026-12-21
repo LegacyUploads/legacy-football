@@ -348,7 +348,8 @@ SNAPSHOT = os.path.join(APP_DIR, "league_snapshot.json")
 
 def write_snapshot(lk, h, lore, stats=None):
     """league_snapshot.json in the app folder: the league's history with merges applied and the names the app shows,
-    so a copy of the numbers outside the app matches what the app shows. No keys, tokens, money or running jokes.
+    so a copy of the numbers outside the app matches what the app shows, plus the running jokes and never-mention
+    lines (Daniel asked for them to be readable, to write the remixes). No keys, tokens or money.
     Best effort: a failure here never affects the app."""
     try:
         mgrs = lore.get("managers") or {}
@@ -361,6 +362,8 @@ def write_snapshot(lk, h, lore, stats=None):
                "co_champions": lore.get("co_champions") or {},
                "plate": {k: v for k, v in (lore.get("plate") or {}).items() if k in ("since", "overrides")},
                "nicknames": {pid: m.get("nickname") for pid, m in mgrs.items() if isinstance(m, dict) and m.get("nickname")},
+               "running_jokes": {pid: {"bits": list(m.get("bits") or []), "dont_mention": list(m.get("dont_mention") or [])}
+                                 for pid, m in mgrs.items() if isinstance(m, dict) and (m.get("bits") or m.get("dont_mention"))},
                "history": hist}
         if stats is not None:
             try:

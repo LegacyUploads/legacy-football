@@ -15,3 +15,5 @@ league_lore.json
 league_snapshot.json
 # The Weekly's saved recaps (Export this week)
 exports/
+# Funny rewrites of the running jokes (the league's own jokes)
+running_jokes_remix.json

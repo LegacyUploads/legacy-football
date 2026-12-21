@@ -23,6 +23,8 @@ words out of anything written about him.
 Standard library only.
 """
 
+import json
+import os
 import random
 import re
 from collections import defaultdict
@@ -1871,14 +1873,58 @@ def roast_jabs(wk, pid, facts, chosen):
     return got
 
 
+REMIX_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "running_jokes_remix.json")
+_REMIX = {"sig": None, "data": {}}
+
+
+def remixes():
+    """running_jokes_remix.json in the app folder: for each manager, funny rewrites of each running joke
+    ({"managers": {pid: {"the joke as typed": ["a rewrite using {n}", ...]}}}). Optional; re-read when it changes."""
+    try:
+        st = os.stat(REMIX_FILE)
+        sig = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return {}
+    if sig != _REMIX["sig"]:
+        try:
+            with open(REMIX_FILE, encoding="utf-8") as f:
+                d = json.load(f).get("managers") or {}
+            _REMIX["data"] = {pid: {str(k).strip(): [str(x) for x in v if str(x).strip()] for k, v in m.items() if isinstance(v, list)}
+                              for pid, m in d.items() if isinstance(m, dict)}
+        except (OSError, ValueError, AttributeError):
+            _REMIX["data"] = {}
+        _REMIX["sig"] = sig
+    return _REMIX["data"]
+
+
+def _remixed(wk, pid, facts, i, bit):
+    """A rewrite of the running joke for this week, if there are any: picked by the week, so the paragraph and the
+    matchup write-up agree (and the joke still shows up once). Placeholders: {n} this manager, {o} the opponent."""
+    alts = (remixes().get(pid) or {}).get(bit.strip())
+    if not alts:
+        return None
+    line = alts[(wk.g // 3) % len(alts)]
+    t = _fmt(line, n=facts["base"]["n"], o=wk.name(facts["opp"]) if facts.get("opp") else "")
+    if not t or wk.banned_hit([pid, facts["opp"]], t) or not wk.book.claim(t):
+        return None
+    f = Fact("bit", f"bit.{i}", weight=10 ** 5, numbers=[], bit=t)
+    f.slot, f.text = 78, t
+    wk.owner_text.append(t)
+    return f
+
+
 def roast_bit(wk, pid, facts):
-    """The owner's running joke for this manager, woven in with a connector (about 1 week in 3)."""
+    """The owner's running joke for this manager (about 1 week in 3): one of its rewrites from
+    running_jokes_remix.json if it has any, else the joke as typed, woven in with a connector."""
     b = wk.bit(pid)
     if not b:
         return None
     i, bit = b
     if wk.banned_hit([pid, facts["opp"]], bit):
         return None
+    rx = _remixed(wk, pid, facts, i, bit)
+    if rx:
+        return rx
     bit = bit if bit[-1:] in ".!?" else bit + "."
     first = bit.split(" ", 1)[0]
     starters = {"still", "always", "never", "once", "has", "had", "is", "was", "will", "can't", "won't", "refuses", "thinks"}

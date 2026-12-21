@@ -86,7 +86,8 @@ class Snapshot(unittest.TestCase):
             self.assertEqual(d["names"][pid], "The Goblin")
             self.assertEqual(d["co_champions"], {"2023": pid})
             self.assertEqual(len(d["history"]["games"]), len(h["games"]))
-            for bad in ("SECRET-x", "TOKEN-x", "joke", "buy_in", "dont_mention"):
+            self.assertEqual(d["running_jokes"], {pid: {"bits": ["joke"], "dont_mention": ["x"]}})   # asked for: readable
+            for bad in ("SECRET-x", "TOKEN-x", "buy_in"):
                 self.assertNotIn(bad, raw)
             before = os.path.getmtime(yff_app.SNAPSHOT)
             yff_app.write_snapshot(support.LEAGUE, h, lore)   # unchanged: not rewritten
