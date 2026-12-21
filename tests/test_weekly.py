@@ -8,6 +8,7 @@ from collections import Counter, defaultdict
 from decimal import Decimal
 
 import support  # noqa: F401
+import yff_brutal as B
 import yff_harsh as H
 import yff_stats as S
 import yff_trash as T
@@ -84,7 +85,7 @@ class Weekly(unittest.TestCase):
             types = Counter()
             for m in r["managers"]:
                 n = len(m["paragraph"].split())
-                self.assertTrue(60 <= n <= (W.MAX_WORDS_ROAST if tone == "roast" else 110), (yr, w, tone, n, m["paragraph"]))
+                self.assertTrue(60 <= n <= (W.MAX_WORDS_BRUTAL if tone == "brutal" else W.MAX_WORDS_ROAST if tone == "roast" else 110), (yr, w, tone, n, m["paragraph"]))
                 used = [f for f in m["facts"] if f["used"]]
                 for f in used:
                     if f["type"] in W.WEIGHTS:
@@ -354,12 +355,13 @@ class TrashTalk(unittest.TestCase):
         cls.owner = [b for m in (cls.lg.lore.get("managers") or {}).values() for b in m.get("bits", [])]
 
     def test_default_tone(self):
-        self.assertEqual(W.DEFAULT_TONE, "roast")
-        self.assertEqual(self.out[(2026, 13)]["tone"], "roast")
-        self.assertEqual(support.api("/api/weekly", season=2026, week=13)["tone"], "roast")
+        self.assertEqual(W.DEFAULT_TONE, "brutal")
+        self.assertEqual(self.out[(2026, 13)]["tone"], "brutal")
+        self.assertEqual(support.api("/api/weekly", season=2026, week=13)["tone"], "brutal")
 
     def test_every_paragraph_has_two_harsh_jokes(self):
-        lines = {f"{pool}.{i}": t for pool, ts in H.JABS.items() for i, t in enumerate(ts)}
+        J = W.KITS[W.DEFAULT_TONE].JABS
+        lines = {f"{pool}.{i}": t for pool, ts in J.items() for i, t in enumerate(ts)}
         for (yr, w), r in self.out.items():
             for m in r["managers"]:
                 jabs = [f for f in m["facts"] if f["used"] and f["type"] == "jab"]
@@ -368,7 +370,7 @@ class TrashTalk(unittest.TestCase):
                     pool, i = f["kind"].split(".")
                     self.assertIn(f["kind"], lines)
                     self.assertIn(f["text"], m["paragraph"])
-                    self.assertNotIn(H.JABS[pool][int(i)], T.JABS[pool])  # the harsh line, not the light one
+                    self.assertNotIn(J[pool][int(i)], T.JABS[pool])  # a mean line, not the light one
 
     def test_light_trash_talk_has_its_own_lines(self):
         self.assertIn("friendly", W.TONES)
@@ -416,12 +418,15 @@ class TrashTalk(unittest.TestCase):
     def test_banned_words(self):
         banned = re.compile(r"\b(" + "|".join(re.escape(b.strip()) for b in T.BANNED) + r")\b", re.I)
         every = [t for v in T.ROAST.values() for t in v]
-        for K in (T, H):  # both trash-talk voices
+        import types
+        brutal = types.SimpleNamespace(**vars(W.KITS["brutal"]), BLURB_ROAST=B.blurbs())
+        for K in (T, H, brutal):  # every trash-talk voice
             every += [t for ts in K.JABS.values() for t in ts] + [t for v in K.AWARD_ROAST.values() for t in v] \
                 + [t for v in K.HEAD_ROAST.values() for t in v] + [t for v in K.BLURB_ROAST.values() for t in v] \
                 + [t for v in K.CEREMONY_ROAST.values() for t in v] + [t for v in K.BIT_CONNECTORS.values() for t in v] \
                 + [t for v in list(K.ROAST_BUT.values()) + list(K.ROAST_LINING.values()) for t in v] + K.FAV_GOOD + K.FAV_BAD
-        every += [t for v in H.ROAST.values() for t in v]
+        every += [t for v in H.ROAST.values() for t in v] + [t for v in B.ROAST.values() for t in v] \
+            + [t for v in B.BLURB_ROAST.values() for t in v] + [t for v in B.MU_OPEN.values() for t in v]
         for t in every:
             self.assertNotRegex(t, banned)
         for r in self.out.values():

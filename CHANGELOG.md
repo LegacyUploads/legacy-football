@@ -7,6 +7,16 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.20.0 (2026-12-20)
+
+- New Weekly voice, **Brutal**, now the default (Trash talk and Light trash talk are still on the Tone switch):
+  - meaner jokes in every pool, tried before the Trash talk ones;
+  - losers get no silver lining: the "good news" line is just more bad news;
+  - winners' "but" lines hit harder;
+  - up to four jokes a paragraph (the fourth only when there's room) and up to 150 words;
+  - meaner headlines, ledes, awards, power blurbs, running-joke connectors and matchup openers.
+- Same limits as before: fantasy only, no profanity, and each manager's never-mention list is respected.
+
 ## 1.19.5 (2026-12-20)
 
 - Keeper option cards: set column widths so a long "Can't keep" reason no longer pushes the points into the next card; the extra players open in the same table, so their columns line up with the top six; slightly wider cards so full names fit.
