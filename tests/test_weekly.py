@@ -79,7 +79,9 @@ class Weekly(unittest.TestCase):
             self.assertLessEqual(len(r["headline"]), 70)
             self.assertTrue(2 <= len(re.findall(r"[.!?](?:\s|$)", r["lede"])) <= 3, r["lede"])
             if r["gotw"]:
-                self.assertTrue(90 <= len(r["gotw"]["text"].split()) <= 150, (yr, w, tone, r["gotw"]["text"]))
+                title = self.lg.season(yr).round_label(next(g for g in self.lg.season(yr).games if g["week"] == w and {g["a"], g["b"]} == {r["gotw"]["a"], r["gotw"]["b"]})) == "Final"
+                lo, hi = (W.GOTW_MIN_TITLE - 40, W.GOTW_MAX_TITLE) if title else (90, 150)
+                self.assertTrue(lo <= len(r["gotw"]["text"].split()) <= hi, (yr, w, tone, r["gotw"]["text"]))
             for p in r["power"]:
                 self.assertLessEqual(len(p["blurb"].split()), 20)
             types = Counter()

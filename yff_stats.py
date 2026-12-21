@@ -825,6 +825,13 @@ class SeasonView:
                 last = max((x["week"] for x in self.games if x["type"] != "regular"), default=g["week"])
                 return "Third-place game" if g["week"] >= last else "Fifth-place game"
             return "Consolation"
+        # Yahoo types the third-place (and fifth-place) games "playoffs" too: a team that already lost a playoff
+        # game is playing for a place, not the title
+        out_before = {(x["b"] if x["ap"] > x["bp"] else x["a"]) for x in self.games
+                      if x["type"] == "playoffs" and x["week"] < g["week"] and x["ap"] != x["bp"]}
+        if g["a"] in out_before or g["b"] in out_before:
+            last = max((x["week"] for x in self.games if x["type"] != "regular"), default=g["week"])
+            return "Third-place game" if g["week"] >= last else "Fifth-place game"
         rounds = int(math.log2(self.bracket_size)) if self.bracket_size > 1 else 1
         left = rounds - (g["week"] - self.playoff_start)
         return {1: "Final", 2: "Semifinal", 3: "Quarterfinal"}.get(left, f"Round {g['week'] - self.playoff_start + 1}")
