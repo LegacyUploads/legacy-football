@@ -7,6 +7,10 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.27.1 (2026-12-21)
+
+- More lines for the title game write-ups: about 200 in all, roughly double. Every part of the write-up (opener, score, road, seed, title count, runner-up history, regular-season meetings, scoring rank, odds) now has 4 to 16 versions, and the champion and runner-up jokes went from 10 and 9 to 20 and 19.
+
 ## 1.27.0 (2026-12-21)
 
 - Every season's title game write-up is now its own story instead of one template. The opener depends on the storyline (two first-time finalists, a rematch of an earlier final, or a regular final). The result line depends on the margin (nail-biter, normal win, blowout). Then the season's own facts are mixed in, in a different order and amount each year: how the champion got through the bracket, the seed and record (a No. 1 seed gets different jokes than a No. 5 seed), first title, title count, back-to-back titles or the first title in years, the runner-up's history in finals, how their regular-season games went, where the champion ranked in points, and the all-time series. Lines and closing jokes rotate by season, so back-to-back years never read the same.
