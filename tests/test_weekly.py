@@ -464,6 +464,25 @@ class TrashTalk(unittest.TestCase):
         plain = W.build_weekly(self.lg, 2026, 12, "broadcast")
         self.assertEqual(plain["chat"], [])
 
+    def test_names_are_not_repeated_too_much(self):
+        import statistics
+        counts = [len(re.findall(re.escape(m["name"]), m["paragraph"])) for r in self.out.values() for m in r["managers"]]
+        self.assertLessEqual(statistics.median(counts), 6, sorted(counts))
+        for r in self.out.values():
+            for m in r["managers"]:
+                self.assertNotRegex(m["paragraph"], r"\b(He|They) (vs\.|and|or)\b")
+                self.assertNotRegex(m["paragraph"], r"\bhim, who\b")
+
+    def test_vary_names(self):
+        t = ("Daniel lost to Frank 98.1-120.4. Daniel's bench had 30 points. Daniel left 12.3 on the bench, and Daniel will "
+             "blame the schedule. Cole Bennett was a dud, and Daniel kept starting him. Daniel's odds sit at 4%.")
+        out = W.vary_names(t, "Daniel", ["Frank"])
+        self.assertIn("He left 12.3 on the bench, and he will blame the schedule.", out)
+        self.assertIn("and Daniel kept starting him", out)      # a player opens that sentence: keep the name
+        self.assertIn("Daniel's odds", out)                     # ...and the one after it
+        self.assertEqual(W.vary_names("Matt & Tom is 4-9. Matt & Tom is bad. Matt & Tom is worse.", "Matt & Tom"),
+                         "Matt & Tom is 4-9. Matt & Tom is bad. Matt & Tom is worse.")   # never "they is"
+
     def test_running_joke_rewrites(self):
         lore = self.lg.lore.get("managers") or {}
         pid, m = next((p, x) for p, x in lore.items() if x.get("bits"))
