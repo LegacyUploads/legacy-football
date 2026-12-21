@@ -459,6 +459,10 @@ a.rowl:hover b { text-decoration:underline; text-decoration-color:var(--text-3);
 .lf-grid label, .lf-money label { color:var(--text-1); font-weight:600; font-size:14px; }
 .lf-grid input, .lf-grid select, .lf-grid textarea, .lf-money input { width:100%; }
 .lf-help { font-size:13px; color:var(--text-2); font-weight:400; }
+.lf-over:empty { display:none; }
+.lf-over { display:flex; gap:6px; align-items:flex-start; font-size:13px; font-weight:500; color:var(--bad, #f87171); line-height:1.35; }
+.lf-over svg { flex:none; width:15px; height:15px; margin-top:1px; }
+.lore-form textarea[aria-invalid="true"] { border-color:var(--bad, #f87171); }
 .lf-money { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:14px; }
 input[aria-invalid="true"] { border-color:var(--loss); }
 .lf-check { display:flex; align-items:center; gap:8px; margin:14px 0 0; font-size:14px; color:var(--text-2); }

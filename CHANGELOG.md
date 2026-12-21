@@ -7,6 +7,10 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.21.1 (2026-12-21)
+
+- League details, managers: a running joke over 140 characters (or a never-mention line over 60) now gets a red message right under its box as you type, saying which line and by how much ("Line 2 is 152 characters, 12 over the 140 limit."), and the same for more than 8 lines. The save message names the line too.
+
 ## 1.21.0 (2026-12-21)
 
 - One **Update** button in the top bar (it was Refresh) gets everything new in one click: this season's scores and results straight from Yahoo, then the player details (top performers, bench points, lineup awards), transactions and trades still missing for this season. It shows its progress ("Updating 3/14") and redraws the page when it's done. Only what isn't saved yet is downloaded.
