@@ -40,8 +40,8 @@ async function pgLeagueDetails() {
         ${inc.length ? `<div class="lf-merged" style="grid-column:1/-1">Includes seasons merged in from: ${inc.map(x => `<span class="chip">${esc2(x.name)} ${esc2(span(x.years))} <button type="button" class="btn ghost sm lfUndo" data-pid="${esc2(x.from)}">Undo</button></span>`).join(" ")}</div>` : ""}
         <label>Nickname <input class="lfmNick" type="text" maxlength="30" value="${esc2(m.nick)}" autocomplete="off"><span class="lf-help">Shown everywhere in the app and in The Weekly, unless Name to show is filled in.</span></label>
         <label>Favorite NFL team <input class="lfmTeam" type="text" maxlength="30" value="${esc2(m.team)}" placeholder="Dolphins or MIA" autocomplete="off"></label>
-        <label>Running jokes <textarea class="lfmBits" rows="4">${esc2(m.bits)}</textarea><span class="lf-help">One per line, up to 8, 140 characters each.</span></label>
-        <label>Never mention <textarea class="lfmDont" rows="3">${esc2(m.dont)}</textarea><span class="lf-help">One per line, up to 8. The Weekly never writes these about this manager.</span></label>
+        <label>Running jokes <textarea class="lfmBits" rows="4" data-max-lines="8" data-max-len="140" data-noun="running joke">${esc2(m.bits)}</textarea><span class="lf-help">One per line, up to 8, 140 characters each.</span><span class="lf-over" role="alert"></span></label>
+        <label>Never mention <textarea class="lfmDont" rows="3" data-max-lines="8" data-max-len="60" data-noun="never-mention line">${esc2(m.dont)}</textarea><span class="lf-help">One per line, up to 8, 60 characters each. The Weekly never writes these about this manager.</span><span class="lf-over" role="alert"></span></label>
       </div></details>`; };
   // split championship: one season and its second champion (lore co_champions; Yahoo's rank-1 team stays champion too)
   const coMap = L.co_champions || {}, coYear = Object.keys(coMap).filter(y => coMap[y]).sort()[0] || "";
@@ -100,7 +100,22 @@ function bindLeagueDetails(el, start) {
   $("lfCoYear").addEventListener("change", () => { const y = $("lfCoYear").value, sel = $("lfCoPid");
     sel.innerHTML = start.coOpts(y, y === start.co.year ? start.co.pid : ""); sel.disabled = !y; });
   const bad = v => v !== "" && (isNaN(+v) || +v < 0);
+  // right under each running-jokes / never-mention box: which line is too long, by how much, and too many lines
+  function lineLimits() {
+    f.querySelectorAll("textarea[data-max-len]").forEach(ta => {
+      const max = +ta.dataset.maxLen, most = +ta.dataset.maxLines, noun = ta.dataset.noun;
+      const all = ta.value.split("\n"), msgs = [];
+      let n = 0;
+      all.forEach(raw => { const t = raw.trim(); if (!t) return; n++;
+        if (t.length > max) msgs.push(`Line ${n} is ${t.length} characters, ${t.length - max} over the ${max} limit.`); });
+      if (n > most) msgs.push(`${n} lines: only ${most} ${noun}s are allowed, so remove ${n - most}.`);
+      const out = ta.parentElement.querySelector(".lf-over");
+      out.innerHTML = msgs.length ? `${icon("alert")}<span>${msgs.map(esc2).join("<br>")}</span>` : "";
+      ta.setAttribute("aria-invalid", String(!!msgs.length));
+    });
+  }
   function check() {
+    lineLimits();
     const s = state();
     // inline problems: say exactly what to fix
     let problem = "";
@@ -110,9 +125,11 @@ function bindLeagueDetails(el, start) {
     for (const [pid, m] of Object.entries(s.mgr)) {
       const who = pname(pid), bits = m.bits ? m.bits.split("\n") : [], dont = m.dont ? m.dont.split("\n") : [];
       if (bits.length > 8) problem = problem || `${who}: at most 8 running jokes.`;
-      if (bits.some(b => b.length > 140)) problem = problem || `${who}: each running joke can be at most 140 characters.`;
+      const long = bits.findIndex(b => b.length > 140);
+      if (long >= 0) problem = problem || `${who}: running joke ${long + 1} is ${bits[long].length - 140} characters too long (140 at most).`;
       if (dont.length > 8) problem = problem || `${who}: at most 8 never-mention lines.`;
-      if (dont.some(b => b.length > 60)) problem = problem || `${who}: each never-mention line can be at most 60 characters.`;
+      const longD = dont.findIndex(b => b.length > 60);
+      if (longD >= 0) problem = problem || `${who}: never-mention line ${longD + 1} is ${dont[longD].length - 60} characters too long (60 at most).`;
     }
     // the pot check line: payouts vs pot (teams x buy-in); a mismatch is flagged but can still be saved
     const buy = +s.buy || 0, pot = start.teams * buy, paid = s.pay.reduce((t, v) => t + (+v || 0), 0), line = $("lfCheck");
