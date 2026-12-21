@@ -453,6 +453,17 @@ class TrashTalk(unittest.TestCase):
             self.assertLessEqual(sum(flags), len(flags) * 0.36 + 1, pid)
             self.assertFalse(any(a and b for a, b in zip(flags, flags[1:])), pid)  # never in two games running
 
+    def test_group_chat_is_all_trash_talk(self):
+        for (yr, w), r in sorted(self.out.items())[-6:]:
+            self.assertTrue(r["chat"][0].startswith("THE LEGACY LEDGER"), r["chat"][:1])
+            scores = [x for x in r["chat"] if " - " in x]
+            self.assertEqual(len(scores), len(r["scoreboard"]))
+            self.assertGreaterEqual(sum(1 for x in scores if x.count(".") >= 3), len(scores) // 2)   # most lines carry a jab
+            self.assertIn("WALL OF SHAME", r["chat"])
+            self.assertTrue(r["facts_check"]["ok"])
+        plain = W.build_weekly(self.lg, 2026, 12, "broadcast")
+        self.assertEqual(plain["chat"], [])
+
     def test_running_joke_rewrites(self):
         lore = self.lg.lore.get("managers") or {}
         pid, m = next((p, x) for p, x in lore.items() if x.get("bits"))

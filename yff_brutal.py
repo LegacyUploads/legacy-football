@@ -552,6 +552,37 @@ MU = {
               "{B} falls to {recb}, {A} climbs to {reca}, and the standings are doing what they should."],
 }
 
+# The group chat message (Copy for group chat): the wall of shame and the sign-off. Trash-talk voices only.
+CHAT = {
+    "top": ["Top score: {n} with {s}. Enjoy it; it won't happen again.",
+            "{n} led the league with {s}, and will be unbearable about it all week.",
+            "High score of the week: {n}, {s}. Even a broken roster hits once."],
+    "low": ["Lowest score of the week: {n} with {s}. The bumper is warming up.",
+            "Bottom of the barrel: {n}, {s} points. Somebody check that the lineup was even set.",
+            "{n} put up {s}, the worst in the league. Frame it."],
+    "blowout": ["Biggest beatdown: {o} buried {n} by {m}. Thoughts and prayers.",
+                "{n} lost by {m} to {o}. Somebody take the phone away.",
+                "Worst loss of the week: {n}, down {m} to {o}. Not even close to close."],
+    "bench": ["Lineup crime of the week: {n} benched {bp} ({bpp}) and lost to {o}. The optimal lineup had {opt}.",
+              "{n} left {bp} and his {bpp} on the bench and lost anyway. The best lineup scored {opt}. Unforgivable.",
+              "Coach of the year voting is closed for {n}: {bp} scored {bpp} on the bench in a loss."],
+    "dud": ["Dud of the week: {dp} gave {n} {dpp}. Cut him, bench him, or apologize to him.",
+            "{n} started {dp} and got {dpp} back. Thanks for coming.",
+            "Wasted start of the week: {dp}, {dpp} for {n}."],
+    "fraud": ["Fraud of the week: {n} won on a {w}-{l} all-play week. Send the schedule a thank-you card.",
+              "{n} went {w}-{l} against the league and still got a W. Fraud alert.",
+              "Biggest robbery: {n}, a winner at {w}-{l} in the all-play."],
+    "cursed": ["Unluckiest of the week: {n} went {w}-{l} in the all-play and still lost. Some managers just find a way.",
+               "{n} beat {w} teams and lost to the only one that counted. Classic."],
+    "injury": ["Asterisk of the week: {n} beat {o} after {p} {hurt} mid-game.",
+               "{n}'s win comes with an injury report: {o}'s {p} {hurt} mid-game."],
+    "closer": ["Set your lineups. Or don't; it's working out great for some of you.",
+               "Same time next week. Bring better rosters.",
+               "Some of you should consider auto-draft next year. It couldn't be worse.",
+               "The waiver wire is open. Some of you need it more than others.",
+               "That's the week. Most of you should be embarrassed."],
+}
+
 # The fact phrasings the brutal voice replaces (everything else is the harsh voice's).
 ROAST = {"LEDE_TOP": LEDE_TOP, "LEDE_LOWEST": LEDE_LOWEST, "LEDE_LOW": LEDE_LOW}
 

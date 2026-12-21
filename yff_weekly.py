@@ -3023,6 +3023,10 @@ def build_weekly(lg, season, week=None, tone=DEFAULT_TONE):
                            "type": g["type"], "tags": tags, "at": g.get("at"), "bt": g.get("bt"),
                            "ap_proj": g.get("ap_proj"), "bp_proj": g.get("bp_proj"), "a_wp": g.get("a_wp"), "b_wp": g.get("b_wp"),
                            "winner": win if g["ap"] != g["bp"] else None, "text": text})
+    chat = group_chat(wk, mf, gotw)
+    for i, (t, n_) in enumerate(chat):
+        if t:
+            checks.append((f"chat[{i}]", t, n_))
     cer, cer_nums = plate_ceremony(wk)
     bcer, bcer_nums = belt_ceremony(wk)
     if bcer:
@@ -3070,7 +3074,7 @@ def build_weekly(lg, season, week=None, tone=DEFAULT_TONE):
         "plate": lg.plate_as_of(wk.season, wk.week), "purse": lg.purse(wk.season),
         "award_tally": sorted(({"pid": p, "good": t["good"], "shame": t["shame"]} for p, t in tally.items()),
                               key=lambda r: (-r["good"], r["shame"], r["pid"])),
-        "roast_target": target, "commissioner_note": note or "",
+        "roast_target": target, "commissioner_note": note or "", "chat": [t for t, _ in chat],
         "data": {"M": True, "R": wk.lu is not None, "P": any(g.get("ap_proj") for g in wk.games),
                  "T": bool(lg.roster_extra(wk.season, "transactions")), "D": bool(lg.roster_extra(wk.season, "draft"))},
     }
@@ -3080,6 +3084,91 @@ def build_weekly(lg, season, week=None, tone=DEFAULT_TONE):
     out["_league_facts"] = wk.league_facts + [{"type": "check", "where": w, "numbers": [float(x) if isinstance(x, Decimal) else x
                                                                                       for x in p if x is not None]}
                                               for w, _, p in checks]
+    return out
+
+
+CHAT_TONES = ("brutal", "roast")
+
+
+def group_chat(wk, mf, gotw):
+    """The group chat message for the trash-talk voices: every score with a jab at the loser, then the wall of
+    shame (low score, biggest beatdown, lineup crime, dud, fraud, cursed, injury asterisk) and a sign-off.
+    [(text, numbers)] in order; [] for the other voices (the page builds its plain summary then)."""
+    if wk.tone not in CHAT_TONES:
+        return []
+    v, out = wk.voice, []
+    out.append((f"THE LEGACY LEDGER, WEEK {wk.week} ({wk.season})", [wk.week, wk.season]))
+    games = sorted(wk.games, key=lambda g: -abs(g["ap"] - g["bp"]))
+    for g in games:
+        d = wk.dec(g)
+        win, lose = (g["a"], g["b"]) if g["ap"] >= g["bp"] else (g["b"], g["a"])
+        line = f"{wk.name(win)} {num(wk.score[win], d)} - {wk.name(lose)} {num(wk.score[lose], d)}"
+        nums = [g["ap"], g["bp"]]
+        if g["ap"] != g["bp"] and lose in mf:
+            for pool in _primary_pools(wk, lose, mf[lose]):
+                kn = _jab_kw(wk, lose, mf[lose], pool)
+                j = kn and pick_jab(wk, pool, f"chat-{lose}", kn[0], kn[1], [win, lose], slot=0, weight=1)
+                if j:
+                    line += f". {j.text}"
+                    nums += j.numbers
+                    break
+        out.append((line if line[-1] in ".!?" else line + ".", nums))
+    shame = []
+
+    def say(kind, nums, key, **kw):
+        t = v.pick("chat-" + kind, B.CHAT[kind], key, lambda x: _fmt(x, **kw))
+        if t:
+            shame.append((t, nums))
+    sc = {p: s for p, s in wk.score.items() if p in mf}
+    if sc:
+        top = max(sc, key=sc.get)
+        d = wk.dec(wk.game_of(top))
+        say("top", [sc[top], q(sc[top], d)], top, n=wk.name(top), s=num(sc[top], d))
+        low = min(sc, key=sc.get)
+        d = wk.dec(wk.game_of(low))
+        say("low", [sc[low], q(sc[low], d)], low, n=wk.name(low), s=num(sc[low], d))
+    real = [g for g in games if g["ap"] != g["bp"]]
+    if real:
+        g = real[0]
+        d = wk.dec(g)
+        win, lose = (g["a"], g["b"]) if g["ap"] > g["bp"] else (g["b"], g["a"])
+        m = dgap(wk.score[win], wk.score[lose], d)
+        if float(m) >= 20:
+            say("blowout", [m, g["ap"], g["bp"]], lose, n=wk.name(lose), o=wk.name(win), m=num(m, d))
+    facts = [(p, f) for p, F_ in mf.items() for f in F_["list"]]
+    bench = [(p, f) for p, f in facts if f.type == "optimal" and f.kind == "would_have_won"]
+    if bench:
+        p, f = max(bench, key=lambda x: x[1].numbers[2] if len(x[1].numbers) > 2 else 0)
+        say("bench", f.numbers, p, n=wk.name(p), o=wk.name(mf[p]["opp"]), **{k: f.data[k] for k in ("bp", "bpp", "opt")})
+    duds = [(p, f) for p, f in facts if f.type == "dud"]
+    if duds:
+        p, f = min(duds, key=lambda x: x[1].numbers[0])
+        say("dud", f.numbers, p, n=wk.name(p), dp=f.data["dp"], dpp=f.data["dpp"])
+    others = len(sc) - 1
+    winners = [p for p in sc if mf[p]["result"] == "W"]
+    losers = [p for p in sc if mf[p]["result"] == "L"]
+    if winners and others > 0:
+        p = min(winners, key=lambda x: (wk.allplay[x]["w"], x))
+        ap = wk.allplay[p]
+        if ap["w"] <= others * 0.4:
+            say("fraud", [ap["w"], ap["l"]], p, n=wk.name(p), w=ap["w"], l=ap["l"])
+    if losers and others > 0:
+        p = max(losers, key=lambda x: (wk.allplay[x]["w"], x))
+        ap = wk.allplay[p]
+        if ap["w"] >= others * 0.6:
+            say("cursed", [ap["w"], ap["l"]], p, n=wk.name(p), w=ap["w"], l=ap["l"])
+    hurt = [(p, f) for p, f in facts if f.type == "injury" and f.kind == "opp_hurt_w"]
+    if hurt:
+        p, f = hurt[0]
+        say("injury", f.numbers, p, n=wk.name(p), o=wk.name(mf[p]["opp"]), p=f.data["p"], hurt=f.data["hurt"])
+    shame = [(t, n_) for t, n_ in shame if not wk.banned_hit(list(sc), t)]
+    if shame:
+        out.append(("", []))
+        out.append(("WALL OF SHAME", []))
+        out += shame
+    cl = v.pick("chat-closer", B.CHAT["closer"], "closer", lambda x: x)
+    if cl:
+        out += [("", []), (cl, [])]
     return out
 
 
