@@ -99,6 +99,7 @@ const PANEL_HELP = {
 
 // buttons: segmented choices by "<group>:<value>", others by their label
 const BUTTON_HELP = {
+  "tone:brutal": "Write-ups with no mercy: the meanest voice, four jokes a manager and no silver linings for losers.",
   "tone:roast": "Write-ups in a harsh, roasting voice.",
   "tone:friendly": "Write-ups with lighter, friendly ribbing.",
   "tone:broadcast": "Write-ups that read like a TV sports desk.",

@@ -30,7 +30,7 @@ const store = {
 const STATE = {
   season: null,          // selected season (number)
   week: store.get("week", ""),   // "" = latest
-  tone: store.get("tone", "roast"),   // "roast" = Trash talk, the default voice; a saved choice wins
+  tone: store.get("tone2", "brutal"),   // "brutal" = Brutal, the default voice; a saved choice wins (tone2: Brutal is new)
   oddsFmt: store.get("oddsFmt", "pct"),   // "pct" or "american"
   route: null,
 };

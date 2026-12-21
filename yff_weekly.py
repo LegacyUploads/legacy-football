@@ -31,21 +31,26 @@ from decimal import Decimal
 import yff_stats as S
 import types
 
+import yff_brutal as B
 import yff_harsh as H
 import yff_trash as T
 from yff_lore import nfl_team as yff_lore_nfl
 from yff_stats import dgap, num, odds_pct, pair_dec, q, signed
 
-TONES = ("broadcast", "hype", "analyst", "roast", "friendly")
-DEFAULT_TONE = "roast"  # "Trash talk" in the app (semi-mean and harsh); "friendly" is "Light trash talk"
+TONES = ("broadcast", "hype", "analyst", "brutal", "roast", "friendly")
+DEFAULT_TONE = "brutal"  # "Brutal" in the app; "roast" is "Trash talk" (semi-mean and harsh), "friendly" "Light trash talk"
+HARSH = ("brutal", "roast")  # the two mean voices: a third joke each, more words (brutal gets a fourth)
 _KIT_NAMES = ("JABS", "ROAST_BUT", "ROAST_LINING", "AWARD_ROAST", "HEAD_ROAST", "HEAD_SECOND_ROAST", "CEREMONY_ROAST",
               "BIT_CONNECTORS", "FAV_GOOD", "FAV_BAD", "BELT_CEREMONY")
-# The two trash-talk voices: "friendly" is yff_trash; "roast" is yff_trash with yff_harsh's lines on top.
+# The trash-talk voices: "friendly" is yff_trash; "roast" is yff_trash with yff_harsh's lines on top; "brutal" is
+# "roast" with yff_brutal's lines on top.
 KITS = {"friendly": types.SimpleNamespace(**{k: getattr(T, k) for k in _KIT_NAMES}),
         "roast": types.SimpleNamespace(**{k: getattr(H, k, getattr(T, k)) for k in _KIT_NAMES})}
+KITS["brutal"] = types.SimpleNamespace(**B.kit(KITS["roast"]))
 FACT_CAP = 4                # no optional fact type in more than this many paragraphs a week
 MIN_WORDS, MAX_WORDS = 60, 110
 MAX_WORDS_ROAST = 130       # the harsh voice gets room for a third joke
+MAX_WORDS_BRUTAL = 150      # and the brutal one for a fourth
 
 WEIGHTS = {"record": 100, "playoff": 95, "plate_clinched": 90, "plate_escape": 85, "optimal": 80, "allplay": 70,
            "odds": 60, "plate_odds": 60, "belt": 55, "purse": 55, "upset": 52, "streak": 50, "h2h": 45, "dud": 40,
@@ -184,6 +189,8 @@ class Voice:
         if isinstance(options, dict):
             if self.tone == "friendly":  # light trash talk: its own lines where a table has them, else the trash-talk ones
                 return options.get("friendly") or options.get("roast") or options.get("broadcast") or []
+            if self.tone == "brutal":    # brutal: its own lines where a table has them, else the harsh ones
+                return options.get("brutal") or options.get("roast") or options.get("broadcast") or []
             return options.get(self.tone) or options.get("broadcast") or []
         return list(options or [])
 
@@ -1351,7 +1358,7 @@ def h2h_options(wk, n, o, r, run_k, run_dir):
                 f"{o} still holds a {l}-{w}{tt} edge over {n} all-time."]
     else:
         out += [f"{n} and {o} are level at {w}-{l}{tt} all-time.", f"The all-time series between {n} and {o} is even at {w}-{l}{tt}."]
-    if wk.tone == "roast":
+    if wk.tone in HARSH:
         if w > l and w - l < 3 and w < 2 * l:
             out = [f"{n} leads {o} just {w}-{l}{tt} all-time, which {n} will round up to total domination.",
                    f"{n} is {w}-{l}{tt} against {o} all-time; {o} keeps it close and keeps losing anyway."] + out
@@ -1661,11 +1668,19 @@ JAB_BLOCKS = 5  # a manager's candidates for a pool rotate through 5 disjoint bl
 _PERMS = {}
 
 
-def _perm(wk, pool, key):
-    k = (wk.tone, pool, key)
+def _segments(wk, pool):
+    """A pool's line ranges, tried in order: the brutal voice's own lines first, then the harsh backups."""
+    n = len(wk.kit.JABS[pool])
+    split = (getattr(wk.kit, "JAB_SPLIT", None) or {}).get(pool)
+    return [(0, split), (split, n)] if split and split < n else [(0, n)]
+
+
+def _perm(wk, pool, key, seg=(0, None)):
+    k = (wk.tone, pool, key, seg)
     if k not in _PERMS:
-        order = list(range(len(wk.kit.JABS[pool])))
-        random.Random(f"jab-{pool}-{key}").shuffle(order)
+        a, b = seg[0], seg[1] if seg[1] is not None else len(wk.kit.JABS[pool])
+        order = list(range(a, b))
+        random.Random(f"jab-{pool}-{key}" + (f"-{a}" if a else "")).shuffle(order)
         _PERMS[k] = order
     return _PERMS[k]
 
@@ -1676,22 +1691,23 @@ def pick_jab(wk, pool, key, kw, nums, pids=(), slot=1, weight=1):
     lines = wk.kit.JABS.get(pool) or []
     if not lines:
         return None
-    size = max(1, len(lines) // JAB_BLOCKS)
-    perm = _perm(wk, pool, key)
-    start = (wk.g % JAB_BLOCKS) * size
-    for k in range(size):
-        i = perm[(start + k) % len(lines)]
-        jid = f"{pool}.{i}"
-        if jid in wk.jokes:
-            continue
-        t = _fmt(lines[i], **kw)
-        if not t or wk.banned_hit(pids, t) or not wk.book.claim(an_fix(t)):
-            continue
-        wk.jokes.add(jid)
-        consts = [int(x) for x in re.findall(r"\d+", re.sub(r"\{\w+\}", " ", lines[i]))]  # "0 for 1" is part of the joke
-        f = Fact("jab", jid, weight=weight, numbers=list(nums) + consts)
-        f.slot, f.text = slot, t
-        return f
+    for seg in _segments(wk, pool):
+        perm = _perm(wk, pool, key, seg)
+        size = max(1, len(perm) // JAB_BLOCKS)
+        start = (wk.g % JAB_BLOCKS) * size
+        for k in range(size):
+            i = perm[(start + k) % len(perm)]
+            jid = f"{pool}.{i}"
+            if jid in wk.jokes:
+                continue
+            t = _fmt(lines[i], **kw)
+            if not t or wk.banned_hit(pids, t) or not wk.book.claim(an_fix(t)):
+                continue
+            wk.jokes.add(jid)
+            consts = [int(x) for x in re.findall(r"\d+", re.sub(r"\{\w+\}", " ", lines[i]))]  # "0 for 1" is part of the joke
+            f = Fact("jab", jid, weight=weight, numbers=list(nums) + consts)
+            f.slot, f.text = slot, t
+            return f
     return None
 
 
@@ -1836,16 +1852,22 @@ def roast_jabs(wk, pid, facts, chosen):
         if f:
             got.append(f)
             break
-    if wk.tone == "roast" and len(got) == 2:
+    extra = 2 if wk.tone == "brutal" else 1 if wk.tone == "roast" else 0
+    while extra and len(got) >= 2:
+        extra -= 1
         used = {j.kind.split(".")[0] for j in got}
         for pool, slot in _secondary_pools(wk, pid, facts, chosen) + [(p, 79) for p in _primary_pools(wk, pid, facts)]:
             if pool in used:
                 continue
             kn = _jab_kw(wk, pid, facts, pool)
-            f = kn and pick_jab(wk, pool, pid, kn[0], kn[1], pids, slot=max(slot, 60) + 0.25, weight=10 ** 6 - 2)
+            # a third joke outranks the facts; the brutal voice's fourth only goes in if there's room
+            f = kn and pick_jab(wk, pool, pid, kn[0], kn[1], pids, slot=max(slot, 60) + 0.25 * len(got),
+                                weight=10 ** 6 - len(got) if len(got) < 3 else 1)
             if f:
                 got.append(f)
                 break
+        else:
+            break
     return got
 
 
@@ -1984,7 +2006,7 @@ def compose_paragraph(wk, pid, facts, type_counts):
         closer.text = t
         chosen.append(closer)
         text = assemble()
-    cap = MAX_WORDS_ROAST if wk.tone == "roast" else MAX_WORDS
+    cap = MAX_WORDS_BRUTAL if wk.tone == "brutal" else MAX_WORDS_ROAST if wk.tone == "roast" else MAX_WORDS
     while wc(text) > cap and chosen:
         drop = min(chosen, key=lambda f: f.weight or 0)
         chosen.remove(drop)
@@ -2653,7 +2675,7 @@ def headline(wk, awards, mf, target, belt_change, ceremony):
         if t and len(main) + 2 + len(t) <= 70:
             head, hn = main + "; " + t, hn + snums
             break
-    return head, f"{'r-' if wk.tone == 'roast' else 'f-' if roast else ''}{kind}.{idx}", hn + [wk.week]
+    return head, f"{'b-' if wk.tone == 'brutal' else 'r-' if wk.tone == 'roast' else 'f-' if roast else ''}{kind}.{idx}", hn + [wk.week]
 
 
 LEDE_TOP = {"broadcast": ["{A} owned Week {w}, posting {s} points and a {aw}-{al} all-play mark against {B}.",
@@ -3147,9 +3169,9 @@ def belt_ceremony(wk):
     text = wk.voice.pick("belt-ceremony-" + kind, tpls, "belt", lambda x: _fmt(x, **kw)) or _fmt(tpls[0], **kw)
     co = lg.co_champion(wk.season)
     if co:  # a split title: both champions share the Belt
-        text += " " + _fmt(BELT_SPLIT.get(wk.tone, BELT_SPLIT["broadcast"]), C=wk.name(co), N=wk.name(ch), season=wk.season)
+        text += " " + _fmt(BELT_SPLIT.get(wk.tone) or BELT_SPLIT.get("roast" if wk.tone == "brutal" else "broadcast") or BELT_SPLIT["broadcast"], C=wk.name(co), N=wk.name(ch), season=wk.season)
     if wc(text) < 40:  # the short phrasings get the tone's closing line
-        text += " " + _fmt(BELT_CEREMONY_CLOSE.get(wk.tone, BELT_CEREMONY_CLOSE["broadcast"]), **kw)
+        text += " " + _fmt(BELT_CEREMONY_CLOSE.get(wk.tone) or BELT_CEREMONY_CLOSE.get("roast" if wk.tone == "brutal" else "broadcast") or BELT_CEREMONY_CLOSE["broadcast"], **kw)
     if wk.banned_hit([ch, prev] if prev else [ch], text):
         text = f"{wk.name(ch)} wins the {wk.season} title and the Belt."
     while wc(text) > 80 and ". " in text and not (co and wk.name(co) not in text.rsplit(". ", 1)[0]):
@@ -3475,3 +3497,7 @@ for _key, _lst in T.ROAST.items():
     _obj = globals()[_tab]
     (_obj[_kind] if _kind else _obj)["friendly"] = list(_lst)
     (_obj[_kind] if _kind else _obj)["roast"] = list(H.ROAST.get(_key, _lst))
+    (_obj[_kind] if _kind else _obj)["brutal"] = list(B.ROAST.get(_key, H.ROAST.get(_key, _lst)))
+MU_OPEN["brutal"] = {k: list(v) for k, v in B.MU_OPEN.items()}
+for _k, _v in MU_OPEN["roast"].items():
+    MU_OPEN["brutal"].setdefault(_k, list(_v))

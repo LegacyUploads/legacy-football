@@ -1,7 +1,7 @@
 // pages-weekly.js - The Weekly: the league's weekly recap ("The Legacy Ledger").
 // Route: #/weekly/<season>/<week>. Data: /api/weekly (tone switch), scores from history as a fallback.
 
-const TONES = [["roast", "Trash talk"], ["friendly", "Light trash talk"], ["broadcast", "Broadcast"], ["hype", "Hype"], ["analyst", "Analyst"]];
+const TONES = [["brutal", "Brutal"], ["roast", "Trash talk"], ["friendly", "Light trash talk"], ["broadcast", "Broadcast"], ["hype", "Hype"], ["analyst", "Analyst"]];
 
 async function pgWeekly(ctx) {
   const [as, aw] = ctx.args || [];
@@ -98,7 +98,7 @@ function bindWeekly(el, season, week, W, games, I) {
   bindBroadcastButtons(el, season, week);
   bindRosterBanner(el, W);
   const seg = el.querySelector('[data-seg="tone"]');
-  if (seg) seg.onclick = e => { const b = e.target.closest("button[data-v]"); if (!b) return; STATE.tone = b.dataset.v; store.set("tone", STATE.tone); rerender(); };
+  if (seg) seg.onclick = e => { const b = e.target.closest("button[data-v]"); if (!b) return; STATE.tone = b.dataset.v; store.set("tone2", STATE.tone); rerender(); };
   el.querySelectorAll('.wk-nav a[aria-disabled="true"]').forEach(a => a.addEventListener("click", e => e.preventDefault()));
   $("wkCopy").onclick = async () => { const ok = await copyText(groupChatText(season, week, W, games, I)); toast(ok ? "Copied. Paste it in the group chat." : "Couldn't reach the clipboard. Try again."); };
   $("wkExport").onclick = async () => {
