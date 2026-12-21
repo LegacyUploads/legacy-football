@@ -2371,6 +2371,10 @@ def _mu_series_bits(wk, a, b, g):
     return out, hh
 
 
+MU_MAX_BRUTAL = 150   # a brutal matchup write-up has room for both jokes
+BRUTAL_MU = B.MU      # (matchup_text uses B for a team name)
+
+
 def matchup_text(wk, g, mf):
     """70-130 words on one game: the battle, who carried it, the history between them, what it means, a joke."""
     a, b = (g["a"], g["b"]) if g["ap"] >= g["bp"] else (g["b"], g["a"])
@@ -2383,6 +2387,10 @@ def matchup_text(wk, g, mf):
     key = f"mu-{a}-{b}"
     kw = dict(A=A, B=B, ta=wk.team(a), tb=wk.team(b), sa=num(sa_, d), sb=num(sb_, d), m=num(m, d), N=wk.n)
     parts = []   # [slot, text, numbers, drop order (0 = keep)]
+    brutal = wk.tone == "brutal"
+
+    def mu(name, base):   # the brutal voice's own matchup lines, where it has them
+        return BRUTAL_MU.get(name, base) if brutal else base
 
     def add(slot, family, tpls, extra, nums, drop=0, k=key):
         kk = dict(kw, **extra)
@@ -2394,22 +2402,22 @@ def matchup_text(wk, g, mf):
     kind = ("blowout" if m >= 40 else "close" if m < 5 else
             "shootout" if med is not None and sb_ > med else "ugly" if med is not None and sa_ < med else "plain")
     opens = MU_OPEN.get(wk.tone) or MU_OPEN["broadcast"]
-    add(0, "open-" + kind, opens.get(kind) or opens["plain"], {}, [], drop=7)
+    add(0, "open-" + kind, opens.get(kind) or opens["plain"], {}, [], drop=0 if brutal else 7)
     if sa_ == sb_:
-        add(1, "tie", MU_TIE, {}, [sa_, q(sa_, d)])
+        add(1, "tie", mu("TIE", MU_TIE), {}, [sa_, q(sa_, d)])
     else:
         verb = random.Random(f"{wk.season}-{wk.week}-{wk.tone}-{key}").choice(verb_win(float(m)))
-        add(1, "result", MU_RESULT, {"v": verb}, [sa_, sb_, m])
+        add(1, "result", mu("RESULT", MU_RESULT), {"v": verb}, [sa_, sb_, m])
     if fa.get("top") and fb.get("top"):
         pa_, pb_ = fa["top"].data["p"], fb["top"].data["p"]
-        add(10, "top", MU_TOP, dict(pa=pa_["name"], posa=posf(pa_["pos"]), ppa=num(pa_["pts"]), pb=pb_["name"],
+        add(10, "top", mu("TOP", MU_TOP), dict(pa=pa_["name"], posa=posf(pa_["pos"]), ppa=num(pa_["pts"]), pb=pb_["name"],
                                     posb=posf(pb_["pos"]), ppb=num(pb_["pts"])), [pa_["pts"], pb_["pts"]], drop=3)
     else:
         ra, rb = wk.rank[a], wk.rank[b]
-        add(10, "rank", MU_RANK, dict(ra=ordinal(ra), rb=ordinal(rb)), [ra, rb, wk.n, sa_, sb_, q(sa_, d), q(sb_, d)], drop=3)
+        add(10, "rank", mu("RANK", MU_RANK), dict(ra=ordinal(ra), rb=ordinal(rb)), [ra, rb, wk.n, sa_, sb_, q(sa_, d), q(sb_, d)], drop=3)
     for x in fb["list"]:
         if x.type == "optimal" and x.kind == "would_have_won":
-            add(13, "bench", MU_BENCH, dict(X=B, opt=x.data["opt"]), x.numbers, drop=2)
+            add(13, "bench", mu("BENCH", MU_BENCH), dict(X=B, opt=x.data["opt"]), x.numbers, drop=0 if brutal else 2)
     # the history between them: the series record first, then the best of the rest
     bits, hh = _mu_series_bits(wk, a, b, g)
     run_k, run_dir = 0, None
@@ -2426,27 +2434,29 @@ def matchup_text(wk, g, mf):
         X = wk.name(pid)
         for x in f["list"]:
             if x.type == "odds" and x.kind in ("up", "down"):
-                add(40, "odds-" + x.kind, MU_ODDS_UP if x.kind == "up" else MU_ODDS_DOWN, dict(X=X, p0=x.data["p0"], p1=x.data["p1"]), x.numbers, drop=5, k=pid)
+                add(40, "odds-" + x.kind, mu("ODDS_UP", MU_ODDS_UP) if x.kind == "up" else mu("ODDS_DOWN", MU_ODDS_DOWN), dict(X=X, p0=x.data["p0"], p1=x.data["p1"]), x.numbers, drop=5, k=pid)
             elif x.type == "odds" and x.kind in ("clinched", "clinched_l"):
-                add(40, "clinch", MU_CLINCH, dict(X=X), [], drop=4, k=pid)
+                add(40, "clinch", mu("CLINCH", MU_CLINCH), dict(X=X), [], drop=4, k=pid)
             elif x.type == "odds" and x.kind == "eliminated":
-                add(40, "elim", MU_ELIM, dict(X=X), [], drop=4, k=pid)
+                add(40, "elim", mu("ELIM", MU_ELIM), dict(X=X), [], drop=4, k=pid)
             elif x.type == "playoff" and x.kind in ("champion", "advance", "out", "runner_up"):
                 t = render_fact(wk, pid, x, f["base"])
                 if t:
                     parts.append([38, t, x.numbers, 1])
     if g["type"] == "regular":
         st = wk.sv.standings(wk.week)
-        add(42, "stand", MU_STAND, dict(reca=rec_str(st[a]["record"]), recb=rec_str(st[b]["record"])),
+        add(42, "stand", mu("STAND", MU_STAND), dict(reca=rec_str(st[a]["record"]), recb=rec_str(st[b]["record"])),
             rec_nums(st[a]["record"]) + rec_nums(st[b]["record"]), drop=6)
     # a joke, and a running joke if one of them still has one to spend this week
     if wk.kit:
-        for pool in _primary_pools(wk, a, fa):
-            kn = _jab_kw(wk, a, fa, pool)
-            j = kn and pick_jab(wk, pool, f"mu-{a}", kn[0], kn[1], [a, b], slot=60, weight=1)
-            if j:
-                parts.append([60, j.text, j.numbers, 5])
-                break
+        # the brutal voice jokes about both sides (the loser first) and keeps both jokes; the harsh voice one, on the winner
+        for n_, (pid, f) in enumerate(((b, fb), (a, fa)) if brutal else ((a, fa),)):
+            for pool in _primary_pools(wk, pid, f):
+                kn = _jab_kw(wk, pid, f, pool)
+                j = kn and pick_jab(wk, pool, f"mu-{pid}", kn[0], kn[1], [a, b], slot=60 + n_, weight=1)
+                if j:
+                    parts.append([60 + n_, j.text, j.numbers, (0 if n_ == 0 else 2) if brutal else 5])   # brutal: odds and records go first
+                    break
         for pid in (b, a):
             bf = roast_bit(wk, pid, mf[pid])
             if bf and bf.data["bit"] not in wk.owner_text[:-1]:
@@ -2457,7 +2467,7 @@ def matchup_text(wk, g, mf):
 
     def text():
         return " ".join(p[1] for p in sorted(parts, key=lambda p: p[0]))
-    while wc(text()) > 130:
+    while wc(text()) > (MU_MAX_BRUTAL if brutal else 130):
         cand = [p for p in parts if p[3]]
         if not cand:
             break
@@ -3501,3 +3511,5 @@ for _key, _lst in T.ROAST.items():
 MU_OPEN["brutal"] = {k: list(v) for k, v in B.MU_OPEN.items()}
 for _k, _v in MU_OPEN["roast"].items():
     MU_OPEN["brutal"].setdefault(_k, list(_v))
+for _odds in (MU_ODDS_UP, MU_ODDS_DOWN):
+    _odds["brutal"] = list(_odds.get("roast") or _odds["broadcast"])

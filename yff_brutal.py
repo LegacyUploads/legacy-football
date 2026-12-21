@@ -516,6 +516,42 @@ MU_OPEN = {
               "{A} vs. {B}, a matchup only one manager will want to talk about."],
 }
 
+# The matchup write-ups' own lines (same placeholders as yff_weekly's MU_* lists).
+MU = {
+    "TIE": ["{A} ({ta}) and {B} ({tb}) tied at {sa}: two lineups so bad neither could finish the job of losing.",
+            "Dead even at {sa}: {A} ({ta}) and {B} ({tb}) split a week neither one deserved to win."],
+    "RESULT": ["{A} ({ta}) beat {B} ({tb}) {sa}-{sb}, and {B} made it easy.",
+               "{B} ({tb}) lost to {A} ({ta}) by {m}, {sb} to {sa}, and earned every point of the gap.",
+               "Final: {A} ({ta}) {sa}, {B} ({tb}) {sb}. {B} should ask for the tape to be destroyed.",
+               "{A} ({ta}) took down {B} ({tb}) {sa}-{sb}; {B} never looked like it belonged on the same field.",
+               "{B} ({tb}) put up {sb} and lost by {m} to {A} ({ta}), which sounds about right.",
+               "{A} ({ta}) {sa}, {B} ({tb}) {sb}: a {m}-point lesson {B} will not learn from.",
+               "{A} ({ta}) beat {B} ({tb}) by {m}, {sa} to {sb}, and {B}'s lineup gets the blame."],
+    "TOP": ["{pa} ({posa}) scored {ppa} for {A}; {pb} ({posb}) gave {B} {ppb} and got no help from anyone else.",
+            "{A} got {ppa} from {pa} ({posa}). {B} got {ppb} from {pb} ({posb}) and rode it straight into a loss.",
+            "{pb} ({posb}) put up {ppb} for {B}, wasted on a lineup that couldn't back him up; {pa} ({posa}) had {ppa} for {A}.",
+            "{B}'s top scorer, {pb} ({posb}), had {ppb}, and the rest of {B}'s lineup treated it like a bye week. {A} had {pa} ({posa}) with {ppa}."],
+    "RANK": ["{B}'s {sb} ranked {rb} of {N} this week; {A}'s {sa} was {ra}, and that was plenty.",
+             "{A} finished {ra} of {N} in the weekly scoring and {B} {rb}, which is where {B} belongs.",
+             "{B} had the {rb}-best score of {N}. {A} only needed the {ra} to beat it."],
+    "BENCH": ["{X} had the win on the bench, {opt} in the optimal lineup, and started the losing team instead.",
+              "{X}'s best possible lineup, {opt}, would have won this. {X} didn't set it, because of course not.",
+              "{X} lost with {opt} sitting on the roster. The lineup lost the game; the manager set the lineup."],
+    "ODDS_UP": ["{X}'s playoff odds went from {p0} to {p1}, which mostly says how bad everyone else is.",
+                "{X} climbed from {p0} to {p1} in the playoff odds; don't get comfortable."],
+    "ODDS_DOWN": ["{X}'s playoff odds dropped from {p0} to {p1}, and the floor is not in sight.",
+                  "{X} went from {p0} to {p1} in the playoff odds; start drafting the excuses.",
+                  "The playoff odds tell the story: {X} from {p0} to {p1}, and falling."],
+    "CLINCH": ["{X} clinched a playoff spot, mostly because the rest of the field fell over.",
+               "{X} is in the playoffs; the first-round exit is already on the calendar."],
+    "ELIM": ["The loss eliminates {X}, which the rest of the league saw coming weeks ago.",
+             "{X} is officially out of the playoff race. Mock drafts can start now.",
+             "{X}'s playoff hopes end here, and nobody is holding a vigil."],
+    "STAND": ["{A} moves to {reca}; {B} drops to {recb}, and the record is not lying.",
+              "Records now: {A} {reca}, {B} {recb}. {B}'s says more.",
+              "{B} falls to {recb}, {A} climbs to {reca}, and the standings are doing what they should."],
+}
+
 # The fact phrasings the brutal voice replaces (everything else is the harsh voice's).
 ROAST = {"LEDE_TOP": LEDE_TOP, "LEDE_LOWEST": LEDE_LOWEST, "LEDE_LOW": LEDE_LOW}
 

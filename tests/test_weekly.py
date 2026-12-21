@@ -496,7 +496,7 @@ class MatchupWriteups(unittest.TestCase):
     def setUpClass(cls):
         cls.lg = support.ensure_rosters()
         cls.out = {(yr, w, t): W.build_weekly(cls.lg, yr, w, t) for yr in (2025, 2026)
-                   for w in cls.lg.season(yr).final_weeks[-4:] for t in ("roast", "broadcast")}
+                   for w in cls.lg.season(yr).final_weeks[-4:] for t in ("brutal", "roast", "broadcast")}
 
     def test_every_game_but_gotw(self):
         for k, r in self.out.items():
@@ -510,7 +510,7 @@ class MatchupWriteups(unittest.TestCase):
         for k, r in self.out.items():
             for m in r["matchups"]:
                 n = len(m["text"].split())
-                self.assertTrue(45 <= n <= 130, (k, n, m["text"]))
+                self.assertTrue(45 <= n <= (W.MU_MAX_BRUTAL if k[2] == "brutal" else 130), (k, n, m["text"]))
                 a, b = (m["a"], m["b"]) if m["ap"] >= m["bp"] else (m["b"], m["a"])
                 A, B = self.lg.name(a), self.lg.name(b)
                 self.assertTrue(A in m["text"] and B in m["text"], m["text"])
@@ -526,6 +526,18 @@ class MatchupWriteups(unittest.TestCase):
                 if t == "roast":
                     joked += any(x.split("{")[0][:12] in m["text"] for x in harsh if x.split("{")[0][:12].strip())
         self.assertGreater(joked, 0)
+
+    def test_brutal_matchups_joke_about_both_sides(self):
+        pats = [re.compile(re.sub(r"\\\{\w+\\\}", "[^.;:]{1,40}?", re.escape(x)))
+                for ts in W.KITS["brutal"].JABS.values() for x in ts]
+        two = total = 0
+        for (yr, w, t), r in self.out.items():
+            if t != "brutal":
+                continue
+            for m in r["matchups"]:
+                total += 1
+                two += sum(1 for p in pats if p.search(m["text"])) >= 2
+        self.assertGreater(two, total // 2, (two, total))
 
     def test_export_has_them(self):
         r = self.out[(2026, self.lg.season(2026).final_weeks[-1], "roast")]

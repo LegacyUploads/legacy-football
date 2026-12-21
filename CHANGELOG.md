@@ -7,6 +7,13 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.22.0 (2026-12-21)
+
+- Brutal matchup write-ups: they were mostly the plain report (score, top scorers, series, odds) with one joke that usually got cut for length. Now, in the Brutal voice:
+  - their own mean lines for the result, top scorers, weekly rank, the lineup left on the bench, odds, clinch/elimination and records;
+  - a joke about each side, the loser first, and the opener always stays;
+  - up to 150 words, and the odds and records lines go first when it runs long.
+
 ## 1.21.1 (2026-12-21)
 
 - League details, managers: a running joke over 140 characters (or a never-mention line over 60) now gets a red message right under its box as you type, saying which line and by how much ("Line 2 is 152 characters, 12 over the 140 limit."), and the same for more than 8 lines. The save message names the line too.
