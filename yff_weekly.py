@@ -132,6 +132,11 @@ def money(x):
     return f"${v:,.0f}" if v == v.to_integral_value() else f"${v:,.2f}"
 
 
+def and_join(xs):
+    xs = list(xs)
+    return xs[0] if len(xs) == 1 else " and ".join(xs) if len(xs) == 2 else ", ".join(xs[:-1]) + ", and " + xs[-1]
+
+
 def posf(pos):
     """'RB,WR' -> 'RB/WR' for prose."""
     return "/".join(x.strip() for x in str(pos or "").split(",") if x.strip())
@@ -633,6 +638,14 @@ PLAYOFF = {
             "analyst": ["{n} is eliminated in the {round}."], "roast": ["{n}'s run ends in the {round}. Wait till next year."]},
     "runner_up": {"broadcast": ["{n} finishes as the {season} runner-up."], "hype": ["So close: {n} is the {season} runner-up!"],
                   "analyst": ["{n} finishes the {season} season as runner-up."], "roast": ["{n} is the {season} runner-up, the first loser."]},
+    "place_w": {"broadcast": ["{n} won the {place}.", "{n} took the {place}."], "hype": ["{n} wins the {place}!"],
+                "analyst": ["{n} won the {place}."], "roast": ["{n} won the {place}, the trophy nobody asks to see."],
+                "brutal": ["{n} won the {place}, which is the playoffs' way of saying nice try.",
+                           "{n} won the {place}. Somebody had to, and nobody will remember it."]},
+    "place_l": {"broadcast": ["{n} lost the {place}.", "{n} dropped the {place}."], "analyst": ["{n} lost the {place}."],
+                "roast": ["{n} lost the {place}, which is losing twice in one postseason."],
+                "brutal": ["{n} lost the {place}: two playoff losses in a row to close the season.",
+                           "{n} even lost the {place}. The postseason went exactly as the regular season suggested."]},
     "consolation": {"broadcast": ["{n}'s game was a consolation game, played for bragging rights."],
                     "hype": ["{n} played in the consolation bracket, but a W is a W!"], "analyst": ["{n} played a consolation bracket game."],
                     "roast": ["{n} played a consolation game, for pride and very little else."]},
@@ -1173,7 +1186,10 @@ def manager_facts(wk, pid, recs):
     # playoffs
     if g["type"] == "playoffs" and result != "T":
         label = sv.round_label(g)
-        if label == "Final":
+        if label.endswith("place game"):
+            F(Fact("playoff", "place_w" if result == "W" else "place_l", numbers=[], place=label.lower(), weight=60,
+                   polarity="good" if result == "W" else "bad"))
+        elif label == "Final":
             F(Fact("playoff", "champion" if result == "W" else "runner_up", numbers=[wk.season], weight=100,
                    polarity="good" if result == "W" else "bad"))
         elif result == "W":
@@ -1836,9 +1852,21 @@ def _jab_kw(wk, pid, facts, pool):
     return kw, nums
 
 
+def _title_role(facts):
+    """'champion' or 'runner_up' when this paragraph is about the title game, else None."""
+    kinds = {f.kind for f in facts["list"] if f.type == "playoff"}
+    return "champion" if kinds & {"champion", "co_champion", "champion_split"} else "runner_up" if "runner_up" in kinds else None
+
+
 def _primary_pools(wk, pid, facts):
     res, m, g = facts["result"], facts["margin"], facts["game"]
     out = []
+    role = _title_role(facts)
+    if role:   # the title game: jokes about the title, never "next week" or the schedule
+        out = [role]
+        if role == "champion":
+            return out + [p for p, c in (("w_blowout", m >= 40), ("w_close", m < 3)) if c]
+        return out + [p for p, c in (("l_blowout", m >= 40), ("l_close", m < 3)) if c]
     if res == "T":
         return out + ["tie"]
     n1 = wk.n - 1
@@ -1862,13 +1890,13 @@ def _secondary_pools(wk, pid, facts, chosen):
         pool = None
         if f.type == "playoff":
             pool = {"champion": "champion", "co_champion": "champion", "champion_split": "champion", "runner_up": "runner_up", "out": "playoff_out", "advance": "playoff_adv",
-                    "consolation": "consolation" if res == "W" else None}.get(f.kind)
+                    "consolation": "consolation" if res == "W" else None, "place_w": "consolation", "place_l": "playoff_out"}.get(f.kind)
         elif f.type == "optimal":
             pool = {"would_have_won": "bench_l", "left_lots": "bench_w" if res == "W" else "bench_any"}.get(f.kind)
         elif f.type == "dud":
             pool = "dud"
         elif f.type == "streak":
-            pool = {"win": "streak_w", "loss": "streak_l", "snap_w": "snap", "snap_l": "skid_over"}[f.kind]
+            pool = None if _title_role(facts) else {"win": "streak_w", "loss": "streak_l", "snap_w": "snap", "snap_l": "skid_over"}[f.kind]
         elif f.type == "belt":
             pool = {"holder": "belt_holder", "defend": "belt_keep", "fall": "belt_drop", "missed": "belt_drop"}.get(f.kind)
         elif f.type in ("plate_clinched", "plate_holder") or (f.type == "plate_odds" and f.kind != "down"):
@@ -1897,7 +1925,8 @@ def _secondary_pools(wk, pid, facts, chosen):
         out.append(("plate", 79))
     if o1 and 0 < o1["playoff"] < 0.15 and not o1["eliminated"]:
         out.append(("odds_low", 79))
-    out.append(({"W": "w_any", "L": "l_any"}.get(res, "tie"), 79))
+    role = _title_role(facts)
+    out.append((role or {"W": "w_any", "L": "l_any"}.get(res, "tie"), 79))
     return out
 
 
@@ -2184,7 +2213,7 @@ def compose_paragraph(wk, pid, facts, type_counts):
         if wc(text) >= MIN_WORDS:
             break
         if wk.kit:
-            pool = {"W": "w_any", "L": "l_any"}.get(facts["result"], "tie")
+            pool = _title_role(facts) or {"W": "w_any", "L": "l_any"}.get(facts["result"], "tie")
             kn = _jab_kw(wk, pid, facts, pool)
             j = pick_jab(wk, pool, pid, kn[0], kn[1], [pid, facts["opp"]], slot=79.5, weight=0.5)
             if not j:
@@ -2244,9 +2273,12 @@ def pick_gotw(wk):
     if not wk.final:
         flagged = [g for g in sv.upcoming if g["week"] == wk.week and g.get("gotw")]
         return flagged[0] if flagged else (wk.games[0] if wk.games else None)
+    final = [g for g in wk.games if g["type"] == "playoffs" and sv.round_label(g) == "Final"]
+    if final:
+        return final[0]   # title week: the Game of the Week is the title game, the biggest write-up of the year
     now = wk.odds() if wk.week <= sv.reg_weeks else None
     prev = wk.odds(wk.prev_weeks[-1]) if wk.prev_weeks and wk.week <= sv.reg_weeks else None
-    pool = [g for g in wk.games if g["type"] == "playoffs"] or [g for g in wk.games if g["type"] == "regular"] or wk.games
+    pool = [g for g in wk.games if g["type"] == "playoffs" and not sv.round_label(g).endswith("place game")] or [g for g in wk.games if g["type"] == "regular"] or wk.games
     combos = sorted(g["ap"] + g["bp"] for g in wk.games)
     best, best_s = None, -1
     for g in pool:
@@ -2321,6 +2353,57 @@ GOTW_SEEDS = ["{A} came in as the No. {sa} seed, {B} as the No. {sb}.", "The see
 GOTW_MEDIAN = ["The week's median score was {med}, for context.", "For reference, the weekly median was {med}."]
 
 
+# The title game, written up bigger: how the champion got there, the titles, the runner-up's history in finals.
+GOTW_MIN_TITLE, GOTW_MAX_TITLE = 130, 230   # the title game's write-up runs longer than a regular Game of the Week
+TITLE_OPEN = {"broadcast": ["The {season} championship game: {A} against {B}, with the whole season on the line.",
+                             "It all came down to {A} and {B} for the {season} title."],
+              "hype": ["THE {season} TITLE GAME: {A} vs. {B}, winner takes everything!"],
+              "analyst": ["The {season} final matched {A} ({ta}) against {B} ({tb})."],
+              "roast": ["The {season} title game: {A} vs. {B}, two managers who somehow survived the bracket."],
+              "brutal": ["The {season} title game came down to {A} and {B}, proof that the bracket has a sense of humor.",
+                         "For the {season} title it was {A} against {B}, and one of them was always going to embarrass himself on the biggest stage."]}
+TITLE_ROAD = {"broadcast": ["{X}'s road to the title went through {beat}.", "To get here, {X} beat {beat}."],
+              "roast": ["{X} got here by beating {beat}, and none of them will admit it."],
+              "brutal": ["{X} bulldozed {beat} to get here, and none of them will admit it.",
+                         "The road to the title went through {beat}, who are all still looking for the license plate."]}
+TITLE_SEED = {"broadcast": ["{X} went {rec} in the regular season and won it all as the No. {seed} seed."],
+              "roast": ["{X} went {rec} in the regular season as the No. {seed} seed, which tells you how much the regular season matters."],
+              "brutal": ["{X} went {rec} as the No. {seed} seed, so the regular season is officially meaningless.",
+                         "A {rec} regular season and the No. {seed} seed, and somehow a ring: the playoffs are a lottery and {X} bought a ticket."]}
+TITLE_COUNT = {"broadcast": ["The title is {X}'s {kth} in league history."],
+               "roast": ["Title number {k} for {X}, so expect the speech to run long."],
+               "brutal": ["Title number {k} for {X}. The speech will be longer than the season.",
+                          "That's {k} for {X}, and the group chat is about to hear every one of them."]}
+TITLE_FIRST = {"broadcast": ["Never before had {X} won a title."], "roast": ["Never before had {X} won a title, and the celebration will not be subtle."],
+               "brutal": ["First title ever for {X}, and the league will be paying for it in bragging all year."]}
+TITLE_RLOST = {"broadcast": ["{Y} has now lost {k} title games."], "roast": ["{Y} has now lost {k} title games, which is a lot of practice at almost."],
+               "brutal": ["{Y} is now {k} times a loser in the title game, the league's most reliable bridesmaid.",
+                          "That's title-game loss number {k} for {Y}. Some managers just aren't built for the big one."]}
+
+
+def _titles_of(wk, pid, upto):
+    """Seasons up to `upto` that pid won (or shared)."""
+    out = []
+    for y in wk.lg.years:
+        if y > upto:
+            continue
+        sv = wk.lg.season(y)
+        if sv.finished or y == upto:
+            if sv.champion() == pid or wk.lg.co_champion(y) == pid:
+                out.append(y)
+    return out
+
+
+def _finals_lost(wk, pid, upto):
+    out = 0
+    for y in wk.lg.years:
+        if y <= upto:
+            tg = wk.lg.season(y).title_game()
+            if tg and pid in (tg["a"], tg["b"]) and S.side(tg, pid)[0] < S.side(tg, pid)[2]:
+                out += 1
+    return out
+
+
 def gotw_text(wk, g, mf):
     """90-150 words on the Game of the Week: result, who carried it, what it means, what's next. Every
     sentence stands alone, the winner's score comes first, and no phrasing repeats the rest of the recap."""
@@ -2340,7 +2423,8 @@ def gotw_text(wk, g, mf):
         if t:
             parts.append([slot, t, nums, drop])
         return t
-    add(0, "open", GOTW_OPEN, {}, [])
+    final = g["type"] == "playoffs" and wk.sv.round_label(g) == "Final" and sa_ != sb_
+    add(0, "open", TITLE_OPEN if final else GOTW_OPEN, dict(season=wk.season), [wk.season] if final else [])
     if sa_ == sb_:
         add(1, "tie", GOTW_TIE, {}, [sa_, q(sa_, d)])
     else:
@@ -2398,6 +2482,29 @@ def gotw_text(wk, g, mf):
         who, g2 = (a, g_a) if g_a else (b, g_b)
         add(90, "next1", GOTW_NEXT1, dict(A=wk.name(who), X=wk.name(S.side(g2, who)[1])), [])
 
+    if final:   # the title game: the biggest write-up of the year
+        sv = wk.sv
+        road = sorted((x for x in sv.games if x["type"] == "playoffs" and x["week"] < g["week"] and a in (x["a"], x["b"])
+                       and S.side(x, a)[0] > S.side(x, a)[2]), key=lambda x: x["week"])
+        if road:
+            add(23, "road", TITLE_ROAD, dict(X=A, beat=and_join([wk.name(S.side(x, a)[1]) for x in road])), [], drop=2)
+        sf = sv.seeds_final()
+        if sf.get(a) and a in sv.standings(sv.reg_weeks):
+            rec = sv.standings(sv.reg_weeks)[a]["record"]
+            add(24, "seed", TITLE_SEED, dict(X=A, rec=rec_str(rec), seed=sf[a]), rec_nums(rec) + [sf[a]], drop=1)
+        won = _titles_of(wk, a, wk.season)
+        if len(won) == 1:
+            add(25, "titles", TITLE_FIRST, dict(X=A), [], drop=1)
+        elif won:
+            add(25, "titles", TITLE_COUNT, dict(X=A, k=len(won), kth=ordinal(len(won))), [len(won)], drop=1)
+        lost = _finals_lost(wk, b, wk.season)
+        if lost >= 2:
+            add(26, "rlost", TITLE_RLOST, dict(Y=B, k=lost), [lost], drop=2)
+        if wk.kit:
+            for pool, who, opp in (("runner_up", b, a), ("champion", a, b)):
+                j = pick_jab(wk, pool, f"gotw-{who}", {"n": wk.name(who), "o": wk.name(opp)}, [], pids=[a, b])
+                if j:
+                    parts.append([86 + (pool == "champion"), j.text, j.numbers, 0])
     if wk.kit:
         j = pick_jab(wk, "gotw", "gotw", {}, [], pids=[a, b])
         if j:
@@ -2426,10 +2533,10 @@ def gotw_text(wk, g, mf):
     if wk.median is not None:
         pads.append((33, "median", GOTW_MEDIAN, dict(med=num(wk.median)), [wk.median], "gotw"))
     for slot, fam, tpls, extra, nums, key in pads:
-        if wc(text()) >= 90:
+        if wc(text()) >= (GOTW_MIN_TITLE if final else 90):
             break
         add(slot, fam, tpls, extra, nums, drop=6, key=key)
-    while wc(text()) > 150:
+    while wc(text()) > (GOTW_MAX_TITLE if final else 150):
         cand = [p for p in parts if p[3]]
         if not cand:
             break
@@ -2908,6 +3015,17 @@ LEDE_LOW = {"broadcast": ["{T} had a rough afternoon too: {s} points, {rk} of {N
                       "{T} brought {s} points to a game against {o}, {rk} of {N}."]}
 
 
+LEDE_TITLE = {"broadcast": ["{C} won the {season} title, beating {R} {cs}-{rs} in Week {w}.",
+                             "The {season} championship belongs to {C}, a {cs}-{rs} winner over {R} in Week {w}."],
+              "hype": ["{C} IS THE {season} CHAMPION, taking down {R} {cs}-{rs} in Week {w}!"],
+              "analyst": ["{C} won the {season} final over {R}, {cs}-{rs}, in Week {w}."],
+              "roast": ["{C} beat {R} {cs}-{rs} in Week {w} for the {season} title, and the league will never hear the end of it.",
+                        "{R} had one game to win in Week {w} and lost it {cs}-{rs}, so {C} is the {season} champion."],
+              "brutal": ["{C} won the {season} title by beating {R} {cs}-{rs} in Week {w}, and {R} gets to live with that {m}-point gap forever.",
+                         "{R} reached the {season} final and folded, {cs}-{rs}, handing {C} a title and the league a year of insufferable gloating.",
+                         "In the {season} final in Week {w}, {C} beat {R} {cs}-{rs}, so one of them is a champion and the other is a punchline."]}
+
+
 def lede(wk, awards, gotw, target, belt_change, ceremony):
     """Two or three sentences: the top score, the week's roast target (superlatives only if earned), then
     the money, the Plate or the Game of the Week."""
@@ -2915,6 +3033,17 @@ def lede(wk, awards, gotw, target, belt_change, ceremony):
     v = wk.voice
     out, nums = [], []
     top = by.get("top_dog")
+    tg = next((g for g in wk.games if g["type"] == "playoffs" and wk.sv.round_label(g) == "Final" and g["ap"] != g["bp"]), None)
+    if tg:
+        c, r = (tg["a"], tg["b"]) if tg["ap"] > tg["bp"] else (tg["b"], tg["a"])
+        d = wk.dec(tg)
+        m = dgap(wk.score[c], wk.score[r], d)
+        kw = dict(C=wk.name(c), R=wk.name(r), cs=num(wk.score[c], d), rs=num(wk.score[r], d), m=num(m, d), season=wk.season, w=wk.week)
+        t = v.pick("lede-title", LEDE_TITLE, "lede", lambda x: _fmt(x, **kw))
+        if t:
+            out.append(t)
+            nums += [wk.score[c], wk.score[r], q(wk.score[c], d), q(wk.score[r], d), m, wk.season, wk.week]
+            top = None   # the title leads; the week's top score can wait
     if top:
         p = top["pid"]
         ap = wk.allplay[p]
@@ -3188,7 +3317,14 @@ def group_chat(wk, mf, gotw):
         return []
     v, out = wk.voice, []
     out.append((f"THE LEGACY LEDGER, WEEK {wk.week} ({wk.season})", [wk.week, wk.season]))
-    games = sorted(wk.games, key=lambda g: -abs(g["ap"] - g["bp"]))
+    tg = next((g for g in wk.games if g["type"] == "playoffs" and wk.sv.round_label(g) == "Final" and g["ap"] != g["bp"]), None)
+    if tg:
+        c, r_ = (tg["a"], tg["b"]) if tg["ap"] > tg["bp"] else (tg["b"], tg["a"])
+        d = wk.dec(tg)
+        verb = "WIN" if " & " in wk.name(c) or " and " in wk.name(c) else "WINS"
+        out.append((f"{wk.name(c).upper()} {verb} THE {wk.season} TITLE, beating {wk.name(r_)} {num(wk.score[c], d)}-{num(wk.score[r_], d)}.",
+                    [wk.season, tg["ap"], tg["bp"]]))
+    games = sorted(wk.games, key=lambda g: (g is not tg, -abs(g["ap"] - g["bp"])))
     for g in games:
         d = wk.dec(g)
         win, lose = (g["a"], g["b"]) if g["ap"] >= g["bp"] else (g["b"], g["a"])

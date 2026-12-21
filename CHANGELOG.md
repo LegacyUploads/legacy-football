@@ -7,6 +7,14 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.26.0 (2026-12-21)
+
+- Fixed: Yahoo marks the third-place game (and the fifth-place game) as a playoff game, so in the title week the app could treat it as a second title game. In 2020 the Game of the Week said Joe won the title off the third-place game. Those games are now labeled as placement games everywhere (bracket, write-ups), and only the real final counts as the title game.
+- The title week is about the title: the lede opens with it, the Game of the Week is always the title game, and the group chat message opens with the champion.
+- A bigger title-game write-up (up to about 230 words): the champion's road through the bracket, his regular-season record and seed, how many titles he has now, the runner-up's history of losing finals, and a joke about each side.
+- The champion's and runner-up's paragraphs use title jokes instead of the generic ones ("next week the roster goes back to being the roster" is gone from the champion's week).
+- Placement games get their own lines ("won the third-place game, the trophy nobody asks to see").
+
 ## 1.25.1 (2026-12-21)
 
 - Manager write-ups say the manager's name about half as often: after the first mention it becomes he/his/him (they/their/them for a pair like Matt & Tom) wherever that reads clearly, and stays the name where a player or another manager could be the "he". Paragraphs never drop below their minimum length doing it.
