@@ -221,6 +221,18 @@ class Rosters(unittest.TestCase):
         finally:
             yff_rosters.MIN_INTERVAL = old
 
+    def test_update_button_gets_results_then_missing_details(self):
+        r = support.api("/api/update")
+        self.assertIn("changed", r)
+        self.assertIn("running", r)
+        for _ in range(600):
+            if not support.api("/api/rosters/status")["running"]:
+                break
+            time.sleep(0.05)
+        st = support.api("/api/rosters/status")
+        self.assertFalse(st["running"])
+        self.assertEqual(st["requests_needed"]["current"], 0)   # this season's player details are all saved now
+
     def test_trades_fall_back_and_keep_the_error(self):
         seen = []
         def picky(y, path):

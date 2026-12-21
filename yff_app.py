@@ -714,6 +714,15 @@ def _api(path, body):
         return yff_stats.elo_report(get_stats(_league_key(body.get("league"))))
     if path == "/api/rosters/status":
         return roster_status(_league_key(body.get("league")))
+    if path == "/api/update":
+        # the top bar's Update button: this season's scores and results straight from Yahoo, then whatever player
+        # details, transactions and trades are missing for it (only what isn't saved yet)
+        lk = _league_key(body.get("league"))
+        before = _history_sig(get_history(lk))
+        h = get_history(lk, reload=True, fresh=True)
+        if not yff_rosters.JOB.status()["running"] and yff_rosters.plan(h, lk, "current"):
+            yff_rosters.JOB.start(h, lk, "current", demo=DEMO["on"])
+        return {**roster_status(lk), "changed": _history_sig(h) != before}
     if path == "/api/rosters/download":
         lk = _league_key(body.get("league"))
         scope = body.get("scope") or "current"

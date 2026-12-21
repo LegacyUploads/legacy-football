@@ -7,6 +7,10 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.21.0 (2026-12-21)
+
+- One **Update** button in the top bar (it was Refresh) gets everything new in one click: this season's scores and results straight from Yahoo, then the player details (top performers, bench points, lineup awards), transactions and trades still missing for this season. It shows its progress ("Updating 3/14") and redraws the page when it's done. Only what isn't saved yet is downloaded.
+
 ## 1.20.0 (2026-12-20)
 
 - New Weekly voice, **Brutal**, now the default (Trash talk and Light trash talk are still on the Tone switch):

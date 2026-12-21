@@ -53,7 +53,7 @@ keeping up is about a dozen requests a week, and only when you ask.
 
 So pages open instantly, the app saves Yahoo's answers in `yahoo_cache` and the pages it builds in `page_cache`, both in
 the same settings folder as your sign-in (never the app folder). Finished seasons are never asked for again; anything
-else is re-checked in the background. Refresh in the top bar asks Yahoo right away. Both folders are safe to delete.
+else is re-checked in the background. **Update** in the top bar asks Yahoo right away for this season's scores and results, then downloads any player details, transactions and trades still missing for it. Both folders are safe to delete.
 
 ## league_snapshot.json
 

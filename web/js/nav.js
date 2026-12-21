@@ -5,8 +5,8 @@
 function decorate() {
   $("railBtn").innerHTML = icon("rail");
   $("searchBtn").innerHTML = `${icon("search")}<span class="lbl">Search pages and managers</span><kbd>Ctrl K</kbd>`;
-  $("goBtn").innerHTML = `${icon("refresh")}<span class="tb-hide-m tb-hide-xl">Refresh</span>`;
-  $("goBtn").setAttribute("aria-label", "Refresh");
+  $("goBtn").innerHTML = `${icon("refresh")}<span class="tb-hide-m tb-hide-xl">Update</span>`;
+  $("goBtn").setAttribute("aria-label", "Update from Yahoo");
   $("presentBtn").innerHTML = icon("expand");
   $("bcastBtn").innerHTML = `${icon("cast")}<span class="tb-hide-m">Broadcast</span>`;
   $("bcastBtn").setAttribute("aria-label", "Broadcast the selected week");
