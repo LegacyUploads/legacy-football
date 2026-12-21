@@ -1291,57 +1291,57 @@ class Phrasebook:
 
 # --------------------------------------------------------------------------- power blurbs
 
-BLURB_UP = ["Up {d} spots; a {l3}% all-play over the last 3 weeks says this climb is real.",
-            "Climbs {d} spots on the back of a {l3}% all-play mark in the last 3 weeks.",
+BLURB_UP = ["Up {d} spots; a {l3}% win rate against every team over the last 3 weeks says this climb is real.",
+            "Climbs {d} spots on the back of a {l3}% win rate against every team in the last 3 weeks.",
             "A {d}-spot jump. {ppg} points a game will do that.",
-            "Rises {d} places after a {l3}% all-play stretch.",
+            "Rises {d} places after a {l3}% win rate against every team over 3 weeks.",
             "Up {d} to No. {rank}, riding {ppg} points a game.",
-            "Moves up {d} spots; the last 3 weeks produced a {l3}% all-play mark.",
+            "Moves up {d} spots; the last 3 weeks produced a {l3}% win rate against every team.",
             "Gains {d} spots and looks like a different team lately."]
-BLURB_DOWN = ["Slides {d} spots as the all-play cooled to {l3}% over the last 3 weeks.",
-              "Down {d} spots. The last 3 weeks produced a {l3}% all-play mark.",
+BLURB_DOWN = ["Slides {d} spots as the win rate against every team cooled to {l3}% over the last 3 weeks.",
+              "Down {d} spots. The last 3 weeks produced a {l3}% win rate against every team.",
               "A {d}-spot drop; {ppg} points a game is starting to look like the ceiling.",
-              "Falls {d} places to No. {rank} after a {l3}% all-play stretch.",
-              "Drops {d} spots; the recent form ({l3}% all-play) is the worry.",
+              "Falls {d} places to No. {rank} after a {l3}% win rate against every team over 3 weeks.",
+              "Drops {d} spots; the recent form ({l3}% win rate against every team) is the worry.",
               "Loses {d} spots. {ppg} points a game hasn't been enough lately.",
               "Down {d} to No. {rank}, and the last 3 weeks explain why."]
-BLURB_TOP = ["The class of the league: {ap}% all-play and {ppg} points a game.",
-             "No. 1 with a bullet. {rec} and a {ap}% all-play mark.",
-             "Top spot, earned: {ppg} points a game, {ap}% all-play.",
-             "Still the team to beat: {rec}, {ap}% all-play."]
-BLURB_BOTTOM = ["{ppg} points a game ranks last; the {ap}% all-play agrees.",
-                "Bottom of the board at {rec}. The all-play ({ap}%) offers no defense.",
+BLURB_TOP = ["The class of the league: {ap}% win rate against every team and {ppg} points a game.",
+             "No. 1 with a bullet. {rec} and a {ap}% win rate against every team.",
+             "Top spot, earned: {ppg} points a game, {ap}% win rate against every team.",
+             "Still the team to beat: {rec}, {ap}% win rate against every team."]
+BLURB_BOTTOM = ["{ppg} points a game ranks last; the {ap}% win rate against every team agrees.",
+                "Bottom of the board at {rec}. A {ap}% win rate against every team offers no defense.",
                 "Last in the poll. {ppg} points a game has to climb, fast.",
-                "No. {rank} of {n}: {rec} with a {ap}% all-play."]
-BLURB_UNLUCKY = ["The record says {rec}; a {ap}% all-play says this team deserves better.",
-                 "{rec} undersells it. The all-play is {ap}%.",
-                 "Better than {rec} suggests: {ap}% all-play.",
-                 "A {ap}% all-play team stuck at {rec}."]
-BLURB_LUCKY = ["{rec} with only a {ap}% all-play. Living right, for now.",
-               "A {rec} record built on a {ap}% all-play. The schedule has been kind.",
-               "{rec}, but a {ap}% all-play says the bill is coming.",
-               "Outrunning a {ap}% all-play at {rec}."]
-BLURB_HOT = ["Won {k} straight; the {ap}% all-play backs it up.", "{k} wins in a row at {ppg} points a game.",
-             "Riding a {k}-game win streak into next week.", "Hot: {k} straight wins and a {l3}% all-play lately."]
-BLURB_COLD = ["Lost {k} straight. {ppg} points a game needs another gear.", "{k} losses in a row; the all-play sits at {ap}%.",
-              "A {k}-game skid, and the all-play ({ap}%) explains it.", "Cold: {k} straight losses at {ppg} points a game."]
-BLURB_STEADY = ["{rec}, {ap}% all-play, {ppg} points a game. Steady at No. {rank}.",
-                "Holds at No. {rank} on a {ap}% all-play and {ppg} points a game.",
+                "No. {rank} of {n}: {rec} with a {ap}% win rate against every team."]
+BLURB_UNLUCKY = ["The record says {rec}; a {ap}% win rate against every team says this team deserves better.",
+                 "{rec} undersells it. Against every team, it wins {ap}% of the time.",
+                 "Better than {rec} suggests: {ap}% win rate against every team.",
+                 "A team that would win {ap}% against every team, stuck at {rec}."]
+BLURB_LUCKY = ["{rec} with only a {ap}% win rate against every team. Living right, for now.",
+               "A {rec} record built on a {ap}% win rate against every team. The schedule has been kind.",
+               "{rec}, but a {ap}% win rate against every team says the bill is coming.",
+               "Outrunning a {ap}% win rate against every team at {rec}."]
+BLURB_HOT = ["Won {k} straight; the {ap}% win rate against every team backs it up.", "{k} wins in a row at {ppg} points a game.",
+             "Riding a {k}-game win streak into next week.", "Hot: {k} straight wins and a {l3}% win rate against every team lately."]
+BLURB_COLD = ["Lost {k} straight. {ppg} points a game needs another gear.", "{k} losses in a row; the win rate against every team sits at {ap}%.",
+              "A {k}-game skid, and a {ap}% win rate against every team explains it.", "Cold: {k} straight losses at {ppg} points a game."]
+BLURB_STEADY = ["{rec}, {ap}% win rate against every team, {ppg} points a game. Steady at No. {rank}.",
+                "Holds at No. {rank} on a {ap}% win rate against every team and {ppg} points a game.",
                 "Unchanged at No. {rank}; {ppg} points a game keeps it there.",
-                "Stays put at No. {rank} with a {ap}% all-play.",
+                "Stays put at No. {rank} with a {ap}% win rate against every team.",
                 "No movement at No. {rank}: {rec}, {ppg} points a game.",
                 "Parked at No. {rank} for another week."]
-BLURB_ANY = ["Sits No. {rank} on a {ap}% all-play and {ppg} points a game.",
-             "{ppg} points a game and a {ap}% all-play put this team at No. {rank}.",
-             "{rec} with a {ap}% all-play; No. {rank} this week.",
-             "No. {rank}: {ppg} points a game, {l3}% all-play over the last 3 weeks.",
-             "A {ap}% all-play team, No. {rank} in the poll.",
+BLURB_ANY = ["Sits No. {rank} on a {ap}% win rate against every team and {ppg} points a game.",
+             "{ppg} points a game and a {ap}% win rate against every team put this team at No. {rank}.",
+             "{rec} with a {ap}% win rate against every team; No. {rank} this week.",
+             "No. {rank}: {ppg} points a game, {l3}% win rate against every team over the last 3 weeks.",
+             "A team that would win {ap}% against every team,, No. {rank} in the poll.",
              "{rec} and No. {rank}, scoring {ppg} a game.",
-             "In the No. {rank} spot with a {l3}% all-play lately.",
+             "In the No. {rank} spot with a {l3}% win rate against every team lately.",
              "{ppg} points a game earns the No. {rank} spot.",
-             "The all-play ({ap}%) has this team at No. {rank}.",
+             "No. {rank}, winning {ap}% against every team.",
              "Checks in at No. {rank} with {ppg} points a game.",
-             "No. {rank} on the strength of a {ap}% all-play.",
+             "No. {rank} on the strength of a {ap}% win rate against every team.",
              "Scoring {ppg} a game, good for No. {rank}."]
 
 
@@ -1908,7 +1908,7 @@ def _badges(lg, pid, summary, trophies, plates=()):
         a = sv.allplay_week(g["week"]).get(pid)
         if a and a["l"] == 0 and a["t"] == 0 and a["w"] > 0:
             perfect += 1
-    add("perfect_week", "Perfect Week", _tier(perfect, 1, 5, 10), f"Beat every team in the all-play {perfect} time{'s' if perfect != 1 else ''}.")
+    add("perfect_week", "Perfect Week", _tier(perfect, 1, 5, 10), f"Had the top score of the week {perfect} time{'s' if perfect != 1 else ''}.")
     comebacks, title_comebacks = 0, 0
     for y in lg.years:
         sv = lg.season(y)
