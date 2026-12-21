@@ -112,6 +112,14 @@ const shortPath = p => String(p || "").split(/[\\/]/).slice(-2).join("/");
 
 // plain text for the group chat: no markdown, short lines
 function groupChatText(season, week, W, games, I) {
+  // the trash-talk voices write their own: every score with a jab, the wall of shame and a sign-off
+  if (W && (W.chat || []).length && W.final !== false) {
+    const L = [...W.chat.slice(0, 1), W.headline, "", ...W.chat.slice(1)];
+    if (W.plate_watch && (W.plate_watch.teams || []).length && !(W.plate_ceremony && W.plate_ceremony.pid))
+      L.splice(L.length - 2, 0, "", `${plateName()} watch: ` + W.plate_watch.teams.map(t => `${pname(t.pid)} ${oddsView(t.odds, plateFlagsFor(I, t.pid)).pct}`).join(", "));
+    if (W.plate_ceremony && W.plate_ceremony.pid) L.splice(L.length - 2, 0, "", `${plateName()}: ${pname(W.plate_ceremony.pid)} gets it. Enjoy the bumper.`);
+    return L.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
   const L = [];
   if (W) { L.push(`THE LEGACY LEDGER, WEEK ${week} (${season})`, W.headline, "", W.lede, ""); }
   else L.push(`Week ${week} scores (${season})`, "");

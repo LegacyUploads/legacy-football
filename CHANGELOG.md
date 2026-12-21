@@ -7,6 +7,10 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.25.0 (2026-12-21)
+
+- Copy for group chat is all trash talk in the Brutal and Trash talk voices: the headline, every score with a jab at the loser, then a Wall of Shame (top score, lowest score, biggest beatdown, lineup crime of the week, dud of the week, fraud of the week, unluckiest, injury asterisk), the Plate watch and a sign-off. Every number is checked like the rest of the recap. The other voices keep the plain summary.
+
 ## 1.24.1 (2026-12-21)
 
 - Injury news fetched before a week's news window closed (two days after its last game) is fetched again on the next Update, so a Monday-night injury reported on Tuesday still makes the recap.
