@@ -11,12 +11,14 @@ waiver and draft notes. There is no automatic polling: nothing here runs unless 
 Standard library only.
 """
 
+import datetime
 import json
 import os
 import threading
 import time
 
 import yff
+import yff_news
 
 SCHEMA = 1
 MIN_INTERVAL = 1.0   # seconds between Yahoo requests (skipped in demo mode)
@@ -155,6 +157,14 @@ def trades_stale(lk):
     """A season's trades need fetching: never saved, or saved with a trade an older version couldn't read."""
     tr = CACHE.extra(lk, "trades")
     return tr is None or any(t.get("bad") for t in tr)
+
+
+def news_window(start, end):
+    """A Yahoo week's dates -> the injury news window: from the week's first day through two days after its last
+    (Eastern time, close enough at 5 a.m. UTC), so news about Monday night's game still counts."""
+    d0 = datetime.datetime.fromisoformat(start).replace(tzinfo=datetime.timezone.utc) + datetime.timedelta(hours=5)
+    d1 = datetime.datetime.fromisoformat(end).replace(tzinfo=datetime.timezone.utc) + datetime.timedelta(days=3, hours=5)
+    return d0, d1
 
 
 TRADES_PAGE = 25   # Yahoo hands transactions out a page at a time
@@ -337,7 +347,17 @@ def plan(history, league_key, scope):
             tasks.append(("transactions", lk, None, None))  # the unfinished season's list is refreshed per run
         if yff.load_config().get("keepers_since") and not s.get("finished"):
             tasks.append(("trades", lk, None, None))   # this season's trades carry next season's picks
+        news = news_weeks_needed(history, s)
+        if news:
+            tasks.append(("news", lk, None, tuple(news)))   # after the rosters: the injury news for the latest weeks
     return tasks
+
+
+def news_weeks_needed(history, s):
+    """The season's latest final weeks (the last two) with no injury news checked yet."""
+    have = CACHE.extra(s["league_key"], "injury_news") or {}
+    weeks = sorted({w for w, _ in season_team_weeks(history, s)})[-2:]
+    return [w for w in weeks if str(w) not in have]
 
 
 # --------------------------------------------------------------------------- the background job
@@ -412,6 +432,8 @@ class DownloadJob:
                     elif kind == "trades":
                         CACHE.put_extra(lk, "trades", self._trades(y, lk, demo))
                         CACHE.put_extra(lk, "trades_error", None)
+                    elif kind == "news":
+                        self._news(y, lk, tk, demo)
                     else:
                         CACHE.put_extra(lk, "transactions", parse_transactions(y.get(f"league/{lk}/transactions")))
                     unsaved += 1
@@ -441,6 +463,38 @@ class DownloadJob:
                 self.state["eta_seconds"] = 0
             if on_change:
                 on_change()
+
+    def _news(self, y, lk, weeks, demo):
+        """Rotoworld's injury news for these weeks (yff_news), with each week's dates from Yahoo. A week that ended
+        too long ago to reach in the news list is marked as checked with no news. The demo league has none."""
+        if demo:
+            CACHE.put_extra(lk, "injury_news", {**(CACHE.extra(lk, "injury_news") or {}),
+                                                **{str(w): {"items": [], "skipped": "demo"} for w in weeks}})
+            return
+        gw = CACHE.extra(lk, "game_weeks")
+        if not gw:
+            gw = {}
+            for d in _items(y.get(f"game/{lk.split('.l.')[0]}/game_weeks"), "start"):
+                if d.get("week") and d.get("start") and d.get("end"):
+                    gw[str(d["week"])] = [str(d["start"]), str(d["end"])]
+            CACHE.put_extra(lk, "game_weeks", gw)
+        have = dict(CACHE.extra(lk, "injury_news") or {})
+        now = datetime.datetime.now(datetime.timezone.utc)
+        want = {}
+        for w in weeks:
+            if str(w) not in gw:
+                continue
+            start, end = news_window(*gw[str(w)])
+            if now - end > datetime.timedelta(days=yff_news.MAX_AGE_DAYS):
+                have[str(w)] = {"start": start.isoformat(), "end": end.isoformat(), "items": [], "skipped": "too old"}
+            else:
+                want[str(w)] = (start, end)
+        if want:
+            items, complete = yff_news.collect(min(s for s, _ in want.values()))
+            for w, (start, end) in want.items():
+                have[w] = {"start": start.isoformat(), "end": end.isoformat(), "complete": complete,
+                           "items": [x for x in items if (yff_news.when(x) and start <= yff_news.when(x) <= end)]}
+        CACHE.put_extra(lk, "injury_news", have)
 
     def _trades(self, y, lk, demo):
         """Every trade of a season, a page at a time (seasons have few, so usually one request)."""

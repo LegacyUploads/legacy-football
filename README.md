@@ -107,6 +107,7 @@ Command-line version: `python yff.py --help`
 | `yff_weekly.py` | The Weekly: facts per week and per manager, the templates that write the recap, and the facts check |
 | `yff_rosters.py` | Weekly rosters: the opt-in download, its cache, and the optimal-lineup math |
 | `yff_keepers.py` | Keepers: Yahoo's keeper marks checked against the league's rules, and next year's options |
+| `yff_news.py` | Injury news from NBC Sports' Rotoworld, for starters hurt during a game |
 | `yff_picks.py` | Traded draft picks from Yahoo's trades, checked against each draft |
 | `tests/` | Tests (standard library `unittest`, run against the demo league) |
 | `docs/API.md` | The requests the page can make and what each one returns |

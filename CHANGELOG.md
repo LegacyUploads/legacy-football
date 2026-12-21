@@ -7,6 +7,15 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.24.0 (2026-12-21)
+
+- Injuries in the write-ups, from NBC Sports' Rotoworld player news (the injury list at nbcsports.com/fantasy/football/player-news). When a starter got hurt during the game ("left Sunday's game with a knee injury and did not return"):
+  - the winner's paragraph puts an asterisk on a win over a short-handed lineup, and a loss to one gets called out;
+  - the hurt player's own manager gets it too (an excuse for the loss, or a win in spite of it);
+  - the matchup write-up mentions it.
+  Only news saying the player got hurt during the game counts (not practice or pregame), matched by name, NFL team and position.
+- Update gets the injury news for the latest two weeks once each, a page at a time, going back only as far as those weeks. Weeks that ended more than 10 days ago are too far back in the list and get none.
+
 ## 1.23.1 (2026-12-21)
 
 - Running jokes are premises: once running_jokes_remix.json has a manager, his lines are never shown as typed; only the jokes written from them are, and only premises with jokes take turns. Each time a premise comes back it uses a different joke.

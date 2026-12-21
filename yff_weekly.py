@@ -23,6 +23,7 @@ words out of anything written about him.
 Standard library only.
 """
 
+import datetime
 import json
 import os
 import random
@@ -34,6 +35,7 @@ import yff_stats as S
 import types
 
 import yff_brutal as B
+import yff_news
 import yff_harsh as H
 import yff_trash as T
 from yff_lore import nfl_team as yff_lore_nfl
@@ -58,11 +60,11 @@ WEIGHTS = {"record": 100, "playoff": 95, "plate_clinched": 90, "plate_escape": 8
            "odds": 60, "plate_odds": 60, "belt": 55, "purse": 55, "upset": 52, "streak": 50, "h2h": 45, "dud": 40,
            "waiver": 35, "power": 33, "projection": 30, "luck": 28, "standing": 26, "draft": 25, "outlook": 24,
            "margin": 22, "plate_holder": 20, "trend": 18, "median": 16, "opp": 15, "elo": 15, "projected": 14,
-           "career": 13, "season_rank": 12, "pregame": 12, "league": 11, "fav": 34}
+           "career": 13, "season_rank": 12, "pregame": 12, "league": 11, "fav": 34, "injury": 58}
 
 # Narrative order: result, why (players, lineup), what it means for the result itself, how the score stacks up,
 # what it means for the season, then the "but" / silver lining and the next game.
-SLOT = {"result": 0, "why": 10, "dud": 12, "optimal": 13, "waiver": 14, "draft": 15, "fav": 16,
+SLOT = {"result": 0, "why": 10, "injury": 11, "dud": 12, "optimal": 13, "waiver": 14, "draft": 15, "fav": 16,
         "streak": 20, "record": 21, "playoff": 22, "belt": 23, "upset": 24, "pregame": 25,
         "allplay": 30, "opp": 31, "margin": 32, "median": 33, "league": 34, "projection": 35, "projected": 36,
         "season_rank": 37, "trend": 38, "h2h": 39,
@@ -831,6 +833,56 @@ AWARD_CONTEXT = {  # 25 words or fewer; two or more phrasings each, so no award 
 }
 
 
+# A starter who got hurt during the game, from Rotoworld's injury news (yff_news). {hurt}: "went down with a knee
+# injury" or "got hurt". The kind says whose starter it was and how the game went for this manager.
+INJURY = {
+    "opp_hurt_w": {"broadcast": ["{o}'s {p} ({pos}) {hurt} mid-game and finished with {pp}, which made {n}'s day easier.",
+                                 "{n} caught a break: {o} lost {p} ({pos}) mid-game, and {p} finished with {pp}."],
+                   "roast": ["{n} should send a thank-you note to {o}'s injury report: {p} {hurt} mid-game and finished with {pp}.",
+                             "{n} beat a short-handed {o}; {p} {hurt} mid-game with {pp} on the board."],
+                   "brutal": ["Put an asterisk on it: {o}'s {p} {hurt} mid-game and stopped at {pp}, and {n} needed every bit of that help.",
+                              "{n}'s best teammate this week was {o}'s injury report: {p} {hurt} mid-game and finished with {pp}.",
+                              "{n} beat a lineup that lost {p} mid-game ({pp} points). Not exactly a statement win."]},
+    "opp_hurt_l": {"broadcast": ["{n} lost even though {o}'s {p} ({pos}) {hurt} mid-game and finished with {pp}."],
+                   "roast": ["{o} lost {p} mid-game ({pp} points) and still beat {n}."],
+                   "brutal": ["{o} played part of the game without {p}, who {hurt} with {pp} on the board, and {n} still lost.",
+                              "{p} {hurt} mid-game for {o} and stopped at {pp}. {n} lost to that anyway."]},
+    "own_hurt_l": {"broadcast": ["{p} ({pos}) {hurt} mid-game and finished with {pp}, a blow {n} couldn't recover from.",
+                                 "{n} lost {p} ({pos}) to an in-game injury; {p} finished with {pp}."],
+                   "roast": ["{p} {hurt} mid-game with {pp}, and {n} will lean on that excuse all week."],
+                   "brutal": ["{p} {hurt} mid-game with {pp}, which gives {n} an excuse; the rest of the lineup has none.",
+                              "{n} will blame {p}, who {hurt} mid-game with {pp}. The other starters had no such excuse."]},
+    "own_hurt_w": {"broadcast": ["{n} won despite losing {p} ({pos}) mid-game; {p} {hurt} and finished with {pp}."],
+                   "roast": ["{n} won with {p} hurt mid-game ({pp}), so {o} lost to a short-handed team."],
+                   "brutal": ["{n} lost {p} mid-game ({pp} points) and won anyway, which says everything about {o}.",
+                              "{o} lost to a lineup missing {p}, who {hurt} mid-game with {pp}."]},
+}
+
+
+def hurt_starters(wk, pid):
+    """[(starter, news item)] for pid's starters who got hurt during this week's game, lowest scorer first, from the
+    saved injury news; [] when there's no news for the week or no saved lineup."""
+    key = ("hurt", wk.season, wk.week, pid)
+    if key not in wk.cache:
+        out = []
+        nw = (wk.lg.roster_extra(wk.season, "injury_news") or {}).get(str(wk.week)) or {}
+        lu = wk.lu.get(pid) if wk.lu else None
+        if nw.get("items") and lu:
+            start = datetime.datetime.fromisoformat(nw["start"])
+            end = datetime.datetime.fromisoformat(nw["end"])
+            for pl in lu["starters"]:
+                it = yff_news.hurt_mid_game(nw["items"], pl, start, end)
+                if it:
+                    out.append((pl, it))
+        wk.cache[key] = sorted(out, key=lambda x: x[0]["pts"])
+    return wk.cache[key]
+
+
+def _hurt_phrase(item):
+    b = yff_news.body_part(item)
+    return f"went down with {'an' if b[:1] in 'aeiou' else 'a'} {b} injury" if b else "got hurt"
+
+
 FAV = {"good": {"roast": H.FAV_GOOD, "friendly": T.FAV_GOOD, "broadcast": T.FAV_PLAIN},
        "bad": {"roast": H.FAV_BAD, "friendly": T.FAV_BAD, "broadcast": T.FAV_PLAIN}}
 
@@ -899,6 +951,7 @@ class Week:
         self.jokes = set()      # joke ids used this week (no joke twice in a recap)
         self.owner_text = []    # owner-written bits used (left out of the facts check)
         self._bit_turn = {}
+        self.cache = {}         # per-week lookups (hurt starters)
 
     def mlore(self, pid):
         m = (self.lore.get("managers") or {}).get(pid)
@@ -1179,6 +1232,14 @@ def manager_facts(wk, pid, recs):
         if dud and dud["pts"] < 5 and dud is not a["top"]:
             dk = "zero" if dud["pts"] == 0 else "neg" if dud["pts"] < 0 else "low"
             F(Fact("dud", dk, numbers=[dud["pts"]], dp=dud["name"], dpos=posf(dud["pos"]), dpp=num(dud["pts"]), polarity="bad"))
+        # a starter hurt during the game (Rotoworld's injury news): one per paragraph, the other side's first
+        mine, theirs = hurt_starters(wk, pid), hurt_starters(wk, opp)
+        for kind, hit, w_ in (("opp_hurt_" + ("w" if result == "W" else "l"), theirs, 62),
+                              ("own_hurt_" + ("w" if result == "W" else "l"), mine, 50 if result == "W" else 58)):
+            if hit and result in ("W", "L"):
+                pl, it = hit[0]
+                F(Fact("injury", kind, weight=w_, numbers=[pl["pts"]], p=pl["name"], pos=posf(pl["pos"]), pp=num(pl["pts"]),
+                       hurt=_hurt_phrase(it), polarity="bad" if kind in ("opp_hurt_w", "own_hurt_l") else "good"))
         fav = yff_lore_nfl(wk.mlore(pid).get("favorite_team"))
         if fav:
             mine = [pl for pl in a["starters"] if str(pl.get("nfl") or "").upper() in fav[2]]
@@ -1409,7 +1470,7 @@ def render_fact(wk, pid, f, base):
         kw.setdefault("season", wk.season)
     table = {"odds": ODDS, "streak": STREAK, "record": RECORD, "playoff": PLAYOFF, "belt": BELT, "power": POWER,
              "optimal": OPTIMAL, "dud": DUD, "draft": DRAFT, "luck": LUCK, "median": MEDIAN, "opp": OPP, "trend": TREND,
-             "plate_odds": PLATE_ODDS, "purse": PURSE}
+             "plate_odds": PLATE_ODDS, "purse": PURSE, "injury": INJURY}
     if f.type == "fav":
         return R(FAV[f.kind])
     flat = {"outlook": OUTLOOK, "upset": UPSET, "waiver": WAIVER, "projection": PROJ, "standing": STANDING,
@@ -2467,6 +2528,11 @@ def matchup_text(wk, g, mf):
     else:
         ra, rb = wk.rank[a], wk.rank[b]
         add(10, "rank", mu("RANK", MU_RANK), dict(ra=ordinal(ra), rb=ordinal(rb)), [ra, rb, wk.n, sa_, sb_, q(sa_, d), q(sb_, d)], drop=3)
+    hurt = next(((pid_, x, f_) for pid_, f_ in ((a, fa), (b, fb)) for x in f_["list"] if x.type == "injury"), None)
+    if hurt:
+        t = render_fact(wk, hurt[0], hurt[1], hurt[2]["base"])
+        if t:
+            parts.append([12, t, hurt[1].numbers, 0 if brutal else 3])
     for x in fb["list"]:
         if x.type == "optimal" and x.kind == "would_have_won":
             add(13, "bench", mu("BENCH", MU_BENCH), dict(X=B, opt=x.data["opt"]), x.numbers, drop=0 if brutal else 2)
