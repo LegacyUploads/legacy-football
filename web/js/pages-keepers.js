@@ -51,12 +51,14 @@ async function pgKeepers() {
     // everyone on the roster: the top six up front, the rest one click away
     const el = m.players.filter(p => p.eligible), no = m.players.filter(p => !p.eligible);
     const pt = p => p.pts_season != null ? p.pts_season : p.pts;
-    const tr = p => `<tr${p.pts_season != null && p.pts_season - p.pts > 0.05 ? ` data-tip="${esc2(`${f1(p.pts_season)} this season in all, ${f1(p.pts)} of them on this team`)}"` : ""}><td><b>${esc2(p.player)}</b> <span class="small">${esc2(p.pos)}</span></td>${kpCost(p)}<td class="num small">${p.years_kept ? `kept ${p.years_kept}×` : p.drafted ? "" : "undrafted"}</td><td class="num">${f1(pt(p))}</td></tr>`;
-    const nr = p => `<tr class="kp-no"><td>${esc2(p.player)} <span class="small">${esc2(p.pos)}</span></td><td colspan="3" class="small">Can't keep: ${esc2(p.why)}</td></tr>`;
+    const tr = p => `<tr${p.pts_season != null && p.pts_season - p.pts > 0.05 ? ` data-tip="${esc2(`${f1(p.pts_season)} this season in all, ${f1(p.pts)} of them on this team`)}"` : ""}><td class="kp-nm" title="${esc2(`${p.player} ${p.pos}`)}"><b>${esc2(p.player)}</b> <span class="small">${esc2(p.pos)}</span></td>${kpCost(p)}<td class="num small">${p.years_kept ? `kept ${p.years_kept}×` : p.drafted ? "" : "undrafted"}</td><td class="num">${f1(pt(p))}</td></tr>`;
+    const nr = p => `<tr class="kp-no"><td class="kp-nm" title="${esc2(`${p.player} ${p.pos}`)}">${esc2(p.player)} <span class="small">${esc2(p.pos)}</span></td><td colspan="3" class="small kp-why">Can't keep: ${esc2(p.why)}</td></tr>`;
     const more = el.slice(6);
-    return `<div class="kp-card"><div class="kp-h">${mchip(m.manager, {size: 26, primary: "name"})}</div><table class="kp-t"><tbody>${el.slice(0, 6).map(tr).join("")}${no.map(nr).join("")}${
-      el.length || no.length ? "" : `<tr><td class="small">Nobody on the roster</td></tr>`}</tbody></table>${
-      more.length ? `<details class="kp-more"><summary>Show ${more.length} more</summary><table class="kp-t"><tbody>${more.map(tr).join("")}</tbody></table></details>` : ""}</div>`; }).join("")}</div>`,
+    // one table so the extra rows line up with the top six; the columns have set widths so nothing spills out of the card
+    return `<div class="kp-card"><div class="kp-h">${mchip(m.manager, {size: 26, primary: "name"})}</div><table class="kp-t"><colgroup><col><col class="kp-c-cost"><col class="kp-c-kept"><col class="kp-c-pts"></colgroup><tbody>${el.slice(0, 6).map(tr).join("")}</tbody>${
+      more.length ? `<tbody class="kp-more-rows" hidden>${more.map(tr).join("")}</tbody>` : ""}<tbody>${no.map(nr).join("")}${
+      el.length || no.length ? "" : `<tr><td colspan="4" class="small">Nobody on the roster</td></tr>`}</tbody></table>${
+      more.length ? `<button type="button" class="kp-more-btn" data-n="${more.length}" aria-expanded="false">Show ${more.length} more</button>` : ""}</div>`; }).join("")}</div>`,
     {sub: `Everyone on each team's latest ${O.from_season} roster, by ${O.from_season} points (on any team, so a mid-season trade counts in full) and the round he'd cost. ${O.picks_known
       ? "Where that round's pick was traded away, it shows the earlier pick the team would use (hover for why)."
       : "Traded picks aren't saved yet, so these costs don't account for them."}`}) : "";
@@ -95,6 +97,11 @@ async function pgKeepers() {
   return {html: pageHead({eyebrow: "History · Keepers", title: "Keepers", headline, actions: sincePick}) + problems + opts + nextPanel + bySeason + movesPanel + `<div class="two">${best}${mgrs}</div><div class="two">${bargains}${busts}</div>` + most + how,
     after: el => {
       bindSince(el);
+      el.querySelectorAll(".kp-more-btn").forEach(b => b.onclick = () => {
+        const rows = b.closest(".kp-card").querySelector(".kp-more-rows"), open = rows.hidden;
+        rows.hidden = !open; b.setAttribute("aria-expanded", String(open));
+        b.textContent = open ? "Show fewer" : `Show ${b.dataset.n} more`;
+      });
       const s = el.querySelector('[data-seg="kpseason"]'); if (s) s.onclick = e => { const b = e.target.closest("button[data-v]"); if (b) { KP_SEASON = +b.dataset.v; rerender(); } };
       const f = el.querySelector("#kpFetch");
       if (f) f.onclick = async () => {

@@ -7,6 +7,10 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.19.5 (2026-12-20)
+
+- Keeper option cards: set column widths so a long "Can't keep" reason no longer pushes the points into the next card; the extra players open in the same table, so their columns line up with the top six; slightly wider cards so full names fit.
+
 ## 1.19.4 (2026-12-20)
 
 - A keeper moved up a round because his team's pick was traded or two keepers cost the same round now counts down from the round he moved to the next year. Brock Bowers: a 10th moved to a 9th in 2025, so an 8th in 2026 and a 7th in 2027.
