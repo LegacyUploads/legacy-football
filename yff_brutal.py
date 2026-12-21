@@ -52,11 +52,11 @@ JABS = {
         "{n} won a mess of a game, and {o} lost a bigger mess, the only reason this paragraph has a W in it.",
     ],
     "w_lucky": [
-        "{n} went {w}-{l} in the all-play and still won. The schedule is doing all the managing.",
-        "{n}'s {w}-{l} all-play week ended in a W. Frauds love a soft draw.",
+        "{n} would have gone {w}-{l} against every team and still won. The schedule is doing all the managing.",
+        "{n}'s week, worth {w}-{l} against every team, ended in a W. Frauds love a soft draw.",
         "{n} was {w}-{l} against the league and 1-0 against the one team that mattered. Pure theft.",
-        "A {w}-{l} all-play week and a win: {n} should send the schedule a thank-you card.",
-        "{n} went {w}-{l} in the all-play. The record says winner; the all-play says fraud.",
+        "A week worth {w}-{l} against every team and a win: {n} should send the schedule a thank-you card.",
+        "{n} would have gone {w}-{l} against every team. The record says winner; the math says fraud.",
     ],
     "w_weak_opp": [
         "{n} beat a lineup that quit before kickoff. {o} can't even lose with dignity.",
@@ -120,10 +120,10 @@ JABS = {
         "{n} lost by {m}, which is close enough to blame the lineup and too close to blame anything else.",
     ],
     "l_unlucky": [
-        "{n} beat {w} teams in the all-play and lost to the one on the schedule. Choking has a schedule now.",
-        "{n} went {w}-{l} in the all-play and still lost. Being good for one week and losing anyway is a skill.",
-        "{n}'s {w}-{l} all-play week ended in an L, which is exactly how {n}'s seasons go.",
-        "A {w}-{l} all-play week and a loss: {n} found the only opponent who could beat it.",
+        "{n} would have beaten {w} teams and lost to the one on the schedule. Choking has a schedule now.",
+        "{n} would have gone {w}-{l} against every team and still lost. Being good for one week and losing anyway is a skill.",
+        "{n}'s week, worth {w}-{l} against every team, ended in an L, which is exactly how {n}'s seasons go.",
+        "A week worth {w}-{l} against every team and a loss: {n} found the only opponent who could beat it.",
         "{n} would have beaten {w} teams this week and drew the one that didn't care. Typical.",
     ],
     "l_low": [
@@ -350,8 +350,8 @@ JABS = {
 # silver lining (losers): in the brutal voice the lining is just more bad news
 
 ROAST_BUT = {
-    "gotaway": ["But the all-play says {w}-{l}, so this was robbery with a box score.",
-                "But a {w}-{l} all-play week means {n} stole this one and knows it.",
+    "gotaway": ["But {n} would have gone {w}-{l} against every team, so this was robbery with a box score.",
+                "But a week worth {w}-{l} against every team means {n} stole this one and knows it.",
                 "But {n} went {w}-{l} against the league, so the win needs an asterisk the size of the logo."],
     "left": ["But {n} left {left} points on the bench, so even the wins come with lineup crimes.",
              "But {left} points sat unused on {n}'s bench, which is negligence with a W attached.",
@@ -385,7 +385,7 @@ ROAST_BUT = {
 
 ROAST_LINING = {
     "allplay": ["The good news: {n}'s {s} beat {w} teams. The bad news: {n} drew the one that didn't care.",
-                "{n}'s {s} beat {w} teams in the all-play, which only proves {n} can't even lose to the right team.",
+                "{n}'s {s} would have beaten {w} teams, which only proves {n} can't even lose to the right team.",
                 "{n} would have beaten {w} teams with {s} and still found a way to lose. Talent."],
     "rank": ["The good news: {n}'s {s} ranked {rk}. The bad news: none of that counts, and neither does {n}.",
              "{n}'s {s} ranked {rk}, a fine score wasted on a manager who still lost.",
@@ -423,8 +423,8 @@ AWARD_ROAST = {
                 "{ws}-{ls} over {o}, a beating that belongs in the league's crime records."],
     "nail_biter": ["Beat {o} {ws}-{ls}. Both managers should be ashamed it was that close.",
                    "{ws}-{ls} over {o}: a win by {m} in a game neither team deserved."],
-    "deserved_better": ["{s} and a {w}-{l}{tt} all-play mark, still a loss to {o}. Some managers just find a way to lose."],
-    "got_away": ["Beat {o} with {s} on a {w}-{l}{tt} all-play week. A fraudulent W, framed and hung."],
+    "deserved_better": ["{s} and a {w}-{l}{tt} mark against every team, still a loss to {o}. Some managers just find a way to lose."],
+    "got_away": ["Beat {o} with {s} on a week worth {w}-{l}{tt} against every team. A fraudulent W, framed and hung."],
     "self_inflicted": ["Optimal lineup: {opt}. {o} scored {os}. A {by}-point win thrown away by the one person in charge."],
     "benchwarmer": ["{player} ({pos}) scored {pp} on the bench, watching the manager lose the game for him."],
     "upset": ["A {wp} pregame chance ({src}), then beat {o} {ws}-{ls}. {o} choked as the favorite and should hear about it."],
@@ -465,11 +465,11 @@ HEAD_SECOND_ROAST = {
     "plate_repeat": ["{L} keeps {pm}", "{L} hangs on to {pm}, somehow proudly"],
 }
 
-LEDE_TOP = ["{A} put up {s} in Week {w}, a {aw}-{al} all-play week, and buried {B} under it.",
-            "{A} dropped {s} on {B} in Week {w}; the all-play says {aw}-{al}, and {B} says nothing.",
-            "Week {w} belonged to {A}: {s} points, {aw}-{al} in the all-play, and {B} left for dead.",
-            "{A} scored {s} in Week {w}, went {aw}-{al} in the all-play, and {B} drew the short straw and got flattened.",
-            "{A} hung {s} on {B} in Week {w}, a {aw}-{al} all-play week that made {B} look like a bye."]
+LEDE_TOP = ["{A} put up {s} in Week {w}, a week worth {aw}-{al} against every team, and buried {B} under it.",
+            "{A} dropped {s} on {B} in Week {w}; that score would have beaten {aw} teams, and {B} says nothing.",
+            "Week {w} belonged to {A}: {s} points, {aw}-{al} against every team, and {B} left for dead.",
+            "{A} scored {s} in Week {w}, would have gone {aw}-{al} against every team, and {B} drew the short straw and got flattened.",
+            "{A} hung {s} on {B} in Week {w}, a week worth {aw}-{al} against every team that made {B} look like a bye."]
 LEDE_LOWEST = ["Meanwhile {T} scored {s}, dead last of {N}, and gift-wrapped {o} the easiest W of the season.",
                "At the bottom, {T} put up {s}, last of {N}, so {o} didn't win so much as collect.",
                "{T} scored {s}, worst of {N}, a lineup that belonged on the Plate before the games even started.",
@@ -495,19 +495,19 @@ FAV_BAD = ["{p} of {n}'s beloved {team} managed {pp}. Starting a favorite team's
 BLURB_ROAST = {
     "up": ["Up {d} spots on {ppg} a game. The schedule did the climbing.", "Up {d} spots; the soft draw deserves the credit.",
            "Climbed {d} spots on {ppg} a game. Enjoy the view before the drop."],
-    "down": ["Down {d} spots; a {l3}% all-play lately says the slide is earned.", "Fell {d} spots. The roster finally caught up with the record.",
+    "down": ["Down {d} spots; a {l3}% win rate against every team lately says the slide is earned.", "Fell {d} spots. The roster finally caught up with the record.",
              "Down {d}, and {ppg} a game says there's more falling to do."],
-    "top": ["No. 1 with a {ap}% all-play, in a league this weak.", "On top at {rec}; the competition helped a lot."],
+    "top": ["No. 1 with a {ap}% win rate against every team, in a league this weak.", "On top at {rec}; the competition helped a lot."],
     "bottom": ["{ppg} a game, dead last, and fully earned.", "Last at {rec}. The roster and the manager are in total agreement.",
                "{ppg} a game ranks last. The bumper is ready."],
-    "unlucky": ["{rec} on a {ap}% all-play. Decent team, cursed manager.", "{ap}% all-play and still {rec}. Losing is a talent."],
-    "lucky": ["{rec} on a {ap}% all-play. A fraud with a nice record.", "{rec} with a {ap}% all-play; the schedule deserves a cut."],
+    "unlucky": ["{rec} on a {ap}% win rate against every team. Decent team, cursed manager.", "{ap}% win rate against every team and still {rec}. Losing is a talent."],
+    "lucky": ["{rec} on a {ap}% win rate against every team. A fraud with a nice record.", "{rec} with a {ap}% win rate against every team; the schedule deserves a cut."],
     "hot": ["{k} straight wins, mostly over teams that had already quit.", "{k} in a row on {ppg} a game; the opponents fell over."],
     "cold": ["{k} straight losses and no sign of a pulse.", "{k} losses in a row. The bumper is warming up."],
     "steady": ["Stuck at No. {rank}, going nowhere, slowly.", "No. {rank} again; consistently unremarkable."],
-    "any": ["No. {rank} on a {ap}% all-play. Forgettable.", "{ppg} a game at No. {rank}; a team nobody fears.",
+    "any": ["No. {rank} on a {ap}% win rate against every team. Forgettable.", "{ppg} a game at No. {rank}; a team nobody fears.",
             "No. {rank}, {rec}, and not a threat to anyone.", "Filler: {ppg} a game and a {rec} record.",
-            "No. {rank} on {ppg} a game; the league's background noise.", "{ap}% all-play, No. {rank}, zero fear."],
+            "No. {rank} on {ppg} a game; the league's background noise.", "{ap}% win rate against every team, No. {rank}, zero fear."],
 }
 
 # The Game-of-the-Week and matchup write-up openers, by how the game went.
@@ -582,10 +582,10 @@ CHAT = {
     "dud": ["Dud of the week: {dp} gave {n} {dpp}. Cut him, bench him, or apologize to him.",
             "{n} started {dp} and got {dpp} back. Thanks for coming.",
             "Wasted start of the week: {dp}, {dpp} for {n}."],
-    "fraud": ["Fraud of the week: {n} won on a {w}-{l} all-play week. Send the schedule a thank-you card.",
+    "fraud": ["Fraud of the week: {n} won on a week worth {w}-{l} against every team. Send the schedule a thank-you card.",
               "{n} went {w}-{l} against the league and still got a W. Fraud alert.",
-              "Biggest robbery: {n}, a winner at {w}-{l} in the all-play."],
-    "cursed": ["Unluckiest of the week: {n} went {w}-{l} in the all-play and still lost. Some managers just find a way.",
+              "Biggest robbery: {n}, a winner at {w}-{l} against every team."],
+    "cursed": ["Unluckiest of the week: {n} would have gone {w}-{l} against every team and still lost. Some managers just find a way.",
                "{n} beat {w} teams and lost to the only one that counted. Classic."],
     "injury": ["Asterisk of the week: {n} beat {o} after {p} {hurt} mid-game.",
                "{n}'s win comes with an injury report: {o}'s {p} {hurt} mid-game."],

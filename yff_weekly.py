@@ -434,34 +434,34 @@ WHY_ANY = ["{n} scored {s}, {rk} of {N} this week.", "{n}'s week ended at {s}, {
            "{n} put up {s} points, good for {rk} of {N}.", "{n}'s {s} placed {rk} among {N} teams."]
 
 ALLPLAY = {
-    "perfect": {"broadcast": ["{n} went a perfect {w}-0 in the all-play.", "Against the whole league, {n} would have gone {w}-0."],
-                "hype": ["A perfect {w}-0 in the all-play! Nobody was touching {t}.", "{n} posted a perfect {w}-0 all-play week!"],
-                "analyst": ["{n}'s score beat all {w} other teams: a {w}-0 all-play week.", "In the all-play, {n} went a perfect {w}-0."],
-                "roast": ["{n} went {w}-0 in the all-play, which makes everyone else look silly.", "{n}'s {w}-0 all-play week: the rest of the league was just there."]},
+    "perfect": {"broadcast": ["{n} would have gone a perfect {w}-0 against every team.", "Against the whole league, {n} would have gone {w}-0."],
+                "hype": ["A perfect {w}-0 against every team! Nobody was touching {t}.", "{n} would have beaten every team in the league!"],
+                "analyst": ["{n}'s score beat all {w} other teams: a week worth {w}-0 against every team.", "Against every team, {n} went a perfect {w}-0."],
+                "roast": ["{n} would have gone {w}-0 against every team, which makes everyone else look silly.", "{n} would have gone {w}-0 against every team: the rest of the league was just there."]},
     "deserved": {"broadcast": ["Against the full league, {n} would have gone {w}-{l}; that loss deserved better.",
                                "{n} would have beaten {w} of the {N1} other teams. Wrong opponent, wrong week.",
-                               "{n}'s score beat {w} teams in the all-play and still lost."],
-                 "hype": ["{n} went {w}-{l} in the all-play and still took a loss. Unreal.", "{n}'s score beats {w} teams in the all-play. Brutal draw."],
-                 "analyst": ["{n} went {w}-{l} in the all-play; the result says more about the schedule than the team.",
-                             "A {w}-{l} all-play mark makes {n}'s loss one of the unluckier ones of the week."],
-                 "roast": ["{n} went {w}-{l} in the all-play and still took an L. The schedule makers owe {n} a fruit basket.",
+                               "{n}'s score would have beaten {w} teams and still lost."],
+                 "hype": ["{n} would have gone {w}-{l} against every team and still took a loss. Unreal.", "{n}'s score would have beaten {w} teams. Brutal draw."],
+                 "analyst": ["{n} would have gone {w}-{l} against every team; the result says more about the schedule than the team.",
+                             "A {w}-{l} mark against every team makes {n}'s loss one of the unluckier ones of the week."],
+                 "roast": ["{n} would have gone {w}-{l} against every team and still took an L. The schedule makers owe {n} a fruit basket.",
                            "{n} would have beaten {w} teams this week and drew the one that mattered. Classic."]},
-    "gotaway": {"broadcast": ["Against the full league, {n} would have gone just {w}-{l}.", "{n} went only {w}-{l} in the all-play; a win is a win."],
-                "hype": ["{n} went {w}-{l} in the all-play, but the W counts the same!"],
-                "analyst": ["{n} went {w}-{l} in the all-play, so this win came from the matchup, not the score."],
-                "roast": ["{n} went {w}-{l} in the all-play, so call this a win with an asterisk.",
-                          "The all-play has {n} at {w}-{l}. Lucky draw, and everyone knows it."]},
-    "winless": {"broadcast": ["Against the field, {n} went 0-{l}.", "There was no right opponent for {n}: 0-{l} in the all-play."],
-                "hype": ["{n} went 0-{l} in the all-play. Shake it off and reload."],
-                "analyst": ["{n}'s all-play record for the week: 0-{l}."],
-                "roast": ["{n} went 0-{l} in the all-play. There was no right opponent this week.",
-                          "The all-play went 0-{l} for {n}. Every matchup was a bad matchup."]},
-    "normal": {"broadcast": ["{n} went {w}-{l}{tt} in the all-play.", "In the all-play, {n} went {w}-{l}{tt}.",
+    "gotaway": {"broadcast": ["Against the full league, {n} would have gone just {w}-{l}.", "{n} would have gone only {w}-{l} against every team; a win is a win."],
+                "hype": ["{n} would have gone {w}-{l} against every team, but the W counts the same!"],
+                "analyst": ["{n} would have gone {w}-{l} against every team, so this win came from the matchup, not the score."],
+                "roast": ["{n} would have gone {w}-{l} against every team, so call this a win with an asterisk.",
+                          "Against every team, {n} would have gone {w}-{l}. Lucky draw, and everyone knows it."]},
+    "winless": {"broadcast": ["Against the field, {n} went 0-{l}.", "There was no right opponent for {n}: 0-{l} against every team."],
+                "hype": ["{n} would have gone 0-{l} against every team. Shake it off and reload."],
+                "analyst": ["{n}'s record against every team this week: 0-{l}."],
+                "roast": ["{n} would have gone 0-{l} against every team. There was no right opponent this week.",
+                          "{n} would have lost to every team, 0-{l}. Every matchup was a bad matchup."]},
+    "normal": {"broadcast": ["{n} would have gone {w}-{l}{tt} against every team.", "Against every team, {n} went {w}-{l}{tt}.",
                              "Against all {N1} other teams, {n} would have gone {w}-{l}{tt}."],
-               "hype": ["{n} went {w}-{l}{tt} in the all-play this week.", "All-play check for {n}: {w}-{l}{tt}!"],
-               "analyst": ["Against the full league, {n}'s score goes {w}-{l}{tt}.", "{n}'s all-play record for the week was {w}-{l}{tt}.",
-                           "The all-play puts {n} at {w}-{l}{tt}."],
-               "roast": ["{n}'s all-play came out {w}-{l}{tt}. Middle of the road.", "{n} went {w}-{l}{tt} in the all-play, which is as average as it sounds."]},
+               "hype": ["{n} would have gone {w}-{l}{tt} against every team this week.", "Against every team, {n} would have gone {w}-{l}{tt}!"],
+               "analyst": ["Against the full league, {n}'s score goes {w}-{l}{tt}.", "{n}'s record against every team this week was {w}-{l}{tt}.",
+                           "Against every team, {n} would have gone {w}-{l}{tt}."],
+               "roast": ["Against every team, {n} would have gone {w}-{l}{tt}. Middle of the road.", "{n} would have gone {w}-{l}{tt} against every team, which is as average as it sounds."]},
 }
 ODDS = {
     "clinched_l": {"broadcast": ["Results elsewhere still clinched {n} a playoff spot.", "Despite the loss, {t} has clinched a playoff spot.",
@@ -718,7 +718,7 @@ POWER = {"up": {"broadcast": ["{n} climbs from {pr0} to {pr1} in the power ranki
                   "analyst": ["{n}'s power rank moves from {pr0} to {pr1}."], "roast": ["The power rankings drop {n} from {pr0} to {pr1}. Deserved."]}}
 
 BUT = {  # winners: a "but", always with a number (or a count spelled out)
-    "gotaway": ["But the all-play says {w}-{l}.", "But against the full league, {n} was only {w}-{l}."],
+    "gotaway": ["But against every team, {n} would have gone {w}-{l}.", "But against the full league, {n} was only {w}-{l}."],
     "left": ["But {left} points stayed on {n}'s bench.", "But {n}'s bench held {left} more points."],
     "rank": ["But {n}'s {s} ranked only {rk} this week.", "Still, {s} was just the {rk}-best score of the week."],
     "record": ["But at {rec}, there's work left for {n}.", "Still, {rec} isn't where {n} wants to be.", "But {n} is still only {rec}."],
@@ -736,7 +736,7 @@ BUT = {  # winners: a "but", always with a number (or a count spelled out)
             "Still, a blowout and a squeaker count the same in the standings.", "But no win counts for more than 1 in the standings."],
 }
 LINING = {  # losers: a silver lining
-    "allplay": ["The silver lining: {n}'s {s} would have beaten {w} teams.", "On the bright side, {n}'s score beat {w} teams in the all-play."],
+    "allplay": ["The silver lining: {n}'s {s} would have beaten {w} teams.", "On the bright side, {n}'s score would have beaten {w} teams."],
     "rank": ["The silver lining: {n}'s {s} ranked {rk} this week.", "On the bright side, {n}'s {s} was the {rk}-best score of the week."],
     "odds": ["The silver lining: {n}'s playoff odds are still {p1}.", "Good news for {n}: the playoff odds remain {p1}."],
     "record": ["At {rec}, there's no reason for {n} to panic.", "The silver lining: {n} is still {rec}."],
@@ -817,15 +817,15 @@ PURSE = {"alive": {"broadcast": ["{n} is still alive for the {first} first prize
                  "analyst": ["{n}'s payout: {amt} for {place} place."],
                  "roast": ["{n} collects {amt} for {place} place. Somebody Venmo the man."]}}
 AWARD_CONTEXT = {  # 25 words or fewer; two or more phrasings each, so no award repeats another's wording
-    "top_dog": ["{s} against {o}, a {w}-{l}{tt} all-play week.", "Beat the whole field with {s} against {o}.",
+    "top_dog": ["{s} against {o}, a week worth {w}-{l}{tt} against every team.", "Beat the whole field with {s} against {o}.",
                 "{s} topped all {N} teams, and {o} took the loss."],
     "sacko_week": ["{s} against {o}; nobody scored less.", "{s}, the week's low, in a matchup with {o}.",
                    "The week's lowest score: {s} against {o}."],
     "blowout": ["Beat {o} {ws}-{ls}.", "{ws}-{ls} over {o}.", "A {m}-point win over {o}, {ws}-{ls}."],
     "nail_biter": ["Beat {o} by {m}: {ws}-{ls}.", "{ws}-{ls} over {o}, a {m}-point margin.", "Held off {o} {ws}-{ls}."],
-    "deserved_better": ["{s} and a {w}-{l}{tt} all-play mark, still a loss to {o}.",
-                        "A {w}-{l}{tt} all-play week with {s}, and a loss to {o} anyway."],
-    "got_away": ["Beat {o} with {s}, a {w}-{l}{tt} all-play week.", "Only a {w}-{l}{tt} all-play mark with {s}, but {o} scored less."],
+    "deserved_better": ["{s} and a {w}-{l}{tt} mark against every team, still a loss to {o}.",
+                        "A week worth {w}-{l}{tt} against every team with {s}, and a loss to {o} anyway."],
+    "got_away": ["Beat {o} with {s}, a week worth {w}-{l}{tt} against every team.", "Only a {w}-{l}{tt} mark against every team with {s}, but {o} scored less."],
     "self_inflicted": ["Optimal lineup: {opt}. {o} scored {os}. A {by}-point win left on the bench.",
                        "The best lineup on the roster scored {opt}, {by} more than {o}'s {os}."],
     "benchwarmer": ["{player} ({pos}) scored {pp} on the bench.", "{pp} from {player} ({pos}), who never left the bench."],
@@ -2317,7 +2317,7 @@ GOTW_TOP = ["{pa} ({posa}) led {A} with {ppa}, while {pb} ({posb}) paced {B} wit
             "{A} got {ppa} from {pa} ({posa}); {B}'s best was {pb} ({posb}) with {ppb}."]
 GOTW_RANK = ["{A}'s {sa} ranked {ra} of {N} this week; {B}'s {sb} ranked {rb}.",
              "In the weekly scoring, {A} finished {ra} of {N} and {B} {rb}."]
-GOTW_ALLPLAY = ["In the all-play, {A} went {aw}-{al} and {B} went {bw}-{bl}.",
+GOTW_ALLPLAY = ["Against every team, {A} went {aw}-{al} and {B} went {bw}-{bl}.",
                 "Against the whole league, {A} would have gone {aw}-{al} and {B} {bw}-{bl}."]
 GOTW_PROJ = ["Yahoo had projected {pa} for {A} and {pb} for {B}.", "Yahoo's projections were {pa} for {A} and {pb} for {B}."]
 GOTW_STAND = ["The standings now have {A} at {reca} and {B} at {recb}.", "{A} is now {reca} on the season, and {B} is {recb}."]
@@ -2353,32 +2353,137 @@ GOTW_SEEDS = ["{A} came in as the No. {sa} seed, {B} as the No. {sb}.", "The see
 GOTW_MEDIAN = ["The week's median score was {med}, for context.", "For reference, the weekly median was {med}."]
 
 
-# The title game, written up bigger: how the champion got there, the titles, the runner-up's history in finals.
+# The title game, written up bigger and different every year: the storyline picks the opener, the margin picks
+# the result line, and the season's own facts (the star, the road, the seed, the title count, the runner-up's
+# history, this year's meetings, the scoring rank) are shuffled per season, so no two years read alike.
 GOTW_MIN_TITLE, GOTW_MAX_TITLE = 130, 230   # the title game's write-up runs longer than a regular Game of the Week
-TITLE_OPEN = {"broadcast": ["The {season} championship game: {A} against {B}, with the whole season on the line.",
-                             "It all came down to {A} and {B} for the {season} title."],
-              "hype": ["THE {season} TITLE GAME: {A} vs. {B}, winner takes everything!"],
-              "analyst": ["The {season} final matched {A} ({ta}) against {B} ({tb})."],
-              "roast": ["The {season} title game: {A} vs. {B}, two managers who somehow survived the bracket."],
-              "brutal": ["The {season} title game came down to {A} and {B}, proof that the bracket has a sense of humor.",
-                         "For the {season} title it was {A} against {B}, and one of them was always going to embarrass himself on the biggest stage."]}
-TITLE_ROAD = {"broadcast": ["{X}'s road to the title went through {beat}.", "To get here, {X} beat {beat}."],
-              "roast": ["{X} got here by beating {beat}, and none of them will admit it."],
-              "brutal": ["{X} bulldozed {beat} to get here, and none of them will admit it.",
-                         "The road to the title went through {beat}, who are all still looking for the license plate."]}
-TITLE_SEED = {"broadcast": ["{X} went {rec} in the regular season and won it all as the No. {seed} seed."],
-              "roast": ["{X} went {rec} in the regular season as the No. {seed} seed, which tells you how much the regular season matters."],
-              "brutal": ["{X} went {rec} as the No. {seed} seed, so the regular season is officially meaningless.",
-                         "A {rec} regular season and the No. {seed} seed, and somehow a ring: the playoffs are a lottery and {X} bought a ticket."]}
-TITLE_COUNT = {"broadcast": ["The title is {X}'s {kth} in league history."],
-               "roast": ["Title number {k} for {X}, so expect the speech to run long."],
-               "brutal": ["Title number {k} for {X}. The speech will be longer than the season.",
-                          "That's {k} for {X}, and the group chat is about to hear every one of them."]}
-TITLE_FIRST = {"broadcast": ["Never before had {X} won a title."], "roast": ["Never before had {X} won a title, and the celebration will not be subtle."],
-               "brutal": ["First title ever for {X}, and the league will be paying for it in bragging all year."]}
-TITLE_RLOST = {"broadcast": ["{Y} has now lost {k} title games."], "roast": ["{Y} has now lost {k} title games, which is a lot of practice at almost."],
-               "brutal": ["{Y} is now {k} times a loser in the title game, the league's most reliable bridesmaid.",
-                          "That's title-game loss number {k} for {Y}. Some managers just aren't built for the big one."]}
+TT = {
+    "open": {"broadcast": ["The {season} championship game: {A} against {B}, with the whole season on the line.",
+                           "It all came down to {A} and {B} for the {season} title.",
+                           "Two teams left in {season}: {A} and {B}.",
+                           "The {season} season ended where it always does, with one title game: {A} vs. {B}."],
+             "roast": ["The {season} title game: {A} vs. {B}, two managers who somehow survived the bracket.",
+                       "{season}'s final pairing was {A} and {B}, which nobody had in August."],
+             "brutal": ["The {season} title game came down to {A} and {B}, proof that the bracket has a sense of humor.",
+                        "{season}'s final was {A} against {B}, and somebody was about to be humiliated in front of everyone.",
+                        "Of all the teams in {season}, the last two standing were {A} and {B}. Make of that what you will.",
+                        "{A} and {B} for the {season} title: not the final anybody wanted, but the one the league deserved.",
+                        "The {season} championship: {A} vs. {B}, one ring, one victim.",
+                        "A whole season of nonsense in {season}, and it ended with {A} staring down {B}.",
+                        "The {season} final put {A} across from {B}. One of them was about to hear about it for a year."]},
+    "open_new": {"broadcast": ["Two first-time finalists in {season}: {A} and {B}."],
+                 "brutal": ["Neither {A} nor {B} had ever been to a title game before {season}, and it showed.",
+                            "{season} brought a brand-new final: {A} and {B}, two first-timers with shaking hands.",
+                            "First trip to the title game for both {A} and {B} in {season}. Somebody was going to choke on the moment."]},
+    "open_rematch": {"broadcast": ["A rematch of the {prev} final: {A} and {B} met for the title again in {season}."],
+                     "brutal": ["{A} and {B} again, a rerun of the {prev} final that nobody asked for.",
+                                "The {prev} final got a sequel in {season}: {A} vs. {B}, part two.",
+                                "{season}'s title game was a rerun of {prev}: {A} and {B}, back for more."]},
+    "close": {"broadcast": ["{A} held on to beat {B} {sa}-{sb}, a {m}-point finish.", "{A} won it {sa}-{sb}, by just {m}."],
+              "brutal": ["{A} won {sa}-{sb}. A {m}-point margin, which means {B} lost a title on one bad lineup call.",
+                         "{A} survived {sa}-{sb}. {B} was {m} points from a ring and will think about every one of them.",
+                         "It finished {sa}-{sb}, {A} by {m}. {B} found the most painful possible way to lose.",
+                         "{sa}-{sb}. {B} lost the title by {m} points and will be doing the math on that for a decade.",
+                         "{A} {sa}, {B} {sb}. A {m}-point gap: one kicker's extra point, one benched flex, one season gone."]},
+    "mid": {"broadcast": ["{A} beat {B} {sa}-{sb}, a {m}-point win.", "{A} took it {sa}-{sb}, {m} points clear of {B}."],
+            "brutal": ["{A} beat {B} {sa}-{sb}, a {m}-point win that was never really in doubt.",
+                       "The score was {sa}-{sb}. {B} hung around just long enough to make it hurt.",
+                       "{A} {sa}, {B} {sb}: a {m}-point win and a long ride home for {B}.",
+                       "{A} put {sa} on the board, {B} answered with {sb}, and that was that.",
+                       "{A} {sa}, {B} {sb}. Not a blowout, not a thriller, just {B} coming up {m} short when it mattered.",
+                       "{B} kept it to {m} points, {sa}-{sb}, which is the kind of moral victory nobody puts on a trophy.",
+                       "{A} won {sa}-{sb}, and {B} spent the whole fourth quarter refreshing the app for nothing."]},
+    "blowout": {"broadcast": ["{A} ran away from {B}, {sa}-{sb}, a {m}-point win.", "It was never close: {A} {sa}, {B} {sb}."],
+                "brutal": ["{A} beat {B} {sa}-{sb}. A {m}-point beating in a title game is not a loss, it's a public service announcement.",
+                           "{A} {sa}, {B} {sb}. {B} showed up to the biggest game of the year and got beaten by {m}.",
+                           "{A} won by {m}, {sa}-{sb}, and {B} was out of it before the late games.",
+                           "{sa}-{sb}. {A} turned the title game into a {m}-point execution with the whole league watching.",
+                           "{A} {sa}, {B} {sb}. The title game was over before the Sunday night game, and {B} knew it."]},
+    "star": {"broadcast": ["{p} ({pos}) led {A} with {pp}.", "{A}'s best player in the final was {p} ({pos}) with {pp}."],
+             "brutal": ["{p} ({pos}) dropped {pp} for {A}, so the ring really belongs to {p}.",
+                        "{A} can thank {p} ({pos}) and {pp} points; the manager mostly watched.",
+                        "{p} ({pos}) scored {pp} and carried {A} across the line like a sack of laundry.",
+                        "The real champion was {p} ({pos}), with {pp}. {A} just set the lineup."]},
+    "rstar": {"broadcast": ["{p} ({pos}) had {pp} for {B} in a losing effort."],
+              "brutal": ["{p} ({pos}) gave {B} {pp} points and still got stuck with a runner-up season.",
+                         "{B} got {pp} from {p} ({pos}) and wasted every one of them.",
+                         "{p} ({pos}) put up {pp} for {B}, which only proves {B} was the problem."]},
+    "rbench": {"broadcast": ["{B}'s best possible lineup would have scored {opt}, enough to win."],
+               "brutal": ["{B}'s best possible lineup scored {opt}, enough to win the title. The points were on the bench.",
+                          "With the right starters {B} had {opt} points and a ring. Instead {B} had a bad lineup and a long winter.",
+                          "{B} left a title on the bench: the best lineup was worth {opt}."]},
+    "road1": {"broadcast": ["{A} reached the final by beating {o}.", "To get here, {A} beat {o}."],
+              "brutal": ["{A} got here by going through {o}, who is still asking for a recount.",
+                         "The only playoff team {A} had to beat to get here was {o}, and {o} made it easy.",
+                         "{o} was the speed bump on {A}'s way to the final."]},
+    "road2": {"broadcast": ["{A}'s road to the title went through {o1} and {o2}.", "To get here, {A} beat {o1} and then {o2}."],
+              "brutal": ["{A} went through {o1} and then {o2} to get here, and neither of them wants to talk about it.",
+                         "First {o1}, then {o2}: {A} cleared the bracket and left two very quiet group chat members behind.",
+                         "{A} sent {o1} home, then {o2}, then went looking for a third.",
+                         "The bracket gave {A} {o1} and {o2}, and {A} sent both of them home."]},
+    "seed_top": {"broadcast": ["{A} went {rec} in the regular season and won it all as the No. 1 seed."],
+                 "brutal": ["{A} went {rec} and took the No. 1 seed, then actually finished the job. Rare in this league.",
+                            "The No. 1 seed at {rec} and a ring to match: {A} made the rest of the league look like filler.",
+                            "{A} was the best team at {rec} all year and proved it, which is boring but correct."]},
+    "seed_mid": {"broadcast": ["{A} came in at {rec} as the No. {seed} seed."],
+                 "brutal": ["{A} went {rec} as the No. {seed} seed. Good enough, apparently.",
+                            "{A} was the No. {seed} seed at {rec}, solid and unremarkable, right up until the ring.",
+                            "No. {seed} seed, {rec}, and a ring: {A} did just enough every single week."]},
+    "seed_low": {"broadcast": ["{A} went {rec} in the regular season and won it all as the No. {seed} seed."],
+                 "brutal": ["{A} went {rec} as the No. {seed} seed, so the regular season is officially meaningless.",
+                            "A {rec} regular season and the No. {seed} seed, and somehow a ring: the playoffs are a lottery and {A} bought a ticket.",
+                            "{A} was the No. {seed} seed at {rec}. Every manager with a better record should be embarrassed.",
+                            "No. {seed} seed, {rec}, champion. {A} snuck into the playoffs and robbed the place.",
+                            "A {rec} regular season and the No. {seed} seed: {A} was never the favorite, just the last one standing."]},
+    "first": {"broadcast": ["It is the first title for {A}."],
+              "brutal": ["First title ever for {A}, and the league will be paying for it in bragging all year.",
+                         "{A} finally has a ring, after years of being the manager who never wins one.",
+                         "The first title of {A}'s career. The speech has been rehearsed in the mirror for years.",
+                         "{A} is no longer ringless. The rest of the league is no longer at peace."]},
+    "count": {"broadcast": ["The title is {A}'s {kth} in league history."],
+              "brutal": ["Title number {k} for {A}. The speech will be longer than the season.",
+                         "That's {k} for {A}, and the group chat is about to hear every one of them.",
+                         "Ring number {k} for {A}. At some point the rest of the league has to take responsibility.",
+                         "{A} now owns {k} titles, which says as much about the league as it does about {A}."]},
+    "repeat": {"broadcast": ["{A} won in {prev} too: back-to-back titles."],
+               "brutal": ["{A} won in {prev} too. Back-to-back, and the league let it happen.",
+                          "Two straight for {A}, after {prev}. Somebody in this league has to start trying."]},
+    "drought": {"broadcast": ["It is {A}'s first title since {last}."],
+                "brutal": ["{A}'s first title since {last}. Long enough that the old trophy speech needed updating.",
+                           "{A} had not won since {last}, and spent every year since telling people about {last}."]},
+    "rlost": {"broadcast": ["{B} has now lost {k} title games."],
+              "brutal": ["{B} is now {k} times a runner-up in the title game, the league's most reliable bridesmaid.",
+                         "That's title-game loss number {k} for {B}. Some managers just aren't built for the big one.",
+                         "{B} has now lost {k} finals. At this point it's a tradition.",
+                         "{B} has lost {k} title games now. Close enough to see the trophy, every time."]},
+    "rfirst": {"broadcast": ["It was {B}'s first title game."],
+               "brutal": ["It was {B}'s first title game, and it looked like it.",
+                          "First final ever for {B}, and the moment was clearly too big.",
+                          "{B} made a title game for the first time and treated it like a practice round."]},
+    "rchamp": {"broadcast": ["{B} already has {k} titles from other years."],
+               "brutal": ["{B} has {k} rings already, which will not help at all.",
+                          "{B} still has {k} old titles to polish. None of them are from {season}."]},
+    "reg_bwon": {"broadcast": ["{B} beat {A} in Week {w1} of the regular season."],
+                 "brutal": ["{B} beat {A} back in Week {w1}, which turned out to be worth exactly nothing.",
+                            "{B} won the Week {w1} meeting and should have framed that one, because it was the last win over {A} that counted.",
+                            "Back in Week {w1}, {B} beat {A}. Nobody will remember that, least of all {A}.",
+                            "{B} won their Week {w1} game, then lost the only one anybody cares about."]},
+    "reg_awon": {"broadcast": ["{A} also beat {B} in Week {w1} of the regular season."],
+                 "brutal": ["{A} beat {B} in Week {w1} too, so this was less a final than a reminder.",
+                            "{A} had already beaten {B} in Week {w1}. {B} learned nothing.",
+                            "{A} handled {B} in Week {w1} as well. Same matchup, bigger stage, same result."]},
+    "reg_split": {"broadcast": ["They split their regular-season meetings."],
+                  "brutal": ["They split the regular-season games, so the title game was the tiebreaker, and {B} lost it."]},
+    "pf_top": {"broadcast": ["{A} scored the most points in the regular season."],
+               "brutal": ["{A} led the league in points in the regular season, so for once the best team won.",
+                          "Most points in the regular season and the title: {A} left no room for excuses from anybody."]},
+    "pf_low": {"broadcast": ["{A} scored only the {kth}-most points in the regular season."],
+               "brutal": ["{A} had just the {kth}-most points in the regular season. A champion by technicality.",
+                          "{kth} in points during the regular season, first when it counted: {A} timed it perfectly and knows it."]},
+    "upset": {"broadcast": ["Before kickoff, {A} had only a {wp} chance to win the game."],
+              "brutal": ["Before kickoff {A} had a {wp} chance to win this game. The math has been fired.",
+                         "{A} won the title game with a {wp} chance going in. Somebody check the math."]},
+}
 
 
 def _titles_of(wk, pid, upto):
@@ -2404,6 +2509,152 @@ def _finals_lost(wk, pid, upto):
     return out
 
 
+def title_text(wk, g, mf):
+    """The title game's write-up: an opener picked by the storyline, a result line picked by the margin, then
+    this season's own facts in a per-season shuffled order and amount, and a joke on each side. 130-230 words."""
+    a, b = (g["a"], g["b"]) if g["ap"] > g["bp"] else (g["b"], g["a"])
+    fa, fb = mf[a], mf[b]
+    A, B = wk.name(a), wk.name(b)
+    d = wk.dec(g)
+    sa_, sb_ = max(g["ap"], g["bp"]), min(g["ap"], g["bp"])
+    m = dgap(sa_, sb_, d)
+    v, sv, yr = wk.voice, wk.sv, wk.season
+    rng = random.Random(f"title-{yr}-{wk.tone}")
+    kw = dict(A=A, B=B, sa=num(sa_, d), sb=num(sb_, d), m=num(m, d), season=yr)
+
+    def line(fam, extra, nums):
+        """This tone's phrasings, started at a different one each season (so back-to-back years differ)."""
+        k = dict(kw, **extra)
+        opts = v.options(TT[fam])
+        if not opts:
+            return None
+        start = (yr + sum(map(ord, fam))) % len(opts)
+        for i in range(len(opts)):
+            t = _fmt(opts[(start + i) % len(opts)], **k)
+            if t and v.book.claim(an_fix(t)):
+                return t, list(nums)
+        return None
+
+    # who has been here before
+    finals = {y: wk.lg.season(y).title_game() for y in wk.lg.years if y < yr}
+    met = [y for y, tg in finals.items() if tg and {tg["a"], tg["b"]} == {a, b}]
+    been = lambda pid: any(tg and pid in (tg["a"], tg["b"]) for tg in finals.values())
+    if met:
+        head = [line("open_rematch", dict(prev=max(met)), [yr, max(met)])]
+    elif not been(a) and not been(b) and rng.random() < 0.7:
+        head = [line("open_new", {}, [yr])]
+    else:
+        head = [line("open", {}, [yr])]
+    fam = "close" if m < 6 else "blowout" if m >= 30 else "mid"
+    head.append(line(fam, {}, [sa_, sb_, m]))
+
+    mid = []
+    if fa.get("top"):
+        p_ = fa["top"].data["p"]
+        mid.append(line("star", dict(p=p_["name"], pos=posf(p_["pos"]), pp=num(p_["pts"])), [p_["pts"]]))
+    bench = next((x for x in fb["list"] if x.type == "optimal" and x.kind == "would_have_won"), None)
+    if bench:
+        mid.append(line("rbench", dict(opt=bench.data["opt"]), bench.numbers))
+    elif fb.get("top"):
+        p_ = fb["top"].data["p"]
+        mid.append(line("rstar", dict(p=p_["name"], pos=posf(p_["pos"]), pp=num(p_["pts"])), [p_["pts"]]))
+    road = sorted((x for x in sv.games if x["type"] == "playoffs" and x["week"] < g["week"] and a in (x["a"], x["b"])
+                   and S.side(x, a)[0] > S.side(x, a)[2]), key=lambda x: x["week"])
+    opps = [wk.name(S.side(x, a)[1]) for x in road]
+    if len(opps) == 1:
+        mid.append(line("road1", dict(o=opps[0]), []))
+    elif len(opps) == 2:
+        mid.append(line("road2", dict(o1=opps[0], o2=opps[1]), []))
+    sf = sv.seeds_final()
+    st = sv.standings(sv.reg_weeks)
+    if sf.get(a) and a in st:
+        rec, seed = st[a]["record"], sf[a]
+        fam = "seed_top" if seed == 1 else "seed_low" if seed >= 4 else "seed_mid"
+        mid.append(line(fam, dict(rec=rec_str(rec), seed=seed), rec_nums(rec) + [seed]))
+    won = _titles_of(wk, a, yr)
+    prev_won = [y for y in won if y < yr]
+    if len(won) == 1:
+        mid.append(line("first", {}, []))
+    elif won:
+        opts = [line("count", dict(k=len(won), kth=ordinal(len(won))), [len(won)])]
+        if prev_won and prev_won[-1] == yr - 1:
+            opts.append(line("repeat", dict(prev=yr - 1), [yr - 1]))
+        elif prev_won and yr - prev_won[-1] >= 3:
+            opts.append(line("drought", dict(last=prev_won[-1]), [prev_won[-1]]))
+        opts = [o for o in opts if o]
+        if opts:
+            mid.append(rng.choice(opts))
+    lost = _finals_lost(wk, b, yr)
+    r_titles = _titles_of(wk, b, yr - 1)
+    if lost >= 2:
+        mid.append(line("rlost", dict(k=lost), [lost]))
+    elif not been(b):
+        mid.append(line("rfirst", {}, []))
+    elif r_titles:
+        mid.append(line("rchamp", dict(k=len(r_titles)), [len(r_titles)]))
+    meet = [x for x in sv.games if x["type"] == "regular" and {x["a"], x["b"]} == {a, b} and x["ap"] != x["bp"]]
+    if meet:
+        aw = [x for x in meet if S.side(x, a)[0] > S.side(x, a)[2]]
+        bw = [x for x in meet if x not in aw]
+        if aw and bw:
+            mid.append(line("reg_split", {}, []))
+        elif bw:
+            mid.append(line("reg_bwon", dict(w1=bw[-1]["week"]), [bw[-1]["week"]]))
+        else:
+            mid.append(line("reg_awon", dict(w1=aw[-1]["week"]), [aw[-1]["week"]]))
+    if a in st:
+        order = sorted(st, key=lambda p: -st[p]["pf"])
+        rk = order.index(a) + 1
+        if rk == 1:
+            mid.append(line("pf_top", {}, []))
+        elif rk >= 4:
+            mid.append(line("pf_low", dict(kth=ordinal(rk)), [rk]))
+    up = next((x for x in fa["list"] if x.type == "upset"), None)
+    if up:
+        mid.append(line("upset", dict(wp=up.data["wp"]), up.numbers))
+    hh = wk.lg.h2h(a, b, (yr, wk.week))
+    run_k, run_dir = 0, None
+    if hh["streak"] and hh["streak"][0] in "WL" and int(hh["streak"][1:]) >= 2:
+        run_k, run_dir = int(hh["streak"][1:]), hh["streak"][0]
+    series = v.pick("gotw-series", h2h_options(wk, A, B, hh["record"], run_k, run_dir) + gotw_series(A, B, hh["record"]), "title")
+    if series:
+        mid.append((series, rec_nums(hh["record"]) + [run_k, sum(hh["record"].values())]))
+
+    head = [x for x in head if x]
+    mid = [x for x in mid if x]
+    rng.shuffle(mid)
+    tail = []
+    if wk.kit:
+        pools = [("runner_up", b, a), ("champion", a, b)]
+        rng.shuffle(pools)
+        for pool, who, opp in pools:
+            lines = wk.kit.JABS.get(pool) or []
+            for i in range(len(lines)):
+                n_ = (yr * 5 + (pool == "champion") * 3 + i) % len(lines)   # a different joke each season
+                jid = f"{pool}.{n_}"
+                t = _fmt(lines[n_], n=wk.name(who), o=wk.name(opp))
+                if jid in wk.jokes or not t or wk.banned_hit([a, b], t) or not wk.book.claim(an_fix(t)):
+                    continue
+                wk.jokes.add(jid)
+                tail.append((t, [int(x) for x in re.findall(r"\d+", re.sub(r"\{\w+\}", " ", lines[n_]))]))
+                break
+    target = rng.randint(GOTW_MIN_TITLE + 20, GOTW_MAX_TITLE - 25)
+    body = list(head)
+    words = lambda xs: wc(" ".join(t for t, _ in xs))
+    for x in mid:
+        if words(body + tail) >= target:
+            v.release(x[0])
+            continue
+        body.append(x)
+    # one side's joke may go if it's long; the middle shrinks before that
+    while words(body + tail) > GOTW_MAX_TITLE and len(body) > 2:
+        v.release(body.pop()[0])
+    while words(body + tail) > GOTW_MAX_TITLE and tail:
+        v.release(tail.pop()[0])
+    out = body + tail
+    return " ".join(t for t, _ in out), [n for _, ns in out for n in ns]
+
+
 def gotw_text(wk, g, mf):
     """90-150 words on the Game of the Week: result, who carried it, what it means, what's next. Every
     sentence stands alone, the winner's score comes first, and no phrasing repeats the rest of the recap."""
@@ -2423,8 +2674,10 @@ def gotw_text(wk, g, mf):
         if t:
             parts.append([slot, t, nums, drop])
         return t
-    final = g["type"] == "playoffs" and wk.sv.round_label(g) == "Final" and sa_ != sb_
-    add(0, "open", TITLE_OPEN if final else GOTW_OPEN, dict(season=wk.season), [wk.season] if final else [])
+    final = False
+    if g["type"] == "playoffs" and wk.sv.round_label(g) == "Final" and sa_ != sb_:
+        return title_text(wk, g, mf)
+    add(0, "open", GOTW_OPEN, {}, [])
     if sa_ == sb_:
         add(1, "tie", GOTW_TIE, {}, [sa_, q(sa_, d)])
     else:
@@ -2482,29 +2735,6 @@ def gotw_text(wk, g, mf):
         who, g2 = (a, g_a) if g_a else (b, g_b)
         add(90, "next1", GOTW_NEXT1, dict(A=wk.name(who), X=wk.name(S.side(g2, who)[1])), [])
 
-    if final:   # the title game: the biggest write-up of the year
-        sv = wk.sv
-        road = sorted((x for x in sv.games if x["type"] == "playoffs" and x["week"] < g["week"] and a in (x["a"], x["b"])
-                       and S.side(x, a)[0] > S.side(x, a)[2]), key=lambda x: x["week"])
-        if road:
-            add(23, "road", TITLE_ROAD, dict(X=A, beat=and_join([wk.name(S.side(x, a)[1]) for x in road])), [], drop=2)
-        sf = sv.seeds_final()
-        if sf.get(a) and a in sv.standings(sv.reg_weeks):
-            rec = sv.standings(sv.reg_weeks)[a]["record"]
-            add(24, "seed", TITLE_SEED, dict(X=A, rec=rec_str(rec), seed=sf[a]), rec_nums(rec) + [sf[a]], drop=1)
-        won = _titles_of(wk, a, wk.season)
-        if len(won) == 1:
-            add(25, "titles", TITLE_FIRST, dict(X=A), [], drop=1)
-        elif won:
-            add(25, "titles", TITLE_COUNT, dict(X=A, k=len(won), kth=ordinal(len(won))), [len(won)], drop=1)
-        lost = _finals_lost(wk, b, wk.season)
-        if lost >= 2:
-            add(26, "rlost", TITLE_RLOST, dict(Y=B, k=lost), [lost], drop=2)
-        if wk.kit:
-            for pool, who, opp in (("runner_up", b, a), ("champion", a, b)):
-                j = pick_jab(wk, pool, f"gotw-{who}", {"n": wk.name(who), "o": wk.name(opp)}, [], pids=[a, b])
-                if j:
-                    parts.append([86 + (pool == "champion"), j.text, j.numbers, 0])
     if wk.kit:
         j = pick_jab(wk, "gotw", "gotw", {}, [], pids=[a, b])
         if j:
@@ -2993,13 +3223,13 @@ def headline(wk, awards, mf, target, belt_change, ceremony):
     return head, f"{'b-' if wk.tone == 'brutal' else 'r-' if wk.tone == 'roast' else 'f-' if roast else ''}{kind}.{idx}", hn + [wk.week]
 
 
-LEDE_TOP = {"broadcast": ["{A} owned Week {w}, posting {s} points and a {aw}-{al} all-play mark against {B}.",
+LEDE_TOP = {"broadcast": ["{A} owned Week {w}, posting {s} points against {B}, a score that would have gone {aw}-{al} against every team.",
                           "Week {w} belonged to {A}, whose {s} topped the league and beat {B}.",
                           "Nobody scored more in Week {w} than {A}, who put up {s} against {B}."],
-            "hype": ["WEEK {w} WAS ALL {AU}: {s} points and a {aw}-{al} all-play week!", "{A} lit up Week {w} with {s} points against {B}!"],
-            "analyst": ["Week {w}'s top score was {A}'s {s} ({aw}-{al} all-play) against {B}.",
-                        "{A} led Week {w} with {s} points against {B}, a {aw}-{al} all-play result."],
-            "roast": ["{A} put up {s} in Week {w}, a {aw}-{al} all-play week, so brace for the victory lap.",
+            "hype": ["WEEK {w} WAS ALL {AU}: {s} points and a week worth {aw}-{al} against every team!", "{A} lit up Week {w} with {s} points against {B}!"],
+            "analyst": ["Week {w}'s top score was {A}'s {s} against {B}, good for {aw}-{al} against every team.",
+                        "{A} led Week {w} with {s} points against {B}, a {aw}-{al} result against every team."],
+            "roast": ["{A} put up {s} in Week {w}, a week worth {aw}-{al} against every team, so brace for the victory lap.",
                       "{A} scored {s} against {B} in Week {w}, and the group chat will hear about it all week."]}
 LEDE_LOWEST = {"broadcast": ["At the other end, {T} managed {s} in a loss to {o}, the week's lowest score.",
                              "{T} had the rough afternoon: {s} points, the week's low, and a loss to {o}."],

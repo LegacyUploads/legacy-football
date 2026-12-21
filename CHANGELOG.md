@@ -7,6 +7,13 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.27.0 (2026-12-21)
+
+- Every season's title game write-up is now its own story instead of one template. The opener depends on the storyline (two first-time finalists, a rematch of an earlier final, or a regular final). The result line depends on the margin (nail-biter, normal win, blowout). Then the season's own facts are mixed in, in a different order and amount each year: how the champion got through the bracket, the seed and record (a No. 1 seed gets different jokes than a No. 5 seed), first title, title count, back-to-back titles or the first title in years, the runner-up's history in finals, how their regular-season games went, where the champion ranked in points, and the all-time series. Lines and closing jokes rotate by season, so back-to-back years never read the same.
+- The title write-up no longer repeats itself (no separate "X is the champion" and "X wins the title" lines on top of the opener), and it drops the weekly score rank, the record against every team, and Yahoo's projections, which didn't say anything about a final.
+- Removed "who are all still looking for the license plate" from the title write-up; it was about last place, not the teams the champion beat.
+- Write-ups no longer say "all-play". They spell it out: "would have gone 9-2 against every team", "a 62% win rate against every team".
+
 ## 1.26.0 (2026-12-21)
 
 - Fixed: Yahoo marks the third-place game (and the fifth-place game) as a playoff game, so in the title week the app could treat it as a second title game. In 2020 the Game of the Week said Joe won the title off the third-place game. Those games are now labeled as placement games everywhere (bracket, write-ups), and only the real final counts as the title game.
