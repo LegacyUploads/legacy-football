@@ -7,6 +7,10 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.23.1 (2026-12-21)
+
+- Running jokes are premises: once running_jokes_remix.json has a manager, his lines are never shown as typed; only the jokes written from them are, and only premises with jokes take turns. Each time a premise comes back it uses a different joke.
+
 ## 1.23.0 (2026-12-21)
 
 - Running joke rewrites: an optional running_jokes_remix.json in the app folder holds funny rewrites of each manager's running jokes. When a joke comes up, the write-ups use one of its rewrites (a different one each time it comes around) instead of the joke as typed. Jokes without rewrites still show as typed.
