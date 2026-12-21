@@ -73,6 +73,22 @@ class Parse(unittest.TestCase):
         self.assertIsNone(N.hurt_mid_game(news, {"name": "DK Metcalf", "nfl": "Pit", "pos": "WR"}, end, end + datetime.timedelta(days=1)))
 
 
+class Refetch(unittest.TestCase):
+    def test_news_fetched_before_the_window_closed_is_fetched_again(self):
+        lg = support.ensure_rosters()
+        s = next(x for x in lg.h["seasons"] if int(x["season"]) == 2026)
+        lk = s["league_key"]
+        last = max(w for w, _ in yff_rosters.season_team_weeks(lg.h, s))
+        old = yff_rosters.CACHE.extra(lk, "injury_news")
+        try:
+            base = {"start": "2026-12-10T05:00:00+00:00", "end": "2026-12-18T05:00:00+00:00", "items": []}
+            yff_rosters.CACHE.put_extra(lk, "injury_news", {str(last): {**base, "fetched": "2026-12-16T03:00:00+00:00"},
+                                                             str(last - 1): {**base, "fetched": "2026-12-19T03:00:00+00:00"}})
+            self.assertEqual(yff_rosters.news_weeks_needed(lg.h, s), [last])
+        finally:
+            yff_rosters.CACHE.put_extra(lk, "injury_news", old)
+
+
 class InTheWeekly(unittest.TestCase):
     def test_a_hurt_starter_shows_up_and_the_numbers_check(self):
         lg = support.ensure_rosters()

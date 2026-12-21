@@ -7,6 +7,10 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.24.1 (2026-12-21)
+
+- Injury news fetched before a week's news window closed (two days after its last game) is fetched again on the next Update, so a Monday-night injury reported on Tuesday still makes the recap.
+
 ## 1.24.0 (2026-12-21)
 
 - Injuries in the write-ups, from NBC Sports' Rotoworld player news (the injury list at nbcsports.com/fantasy/football/player-news). When a starter got hurt during the game ("left Sunday's game with a knee injury and did not return"):

@@ -354,10 +354,17 @@ def plan(history, league_key, scope):
 
 
 def news_weeks_needed(history, s):
-    """The season's latest final weeks (the last two) with no injury news checked yet."""
+    """The season's latest final weeks (the last two) with no injury news yet, or news fetched before the week's news
+    window closed (two days after its last game), so a Monday-night injury reported Tuesday still gets in."""
     have = CACHE.extra(s["league_key"], "injury_news") or {}
     weeks = sorted({w for w, _ in season_team_weeks(history, s)})[-2:]
-    return [w for w in weeks if str(w) not in have]
+
+    def stale(x):
+        try:
+            return not x.get("skipped") and datetime.datetime.fromisoformat(x["fetched"]) < datetime.datetime.fromisoformat(x["end"])
+        except (KeyError, TypeError, ValueError):
+            return False
+    return [w for w in weeks if str(w) not in have or stale(have[str(w)])]
 
 
 # --------------------------------------------------------------------------- the background job
@@ -492,7 +499,7 @@ class DownloadJob:
         if want:
             items, complete = yff_news.collect(min(s for s, _ in want.values()))
             for w, (start, end) in want.items():
-                have[w] = {"start": start.isoformat(), "end": end.isoformat(), "complete": complete,
+                have[w] = {"start": start.isoformat(), "end": end.isoformat(), "complete": complete, "fetched": now.isoformat(),
                            "items": [x for x in items if (yff_news.when(x) and start <= yff_news.when(x) <= end)]}
         CACHE.put_extra(lk, "injury_news", have)
 
