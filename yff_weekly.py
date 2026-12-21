@@ -2016,6 +2016,86 @@ def strip_owner(text, owner):
     return text
 
 
+NAME_SAFE = {"Week", "Weeks", "Yahoo", "Plate", "Belt", "Game", "The", "Elo", "Coming", "Next", "Up", "Classic", "Same",
+             "Monday", "Sunday", "Thursday", "Saturday", "Tuesday", "Wednesday", "Friday", "Final", "Records", "Brace",
+             "Somebody", "Bold", "Scoreboard", "But", "And", "Another", "Losing", "Winning", "Not", "Even", "Good", "Luck"}
+NAME_KEEP = 1   # a name is written out this many times in a paragraph; later mentions become he/him/his where it reads safely
+_OBJ_BEFORE = re.compile(r"(?:\b(?:to|for|against|beat|beats|over|with|from|by|on|at|past|about|of|than|behind|ahead of|"
+                         r"handed|gave|cost|left|warn|tell|buried|flattened|crushed|edged|topped|outscored|hit|send|sends)\s+)$", re.I)
+_SUBJ_BEFORE = re.compile(r"(?:(?:,|;|:)\s+(?:and|but|so)\s+|\band\s+|\bbut\s+|;\s+|:\s+|\bso\s+|\bwhile\s+|\bwhen\s+|, which\s+|^\W*(?:But|And|So|Still|Now|Then|Yes|Somehow|Meanwhile),?\s+)$")
+_PAST = re.compile(r"^(?:[a-z]+ed|won|lost|left|beat|got|had|went|took|put|scored|made|ran|fell|kept|came|gave|set|hit|drew|threw|"
+                   r"started|benched|finished|still|never|also|just|only|already)\b")
+
+
+def name_swaps(text, name, others=(), plural=None):
+    """Where a manager's name can become his/him/he (their/them/they for a pair like "Matt & Tom"): every mention after
+    the first NAME_KEEP, where it reads unambiguously: possessives, objects, and subjects at the start of a sentence
+    or after "and"/"but". Not when a player or another manager could be the "he". [(start, end, new text)]."""
+    if not text or not name:
+        return []
+    plural = (" & " in name or " and " in name) if plural is None else plural
+    pr = {"pos": "their" if plural else "his", "obj": "them" if plural else "him", "sub": "they" if plural else "he"}
+    others = [o for o in others if o and o != name and name not in o]
+    bounds = [0] + [m.end() for m in re.finditer(r"(?<=[.!?])\s+", text)] + [len(text) + 1]
+    spans = list(zip(bounds, bounds[1:]))
+
+    def led_by_other(s):
+        """The sentence opens with someone else (a player or another manager), so a he/his after it could be them."""
+        s = s.lstrip(' "“(')
+        if not s or s.startswith(name):
+            return False
+        if any(s.startswith(o) for o in others):
+            return True
+        lead = re.match(r"([A-Z][\w'’.-]*)((?:\s+[A-Z][\w'’.-]*)+)?", s)
+        # a player: two or more capitalized words up front ("Cole Bennett was..."), not "In Week 2" or "The Plate"
+        return bool(lead and lead.group(2)) and lead.group(1) not in NAME_SAFE | {"In", "On", "At", "A", "An", "By", "For", "After", "With", "From", "To"}
+    pat = re.compile(r"(?<![\w&])" + re.escape(name) + r"(?![\w&])('s)?")
+    out, seen = [], 0
+    for m in pat.finditer(text):
+        seen += 1
+        if seen <= NAME_KEEP:
+            continue
+        k = next(i for i, (x, y) in enumerate(spans) if x <= m.start() < y)
+        s0 = spans[k][0]
+        sent = text[s0:spans[k][1]]
+        prev = text[spans[k - 1][0]:spans[k - 1][1]] if k else ""
+        before, after = text[s0:m.start()], text[m.end():spans[k][1]].lstrip()
+        start = not before.strip() or before.rstrip().endswith(('"', "“"))
+        other_here = (not start and (led_by_other(sent) or (led_by_other(prev) and name not in before))) or any(o in before for o in others)
+        if (start and led_by_other(prev)) or other_here or after.startswith((", who", "who ")):
+            continue   # someone else could be "he" here
+        cap = (lambda w: w[:1].upper() + w[1:]) if start else (lambda w: w)
+        new = None
+        if m.group(1):
+            new = cap(pr["pos"])
+        elif start or _SUBJ_BEFORE.search(before):
+            nxt = after.split(" ", 1)[0].lower() if after else ""
+            if nxt.startswith(("'", "’")) or not nxt[:1].isalpha() or nxt in ("vs.", "vs", "and", "or", "&", "versus"):
+                continue
+            if plural and not _PAST.match(nxt):
+                continue   # "they is" never: only a past-tense verb after "they"
+            new = cap(pr["sub"])
+        elif _OBJ_BEFORE.search(before) and (not after or after[:1] in ".,;:!?" or re.match(r"[−-]?\d", after) or after.split(" ", 1)[0].lower() in
+                                             ("and", "but", "in", "by", "for", "with", "again", "anyway", "twice", "all-time", "this", "last", "week")):
+            new = pr["obj"]
+        if new:
+            out.append((m.start(), m.end(), new))
+    return out
+
+
+def apply_swaps(text, swaps, offset=0):
+    for a, b, new in sorted(swaps, reverse=True):
+        a, b = a - offset, b - offset
+        if 0 <= a and b <= len(text):
+            text = text[:a] + new + text[b:]
+    return text
+
+
+def vary_names(text, name, others=(), plural=None):
+    """The text with the manager's name thinned out (see name_swaps)."""
+    return apply_swaps(text, name_swaps(text, name, others, plural))
+
+
 def compose_paragraph(wk, pid, facts, type_counts):
     """The result, why, 2-3 facts chosen by weight (capped per type per week) placed in narrative order, a 'but'
     or silver lining, and the next game: 60-110 words, no phrasing used twice in the recap."""
@@ -2956,6 +3036,16 @@ def build_weekly(lg, season, week=None, tone=DEFAULT_TONE):
     managers = {}
     for pid in order:
         text, used, unused = compose_paragraph(wk, pid, mf[pid], type_counts)
+        # the name written out a couple of times, then he/his where that reads clearly; each fact's text follows suit
+        sw = name_swaps(text, wk.name(pid), [wk.name(p_) for p_ in mf])
+        while sw and wc(apply_swaps(text, sw)) < MIN_WORDS:   # a two-word name shortens the paragraph: keep the minimum
+            sw.pop()
+        if sw:
+            for f_ in used:
+                i = text.find(f_.text) if f_.text else -1
+                if i >= 0:
+                    f_.text = apply_swaps(f_.text, [x for x in sw if i <= x[0] and x[1] <= i + len(f_.text)], offset=i)
+            text = apply_swaps(text, sw)
         pool = [x for f in used for x in f.numbers]
         checks.append((f"managers[{pid}].paragraph", text, pool))
         f = mf[pid]

@@ -7,6 +7,11 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.25.1 (2026-12-21)
+
+- Manager write-ups say the manager's name about half as often: after the first mention it becomes he/his/him (they/their/them for a pair like Matt & Tom) wherever that reads clearly, and stays the name where a player or another manager could be the "he". Paragraphs never drop below their minimum length doing it.
+- Fixed: Brutal bench jokes put the bench player's name where the points belong ("Jordan Foster points on Sam's bench").
+
 ## 1.25.0 (2026-12-21)
 
 - Copy for group chat is all trash talk in the Brutal and Trash talk voices: the headline, every score with a jab at the loser, then a Wall of Shame (top score, lowest score, biggest beatdown, lineup crime of the week, dud of the week, fraud of the week, unluckiest, injury asterisk), the Plate watch and a sign-off. Every number is checked like the rest of the recap. The other voices keep the plain summary.
