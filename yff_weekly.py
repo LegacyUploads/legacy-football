@@ -3577,7 +3577,27 @@ def group_chat(wk, mf, gotw):
     if wk.tone not in CHAT_TONES:
         return []
     v, out = wk.voice, []
-    out.append((f"THE LEGACY LEDGER, WEEK {wk.week} ({wk.season})", [wk.week, wk.season]))
+    sv = wk.sv
+    # after the regular season the message is about the playoffs only: the bracket games and the teams still in it
+    # (placement games, consolation games and teams already out are left out)
+    po = wk.week > sv.reg_weeks
+    live_games, live, byes = list(wk.games), set(mf), []
+    if po:
+        live_games = [g for g in wk.games if g["type"] == "playoffs"
+                      and sv.round_label(g) not in ("Third-place game", "Fifth-place game")]
+        live = {p for g in live_games for p in (g["a"], g["b"])}
+        out_before = {(x["b"] if x["ap"] > x["bp"] else x["a"]) for x in sv.games
+                      if x["type"] == "playoffs" and x["week"] < wk.week and x["ap"] != x["bp"]}
+        teams = sv.playoff_teams_actual()
+        if not any(x["type"] == "playoffs" and x["week"] < wk.week for x in sv.games):
+            byes = sorted((p for p in teams if p not in live and p not in out_before), key=wk.name)
+        if not live_games:
+            return []
+    rounds = sorted({sv.round_label(g) for g in live_games}) if po else []
+    head = f"THE LEGACY LEDGER, WEEK {wk.week} ({wk.season})"
+    if rounds:
+        head += ": " + " & ".join(r.upper() + ("S" if r != "Final" else "") for r in rounds)
+    out.append((head, [wk.week, wk.season]))
     tg = next((g for g in wk.games if g["type"] == "playoffs" and wk.sv.round_label(g) == "Final" and g["ap"] != g["bp"]), None)
     if tg:
         c, r_ = (tg["a"], tg["b"]) if tg["ap"] > tg["bp"] else (tg["b"], tg["a"])
@@ -3585,14 +3605,19 @@ def group_chat(wk, mf, gotw):
         verb = "WIN" if " & " in wk.name(c) or " and " in wk.name(c) else "WINS"
         out.append((f"{wk.name(c).upper()} {verb} THE {wk.season} TITLE, beating {wk.name(r_)} {num(wk.score[c], d)}-{num(wk.score[r_], d)}.",
                     [wk.season, tg["ap"], tg["bp"]]))
-    games = sorted(wk.games, key=lambda g: (g is not tg, -abs(g["ap"] - g["bp"])))
+    games = sorted(live_games, key=lambda g: (g is not tg, -abs(g["ap"] - g["bp"])))
     for g in games:
         d = wk.dec(g)
         win, lose = (g["a"], g["b"]) if g["ap"] >= g["bp"] else (g["b"], g["a"])
         line = f"{wk.name(win)} {num(wk.score[win], d)} - {wk.name(lose)} {num(wk.score[lose], d)}"
+        if po:
+            line = sv.round_label(g) + ": " + line
         nums = [g["ap"], g["bp"]]
         if g["ap"] != g["bp"] and lose in mf:
-            for pool in _primary_pools(wk, lose, mf[lose]):
+            pools = _primary_pools(wk, lose, mf[lose])
+            if po and g is not tg:   # a playoff loss: elimination jokes, not regular-season ones
+                pools = [x for x in pools if x in ("l_blowout", "l_close", "l_unlucky")] + ["playoff_out"]
+            for pool in pools:
                 kn = _jab_kw(wk, lose, mf[lose], pool)
                 j = kn and pick_jab(wk, pool, f"chat-{lose}", kn[0], kn[1], [win, lose], slot=0, weight=1)
                 if j:
@@ -3600,29 +3625,35 @@ def group_chat(wk, mf, gotw):
                     nums += j.numbers
                     break
         out.append((line if line[-1] in ".!?" else line + ".", nums))
+    gone = [(g["b"] if g["ap"] > g["bp"] else g["a"]) for g in games if po and g is not tg and g["ap"] != g["bp"]]
+    if gone:
+        out.append((f"Eliminated: {and_join([wk.name(p) for p in gone])}.", []))
+    if byes:
+        out.append((f"On a bye: {and_join([wk.name(p) for p in byes])}, sitting at home and still alive.", []))
     shame = []
 
     def say(kind, nums, key, **kw):
         t = v.pick("chat-" + kind, B.CHAT[kind], key, lambda x: _fmt(x, **kw))
         if t:
             shame.append((t, nums))
-    sc = {p: s for p, s in wk.score.items() if p in mf}
-    if sc:
+    sc = {p: s for p, s in wk.score.items() if p in mf and p in live}
+    pre = "po_" if po else ""
+    if sc and (not po or len(sc) >= 4):   # in the title game the two scores are already the headline
         top = max(sc, key=sc.get)
         d = wk.dec(wk.game_of(top))
-        say("top", [sc[top], q(sc[top], d)], top, n=wk.name(top), s=num(sc[top], d))
+        say(pre + "top", [sc[top], q(sc[top], d)], top, n=wk.name(top), s=num(sc[top], d))
         low = min(sc, key=sc.get)
         d = wk.dec(wk.game_of(low))
-        say("low", [sc[low], q(sc[low], d)], low, n=wk.name(low), s=num(sc[low], d))
+        say(pre + "low", [sc[low], q(sc[low], d)], low, n=wk.name(low), s=num(sc[low], d))
     real = [g for g in games if g["ap"] != g["bp"]]
     if real:
         g = real[0]
         d = wk.dec(g)
         win, lose = (g["a"], g["b"]) if g["ap"] > g["bp"] else (g["b"], g["a"])
         m = dgap(wk.score[win], wk.score[lose], d)
-        if float(m) >= 20:
+        if float(m) >= 20 and g is not tg:
             say("blowout", [m, g["ap"], g["bp"]], lose, n=wk.name(lose), o=wk.name(win), m=num(m, d))
-    facts = [(p, f) for p, F_ in mf.items() for f in F_["list"]]
+    facts = [(p, f) for p, F_ in mf.items() if p in live for f in F_["list"]]
     bench = [(p, f) for p, f in facts if f.type == "optimal" and f.kind == "would_have_won"]
     if bench:
         p, f = max(bench, key=lambda x: x[1].numbers[2] if len(x[1].numbers) > 2 else 0)
@@ -3631,7 +3662,7 @@ def group_chat(wk, mf, gotw):
     if duds:
         p, f = min(duds, key=lambda x: x[1].numbers[0])
         say("dud", f.numbers, p, n=wk.name(p), dp=f.data["dp"], dpp=f.data["dpp"])
-    others = len(sc) - 1
+    others = len([p for p in wk.score if p in mf]) - 1   # the record against every team still counts the whole league
     winners = [p for p in sc if mf[p]["result"] == "W"]
     losers = [p for p in sc if mf[p]["result"] == "L"]
     if winners and others > 0:
@@ -3653,7 +3684,8 @@ def group_chat(wk, mf, gotw):
         out.append(("", []))
         out.append(("WALL OF SHAME", []))
         out += shame
-    cl = v.pick("chat-closer", B.CHAT["closer"], "closer", lambda x: x)
+    ck = "po_final_closer" if tg else "po_closer" if po else "closer"
+    cl = v.pick("chat-" + ck, B.CHAT[ck], "closer", lambda x: x)
     if cl:
         out += [("", []), (cl, [])]
     return out
