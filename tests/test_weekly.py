@@ -466,6 +466,25 @@ class TrashTalk(unittest.TestCase):
         plain = W.build_weekly(self.lg, 2026, 12, "broadcast")
         self.assertEqual(plain["chat"], [])
 
+    def test_group_chat_in_the_playoffs_is_only_about_the_bracket(self):
+        sv = self.lg.season(2025)
+        for w in range(sv.reg_weeks + 1, max(g["week"] for g in sv.games) + 1):
+            r = W.build_weekly(self.lg, 2025, w, "brutal")
+            live = {p for g in sv.games if g["week"] == w and g["type"] == "playoffs"
+                    and sv.round_label(g) not in ("Third-place game", "Fifth-place game") for p in (g["a"], g["b"])}
+            if not live:
+                continue
+            others = {self.lg.name(p) for p in sv.pids} - {self.lg.name(p) for p in live}
+            scores = [x for x in r["chat"] if " - " in x]
+            self.assertEqual(len(scores), len([g for g in sv.games if g["week"] == w and g["type"] == "playoffs"
+                                               and sv.round_label(g) not in ("Third-place game", "Fifth-place game")]))
+            for x in r["chat"]:
+                if x.startswith(("Eliminated:", "On a bye:")):
+                    continue
+                for n in others:
+                    self.assertNotRegex(x, r"\b" + re.escape(n) + r"\b", (w, x))
+            self.assertTrue(r["facts_check"]["ok"])
+
     def test_names_are_not_repeated_too_much(self):
         import statistics
         counts = [len(re.findall(re.escape(m["name"]), m["paragraph"])) for r in self.out.values() for m in r["managers"]]

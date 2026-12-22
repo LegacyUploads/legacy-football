@@ -343,6 +343,14 @@ JABS = {
         "{n} is out of the playoffs, right on schedule, like every other year.",
         "{n} exits the playoffs. One-and-done is not a strategy, but {n} keeps running it.",
         "{n} is gone from the bracket. The choke came early this year.",
+        '{n} is eliminated. The offseason starts early, and so does the mocking.',
+        '{n} lost a playoff game and is done. All those regular-season wins, cashed in for nothing.',
+        '{n} is out. The bracket chewed {n} up in one week.',
+        "{n}'s season is over, and the group chat gets to say goodbye.",
+        '{n} is done. One playoff game, one loss, one long offseason.',
+        '{n} got bounced. Clean out the locker.',
+        '{n} lost with the season on the line. The rest of the league will remember.',
+        '{n} is out of the playoffs. The trophy never even saw {n} coming.',
     ],
     "playoff_adv": [
         "{n} advances, mostly because the other half of the matchup fell apart first.",
@@ -587,6 +595,32 @@ MU = {
 
 # The group chat message (Copy for group chat): the wall of shame and the sign-off. Trash-talk voices only.
 CHAT = {
+    # playoff weeks: the message only covers the teams still in the bracket
+    "po_top": [
+        "Best score left in the bracket: {n} with {s}. Peaking at the right time, for once.",
+        "{n} put up {s}, the top score among the teams still alive. Somebody check the roster for performance enhancers.",
+        "Top playoff score: {n}, {s}. Even the rest of the bracket was impressed, quietly.",
+        "{n} dropped {s} in the playoffs. Save the screenshot; it may not happen again.",
+    ],
+    "po_low": [
+        "Lowest score in the playoffs: {n} with {s}. A playoff team, allegedly.",
+        "{n} brought {s} to a playoff game. Bold strategy.",
+        "Worst score in the bracket this week: {n}, {s}. The bracket noticed.",
+        "{n} scored {s} with the season on the line. That's the kind of number that ends seasons.",
+    ],
+    "po_closer": [
+        "Fewer teams, same bad decisions. See you next round.",
+        "The bracket keeps shrinking and the excuses keep growing. Next week.",
+        "Everybody who's out: enjoy the view. Everybody who's in: don't blow it.",
+        "Set your lineups like the season depends on it. It does.",
+        "One week closer to a champion, and nowhere closer to a good one.",
+    ],
+    "po_final_closer": [
+        "That's the season. The champion talks for a year; everybody else goes back to the drawing board.",
+        "Season over. Draft day is the next chance to be less embarrassing.",
+        "And that's it for the year. Same league next season, hopefully better rosters.",
+        "The trophy has a home. The rest of you have an offseason to think about what you did.",
+    ],
     "top": ["Top score: {n} with {s}. Enjoy it; it won't happen again.",
             "{n} led the league with {s}, and will be unbearable about it all week.",
             "High score of the week: {n}, {s}. Even a broken roster hits once."],

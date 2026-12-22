@@ -7,6 +7,11 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.28.0 (2026-12-22)
+
+- In playoff weeks the group chat message is only about the playoffs. It lists just the bracket games (labeled Quarterfinal, Semifinal or Final), says who was eliminated and who is on a bye, and the Wall of Shame only looks at teams still in the bracket. Third- and fifth-place games, consolation games and teams already out are left out.
+- New playoff lines: elimination jokes for the teams that lose (instead of regular-season jokes), the best and worst scores in the bracket, and playoff sign-offs. In the title week the message is the title, the final and a season-over sign-off.
+
 ## 1.27.1 (2026-12-21)
 
 - More lines for the title game write-ups: about 200 in all, roughly double. Every part of the write-up (opener, score, road, seed, title count, runner-up history, regular-season meetings, scoring rank, odds) now has 4 to 16 versions, and the champion and runner-up jokes went from 10 and 9 to 20 and 19.
