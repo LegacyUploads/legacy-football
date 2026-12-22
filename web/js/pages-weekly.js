@@ -114,11 +114,20 @@ const shortPath = p => String(p || "").split(/[\\/]/).slice(-2).join("/");
 function groupChatText(season, week, W, games, I) {
   // the trash-talk voices write their own: every score with a jab, the wall of shame and a sign-off
   if (W && (W.chat || []).length && W.final !== false) {
+    // playoff weeks: the message stands alone (the page's headline can be about a team that's already out)
+    if (W.playoff_week) return W.chat.join("\n").replace(/\n{3,}/g, "\n\n").trim();
     const L = [...W.chat.slice(0, 1), W.headline, "", ...W.chat.slice(1)];
     if (W.plate_watch && (W.plate_watch.teams || []).length && !(W.plate_ceremony && W.plate_ceremony.pid))
       L.splice(L.length - 2, 0, "", `${plateName()} watch: ` + W.plate_watch.teams.map(t => `${pname(t.pid)} ${oddsView(t.odds, plateFlagsFor(I, t.pid)).pct}`).join(", "));
     if (W.plate_ceremony && W.plate_ceremony.pid) L.splice(L.length - 2, 0, "", `${plateName()}: ${pname(W.plate_ceremony.pid)} gets it. Enjoy the bumper.`);
     return L.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
+  // a playoff week that isn't final yet: just the bracket scores
+  const po = W ? W.playoff_week : games.some(g => g.type === "playoffs");
+  if (po) {
+    const live = W && (W.bracket || []).length ? games.filter(g => W.bracket.some(b => b.includes(g.a) && b.includes(g.b))) : games.filter(g => g.type === "playoffs");
+    return [`THE LEGACY LEDGER, WEEK ${week} (${season}): PLAYOFFS`, ...live.map(g => { const [w, l, wp, lp] = g.ap >= g.bp ? [g.a, g.b, g.ap, g.bp] : [g.b, g.a, g.bp, g.ap];
+      return `${pname(w)} ${ps(wp, wp, lp)} - ${pname(l)} ${ps(lp, wp, lp)}${g.final === false ? " (in progress)" : ""}`; })].join("\n");
   }
   const L = [];
   if (W) { L.push(`THE LEGACY LEDGER, WEEK ${week} (${season})`, W.headline, "", W.lede, ""); }

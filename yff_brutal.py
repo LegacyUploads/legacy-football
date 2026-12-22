@@ -608,6 +608,18 @@ CHAT = {
         "Worst score in the bracket this week: {n}, {s}. The bracket noticed.",
         "{n} scored {s} with the season on the line. That's the kind of number that ends seasons.",
     ],
+    # a team that is out with more points than a team that won its game and plays on
+    "po_robbed": [
+        "{n} scored {s} and is out. {o} scored {os} and plays on. The bracket does not care about your feelings, {n}.",
+        "{o} is still alive with {os}. {n} is done with {s}. Wrong opponent, wrong week, wrong life choices.",
+        "{n} had {s} and goes home; {o} had {os} and advances. Go ahead and complain, {n}. Nobody is listening.",
+    ],
+    "po_bye": [
+        "{names} had the week off. It's the only playoff week they were guaranteed not to choke.",
+        "{names} sat out on a bye. Undefeated in the playoffs, technically.",
+        "{names} got a week off for being good in October. Nobody hands out rings for October.",
+        "{names} skipped the round on a bye. Plenty of time to overthink the lineup.",
+    ],
     "po_closer": [
         "Fewer teams, same bad decisions. See you next round.",
         "The bracket keeps shrinking and the excuses keep growing. Next week.",

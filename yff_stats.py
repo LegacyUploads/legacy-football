@@ -536,6 +536,15 @@ class SeasonView:
         for g in self.games:
             if g["type"] == "playoffs":
                 teams.update([g["a"], g["b"]])
+        # mid-playoffs a team on a bye hasn't played a playoff game yet, but it is in: add it from the schedule
+        # and the seeds
+        if teams and not self.finished:
+            for g in self.upcoming:
+                if g["type"] == "playoffs":
+                    teams.update([g["a"], g["b"]])
+            if len(teams) < self.spots:
+                sf = self.seeds_final()
+                teams.update(p for p in self.pids if sf.get(p, 99) <= self.spots)
         return teams
 
     def _known_playoff_results(self):
