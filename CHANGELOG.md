@@ -7,6 +7,12 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.28.1 (2026-12-22)
+
+- Fixed: only the Brutal and Roast voices had the playoff-only group chat message. The other voices still listed every game, awards and power rankings. Every voice now covers just the bracket.
+- Fixed: during the playoffs, teams on a first-round bye weren't counted as playoff teams until they played, so they were missing from the group chat message and could show as having missed the playoffs.
+- The playoff message no longer includes the page's headline (it could be about a team that's already out) or jokes that compare a score with the whole league. It now also lists next week's playoff matchups.
+
 ## 1.28.0 (2026-12-22)
 
 - In playoff weeks the group chat message is only about the playoffs. It lists just the bracket games (labeled Quarterfinal, Semifinal or Final), says who was eliminated and who is on a bye, and the Wall of Shame only looks at teams still in the bracket. Third- and fifth-place games, consolation games and teams already out are left out.

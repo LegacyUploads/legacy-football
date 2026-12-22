@@ -3555,6 +3555,7 @@ def build_weekly(lg, season, week=None, tone=DEFAULT_TONE):
         "award_tally": sorted(({"pid": p, "good": t["good"], "shame": t["shame"]} for p, t in tally.items()),
                               key=lambda r: (-r["good"], r["shame"], r["pid"])),
         "roast_target": target, "commissioner_note": note or "", "chat": [t for t, _ in chat],
+        "playoff_week": wk.week > sv.reg_weeks, "bracket": [[g["a"], g["b"]] for g in bracket_games(sv, wk.games)],
         "data": {"M": True, "R": wk.lu is not None, "P": any(g.get("ap_proj") for g in wk.games),
                  "T": bool(lg.roster_extra(wk.season, "transactions")), "D": bool(lg.roster_extra(wk.season, "draft"))},
     }
@@ -3570,21 +3571,26 @@ def build_weekly(lg, season, week=None, tone=DEFAULT_TONE):
 CHAT_TONES = ("brutal", "roast")
 
 
+def bracket_games(sv, games):
+    """The games still played for the title: no consolation, third-place or fifth-place games."""
+    return [g for g in games if g["type"] == "playoffs" and sv.round_label(g) not in ("Third-place game", "Fifth-place game")]
+
+
 def group_chat(wk, mf, gotw):
     """The group chat message for the trash-talk voices: every score with a jab at the loser, then the wall of
     shame (low score, biggest beatdown, lineup crime, dud, fraud, cursed, injury asterisk) and a sign-off.
     [(text, numbers)] in order; [] for the other voices (the page builds its plain summary then)."""
-    if wk.tone not in CHAT_TONES:
-        return []
     v, out = wk.voice, []
     sv = wk.sv
+    if wk.tone not in CHAT_TONES and wk.week <= sv.reg_weeks:
+        return []
+    trash = wk.tone in CHAT_TONES   # the plain voices get the same playoff message without the jokes
     # after the regular season the message is about the playoffs only: the bracket games and the teams still in it
     # (placement games, consolation games and teams already out are left out)
     po = wk.week > sv.reg_weeks
     live_games, live, byes = list(wk.games), set(mf), []
     if po:
-        live_games = [g for g in wk.games if g["type"] == "playoffs"
-                      and sv.round_label(g) not in ("Third-place game", "Fifth-place game")]
+        live_games = bracket_games(sv, wk.games)
         live = {p for g in live_games for p in (g["a"], g["b"])}
         out_before = {(x["b"] if x["ap"] > x["bp"] else x["a"]) for x in sv.games
                       if x["type"] == "playoffs" and x["week"] < wk.week and x["ap"] != x["bp"]}
@@ -3613,10 +3619,10 @@ def group_chat(wk, mf, gotw):
         if po:
             line = sv.round_label(g) + ": " + line
         nums = [g["ap"], g["bp"]]
-        if g["ap"] != g["bp"] and lose in mf:
+        if trash and g["ap"] != g["bp"] and lose in mf:
             pools = _primary_pools(wk, lose, mf[lose])
-            if po and g is not tg:   # a playoff loss: elimination jokes, not regular-season ones
-                pools = [x for x in pools if x in ("l_blowout", "l_close", "l_unlucky")] + ["playoff_out"]
+            if po and g is not tg:   # a playoff loss: elimination jokes, not regular-season or whole-league ones
+                pools = [x for x in pools if x in ("l_blowout", "l_close")] + ["playoff_out"]
             for pool in pools:
                 kn = _jab_kw(wk, lose, mf[lose], pool)
                 j = kn and pick_jab(wk, pool, f"chat-{lose}", kn[0], kn[1], [win, lose], slot=0, weight=1)
@@ -3624,12 +3630,27 @@ def group_chat(wk, mf, gotw):
                     line += f". {j.text}"
                     nums += j.numbers
                     break
+            else:
+                if po and g is not tg:   # this voice's few elimination jokes are used up: borrow a brutal one
+                    t = v.pick("chat-out", [x for x in B.JABS["playoff_out"] if not wk.banned_hit([win, lose], x)],
+                               lose, lambda x: _fmt(x, n=wk.name(lose), o=wk.name(win)))
+                    if t:
+                        line += f". {t}"
         out.append((line if line[-1] in ".!?" else line + ".", nums))
     gone = [(g["b"] if g["ap"] > g["bp"] else g["a"]) for g in games if po and g is not tg and g["ap"] != g["bp"]]
     if gone:
         out.append((f"Eliminated: {and_join([wk.name(p) for p in gone])}.", []))
     if byes:
-        out.append((f"On a bye: {and_join([wk.name(p) for p in byes])}, sitting at home and still alive.", []))
+        names = and_join([wk.name(p) for p in byes])
+        t = v.pick("chat-po_bye", B.CHAT["po_bye"], "byes", lambda x: _fmt(x, names=names)) if trash and len(byes) > 1 else None
+        out.append((f"On a bye: {names}." if not t or wk.banned_hit(byes, t) else t, []))
+    if po and not tg:
+        nxt = bracket_games(sv, [g for g in sv.games + sv.upcoming if g["week"] == wk.week + 1])
+        if nxt:
+            what = "For the title" if sv.round_label(nxt[0]) == "Final" else "Next week"
+            out.append((f"{what}: {and_join([wk.name(g['a']) + ' vs. ' + wk.name(g['b']) for g in nxt])}.", []))
+    if not trash:
+        return out
     shame = []
 
     def say(kind, nums, key, **kw):
@@ -3665,6 +3686,14 @@ def group_chat(wk, mf, gotw):
     others = len([p for p in wk.score if p in mf]) - 1   # the record against every team still counts the whole league
     winners = [p for p in sc if mf[p]["result"] == "W"]
     losers = [p for p in sc if mf[p]["result"] == "L"]
+    if po:   # no whole-league comparisons in the playoffs: only against the other bracket teams
+        if winners and losers and not tg:
+            p, o = max(losers, key=lambda x: (sc[x], x)), min(winners, key=lambda x: (sc[x], x))
+            if sc[p] > sc[o]:
+                dp, do = wk.dec(wk.game_of(p)), wk.dec(wk.game_of(o))
+                say("po_robbed", [sc[p], sc[o], q(sc[p], dp), q(sc[o], do)], p, n=wk.name(p), o=wk.name(o),
+                    s=num(sc[p], dp), os=num(sc[o], do))
+        winners = losers = []
     if winners and others > 0:
         p = min(winners, key=lambda x: (wk.allplay[x]["w"], x))
         ap = wk.allplay[p]

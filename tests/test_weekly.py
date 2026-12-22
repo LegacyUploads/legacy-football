@@ -474,7 +474,8 @@ class TrashTalk(unittest.TestCase):
                     and sv.round_label(g) not in ("Third-place game", "Fifth-place game") for p in (g["a"], g["b"])}
             if not live:
                 continue
-            others = {self.lg.name(p) for p in sv.pids} - {self.lg.name(p) for p in live}
+            ok = live | (set(sv.playoff_teams_actual()) if w == sv.reg_weeks + 1 else set())   # the bye teams too
+            others = {self.lg.name(p) for p in sv.pids} - {self.lg.name(p) for p in ok}
             scores = [x for x in r["chat"] if " - " in x]
             self.assertEqual(len(scores), len([g for g in sv.games if g["week"] == w and g["type"] == "playoffs"
                                                and sv.round_label(g) not in ("Third-place game", "Fifth-place game")]))
@@ -484,6 +485,36 @@ class TrashTalk(unittest.TestCase):
                 for n in others:
                     self.assertNotRegex(x, r"\b" + re.escape(n) + r"\b", (w, x))
             self.assertTrue(r["facts_check"]["ok"])
+
+    def test_playoff_group_chat_every_voice_and_byes(self):
+        for yr in (2024, 2025):
+            sv = self.lg.season(yr)
+            w = sv.reg_weeks + 1
+            byes = [self.lg.name(p) for p in sv.playoff_teams_actual()
+                    if not any(p in (g["a"], g["b"]) for g in sv.games if g["week"] == w and g["type"] == "playoffs")]
+            for tone in W.TONES:
+                r = W.build_weekly(self.lg, yr, w, tone)
+                self.assertTrue(r["playoff_week"])
+                scores = [x for x in r["chat"] if " - " in x]
+                self.assertEqual(len(scores), len(r["bracket"]), (yr, tone))
+                self.assertTrue(all(x.startswith("Quarterfinal: ") for x in scores), scores)
+                text = "\n".join(r["chat"])
+                self.assertNotIn("against every team", text)
+                self.assertIn("Next week: ", text)
+                for n in byes:
+                    self.assertIn(n, text)
+
+    def test_bye_teams_count_as_playoff_teams_mid_playoffs(self):
+        sv = self.lg.season(2025)
+        full = set(sv.playoff_teams_actual())
+        first = min(g["week"] for g in sv.games if g["type"] == "playoffs")
+        games, fin = sv.games, sv.finished
+        try:
+            sv.games = [g for g in games if g["week"] <= first]
+            sv.finished = False
+            self.assertEqual(set(sv.playoff_teams_actual()), full)
+        finally:
+            sv.games, sv.finished = games, fin
 
     def test_names_are_not_repeated_too_much(self):
         import statistics
