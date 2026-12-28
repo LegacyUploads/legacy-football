@@ -3,7 +3,10 @@
 // ============================================================ median scoring
 const medianOf = v => { const s = [...v].sort((a, b) => a - b), n = s.length; return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2; };
 function playoffTeams(yr) { const s = new Set(); H.games.filter(g => g.season === yr && g.type === "playoffs").forEach(g => { s.add(g.a); s.add(g.b); }); return s; }
+const spotsSetting = yr => +((H.seasons.find(s => +s.season === yr) || {}).playoff_spots || 0);
 function playoffSpots(yr) {
+  // the league's own setting first: counting teams that have played a playoff game misses teams on a bye
+  if (spotsSetting(yr)) return spotsSetting(yr);
   const n = playoffTeams(yr).size; if (n) return n;
   const prev = H.seasons.filter(s => s.finished).map(s => +s.season).sort((a, b) => b - a);
   for (const y of prev) { const m = playoffTeams(y).size; if (m) return m; }
@@ -92,7 +95,7 @@ function renderMedian() {
       <td>${p.inM && !p.inA ? '<span class="tag in">makes playoffs</span>' : p.inA && !p.inM ? '<span class="tag out">misses playoffs</span>' : p.inM ? '<span class="small">in</span>' : ""}</td></tr>`).join("");
   $("mBody").innerHTML = `<div class="summary">
     <div class="ttl">${m.yr} with median scoring</div>
-    <div class="desc">${m.finished ? "Regular season" : "Season so far"}, ${m.weeks.length} weeks. ${m.spots} teams make the playoffs${playoffTeams(m.yr).size ? "" : " (based on last season)"}. Seeds go by record, then points scored, so your league's tiebreakers may differ slightly.</div>
+    <div class="desc">${m.finished ? "Regular season" : "Season so far"}, ${m.weeks.length} weeks. ${m.spots} teams make the playoffs${spotsSetting(m.yr) || playoffTeams(m.yr).size ? "" : " (based on last season)"}. Seeds go by record, then points scored, so your league's tiebreakers may differ slightly.</div>
     <div class="cards">
       ${card("Playoff picture", ins.length ? `${ins.length} change${ins.length > 1 ? "s" : ""}` : "No change", esc2(field), "hero")}
       ${card("Biggest climber", up.delta > 0 ? `▲ ${up.delta}` : "—", up.delta > 0 ? `${esc2(NAME(up.pid))}, seed ${up.seed} to ${up.mseed}` : "nobody moves up")}

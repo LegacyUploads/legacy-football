@@ -7,6 +7,10 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.28.2 (2026-12-27)
+
+- Fixed: the Median scoring page showed 4 playoff teams for the current season during the playoffs. It counted teams that had already played a playoff game, which leaves out the two on a bye. It now uses the league's playoff size from Yahoo.
+
 ## 1.28.1 (2026-12-22)
 
 - Fixed: only the Brutal and Roast voices had the playoff-only group chat message. The other voices still listed every game, awards and power rankings. Every voice now covers just the bracket.
