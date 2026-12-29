@@ -162,7 +162,7 @@ function managerFromHistory(pid) {
     kpis: {titles: car.titles, playoffs: car.po.size, record: {w: car.w, l: car.l, t: car.t}, win_pct: (car.w + car.t / 2) / Math.max(1, car.n), pf_per_game: car.pf / Math.max(1, car.n), luck: car.luck},
     seasons_table, finishes, trophies: finishes.filter(f => f.champion).map(f => ({season: f.season, name: f.co_champion ? "Co-champion" : "Champion"})),
     rivals: {nemesis: pick(nem, ""), victim: pick(vic, ""), rival: pick(riv, "")}, h2h,
-    signature_games: top.map(g => ({season: g.season, week: g.week, text: `scored ${f1(g.me)}`, a: pid, b: g.opp, ap: g.me, bp: g.op})), records_held: []};
+    signature_games: top.map(g => ({season: g.season, week: g.week, text: `scored ${f2(g.me)}`, a: pid, b: g.opp, ap: g.me, bp: g.op})), records_held: []};
 }
 
 // ============================================================ Hall of Champions
@@ -285,9 +285,10 @@ async function pgRecords(ctx) {
     // counts are "Most …"/"Longest …" records; "Lowest score in a win" or "Biggest playoff win" are points, not counts
     const isCount = /^(most|longest)\b.*\b(wins?|titles?|streak|appearances?|games|seasons?|trips?|defenses?)\b/i.test(rec.name) && !useIdx;
     const isPct = /^(best|worst) (record|win %)$/i.test(rec.name) && !useIdx;  // stored as 0-1, shown as 61.2%
-    // margins under 0.1 get 2 decimals (the score-pair rule), so a 0.01 game never reads "0.0"
+    // one game's points keep 2 decimals; season totals and averages show 1
+    const isScore = !useIdx && /^(single game|playoffs|players)$/i.test(rec.category || "");
     const show = v => v == null ? "—" : typeof v !== "number" ? esc2(v) : isPct ? fmt(100 * v, 1) + "%"
-      : fmt(v, isCount ? 0 : v !== 0 && Math.abs(v) < 0.1 ? 2 : 1);
+      : fmt(v, isCount ? 0 : isScore ? 2 : 1);
     const val = e => useIdx ? e.index : e.value, sorted = useIdx ? [...es].sort((a, b) => (b.index ?? 0) - (a.index ?? 0)) : es;
     const mx = Math.max(...sorted.map(e => Math.abs(val(e) ?? 0)), 1);
     return `<section class="panel rb"><div class="panel-h"><h2>${esc2(rec.name)}</h2><span class="sub-t">Top ${sorted.length}${useIdx ? ", era-adjusted (100 = average week)" : ""}</span></div>
@@ -300,7 +301,7 @@ async function pgRecords(ctx) {
 }
 function recordHeadline(book) {
   const hs = book.find(b => /highest score/i.test(b.name)) || book[0], e = hs && hs.entries[0];
-  return e ? `${esc2(hs.name)} on record: <b>${esc2(pname(e.pid))}</b> with <b>${typeof e.value === "number" ? f1(e.value) : esc2(e.value)}</b> in ${esc2(e.season)}${e.week ? " week " + e.week : ""}.` : "";
+  return e ? `${esc2(hs.name)} on record: <b>${esc2(pname(e.pid))}</b> with <b>${typeof e.value === "number" ? f2(e.value) : esc2(e.value)}</b> in ${esc2(e.season)}${e.week ? " week " + e.week : ""}.` : "";
 }
 
 // ============================================================ Luck Lab

@@ -12,7 +12,7 @@ How it works (docs/RESEARCH.md 3.2-3.9):
    generator seeded by (season, week, tone, manager), so a re-run gives the same words. A phrasebook makes
    sure no phrasing appears twice in one recap (paragraphs, Game of the Week, lede, power blurbs, awards).
 4. Check: every number in every generated sentence must trace back to the facts (facts_check). Numbers are
-   shown by one rule (half-up rounding, 1 decimal for points, 2 for close pairs) and anything derived
+   shown by one rule (half-up rounding, 2 decimals for real scores, 1 for averages and projections) and anything derived
    (a margin, a gap) is computed from the rounded numbers shown next to it.
 
 Tone rules: roast results and decisions, never people; every jab carries a number; winners get a "but",
@@ -1151,25 +1151,25 @@ def manager_facts(wk, pid, recs):
            weight=45 if sum(r.values()) >= 4 else 20))
     # records and milestones
     if recs["hi"] and me > recs["hi"][0]:
-        F(Fact("record", "league_high", numbers=[me, recs["hi"][0]], prev=num(recs["hi"][0]), polarity="good"))
+        F(Fact("record", "league_high", numbers=[me, recs["hi"][0]], prev=num(recs["hi"][0], 2), polarity="good"))
     elif recs["lo"] and me < recs["lo"][0]:
-        F(Fact("record", "league_low", numbers=[me, recs["lo"][0]], prev=num(recs["lo"][0]), polarity="bad"))
+        F(Fact("record", "league_low", numbers=[me, recs["lo"][0]], prev=num(recs["lo"][0], 2), polarity="bad"))
     elif recs["scores"] and len(recs["scores"]) >= 20:
         rank_all = 1 + sum(1 for v in recs["scores"] if v > me)
         if rank_all <= 5:
             F(Fact("record", "all_time_top", numbers=[me, rank_all], rk=ordinal(rank_all), polarity="good", weight=90))
     if result == "W" and recs["margin"] is not None and m > recs["margin"]:
-        F(Fact("record", "league_margin", numbers=[m_dec, recs["margin"]], prev=num(recs["margin"]), polarity="good"))
+        F(Fact("record", "league_margin", numbers=[m_dec, recs["margin"]], prev=num(recs["margin"], 2), polarity="good"))
     mine = [x for x in recs["games"] if pid in (x["a"], x["b"])]
     if len(mine) >= 20:
         best = max(mine, key=lambda x: S.side(x, pid)[0])
         worst = min(mine, key=lambda x: S.side(x, pid)[0])
         if me > S.side(best, pid)[0]:
             F(Fact("record", "personal_best", numbers=[me, S.side(best, pid)[0], best["season"]],
-                   prev=num(S.side(best, pid)[0]), ps=best["season"], polarity="good", weight=85))
+                   prev=num(S.side(best, pid)[0], 2), ps=best["season"], polarity="good", weight=85))
         elif me < S.side(worst, pid)[0]:
             F(Fact("record", "personal_low", numbers=[me, S.side(worst, pid)[0], worst["season"]],
-                   prev=num(S.side(worst, pid)[0]), ps=worst["season"], polarity="bad", weight=75))
+                   prev=num(S.side(worst, pid)[0], 2), ps=worst["season"], polarity="bad", weight=75))
     season_before = [v for w in wk.prev_weeks for v in sv.score[w].values()]
     if season_before and len(wk.prev_weeks) >= 3 and me > max(season_before) and wk.rank[pid] == 1:
         F(Fact("record", "season_high", numbers=[me, wk.season], polarity="good", weight=65))
@@ -1236,25 +1236,25 @@ def manager_facts(wk, pid, recs):
         if result == "L" and a["optimal"] > op and best_b:
             by = dgap(a["optimal"], op, d)
             F(Fact("optimal", "would_have_won", numbers=[a["optimal"], op, left, best_b["pts"], by, q(op, d)],
-                   opt=opt_s, left=num(left, d), bp=best_b["name"], bpp=num(best_b["pts"]), by=num(by, d), polarity="bad"))
+                   opt=opt_s, left=num(left, d), bp=best_b["name"], bpp=num(best_b["pts"], 2), by=num(by, d), polarity="bad"))
         elif left >= 20 and best_b:
             ev = S.half_pct(a["efficiency"] or 0)
             evs = S.share_pct(a["efficiency"] or 0)
-            F(Fact("optimal", "left_lots", numbers=[q(left, 1), best_b["pts"], ev, _amnum(evs)], left=num(left, 1), bp=best_b["name"],
-                   bpp=num(best_b["pts"]), eff=evs, polarity="bad", weight=60))
+            F(Fact("optimal", "left_lots", numbers=[left, best_b["pts"], ev, _amnum(evs)], left=num(left, d), bp=best_b["name"],
+                   bpp=num(best_b["pts"], 2), eff=evs, polarity="bad", weight=60))
         elif a["efficiency"] and a["efficiency"] >= 0.9999 and result == "W":
             F(Fact("optimal", "perfect", numbers=[100], polarity="good", weight=45))
         dud = a["dud"]
         if dud and dud["pts"] < 5 and dud is not a["top"]:
             dk = "zero" if dud["pts"] == 0 else "neg" if dud["pts"] < 0 else "low"
-            F(Fact("dud", dk, numbers=[dud["pts"]], dp=dud["name"], dpos=posf(dud["pos"]), dpp=num(dud["pts"]), polarity="bad"))
+            F(Fact("dud", dk, numbers=[dud["pts"]], dp=dud["name"], dpos=posf(dud["pos"]), dpp=num(dud["pts"], 2), polarity="bad"))
         # a starter hurt during the game (Rotoworld's injury news): one per paragraph, the other side's first
         mine, theirs = hurt_starters(wk, pid), hurt_starters(wk, opp)
         for kind, hit, w_ in (("opp_hurt_" + ("w" if result == "W" else "l"), theirs, 62),
                               ("own_hurt_" + ("w" if result == "W" else "l"), mine, 50 if result == "W" else 58)):
             if hit and result in ("W", "L"):
                 pl, it = hit[0]
-                F(Fact("injury", kind, weight=w_, numbers=[pl["pts"]], p=pl["name"], pos=posf(pl["pos"]), pp=num(pl["pts"]),
+                F(Fact("injury", kind, weight=w_, numbers=[pl["pts"]], p=pl["name"], pos=posf(pl["pos"]), pp=num(pl["pts"], 2),
                        hurt=_hurt_phrase(it), polarity="bad" if kind in ("opp_hurt_w", "own_hurt_l") else "good"))
         fav = yff_lore_nfl(wk.mlore(pid).get("favorite_team"))
         if fav:
@@ -1263,13 +1263,13 @@ def manager_facts(wk, pid, recs):
                 pl = max(mine, key=lambda x: x["pts"])
                 kind = "good" if pl["pts"] >= 15 else "bad" if pl["pts"] < 5 else None
                 if kind:
-                    F(Fact("fav", kind, numbers=[pl["pts"]], p=pl["name"], pp=num(pl["pts"]), team=fav[1],
+                    F(Fact("fav", kind, numbers=[pl["pts"]], p=pl["name"], pp=num(pl["pts"], 2), team=fav[1],
                            polarity="good" if kind == "good" else "bad"))
         acq = S.acquisitions(lg, wk.season, wk.week, pid)
         adds = [(pl["pts"], pl, acq[pl["key"]]) for pl in a["starters"] if pl["key"] in acq and pl["pts"] >= 8]
         if adds:
             pp, pl, (fw, how) = max(adds, key=lambda x: x[0])
-            F(Fact("waiver", "", numbers=[pp, fw], wp=pl["name"], wpp=num(pp), fw=fw,
+            F(Fact("waiver", "", numbers=[pp, fw], wp=pl["name"], wpp=num(pp, 2), fw=fw,
                    how={"add": "pickup", "trade": "trade pickup"}.get(how, "pickup"), polarity="good"))
         draft = lg.roster_extra(wk.season, "draft")
         if draft:
@@ -1278,10 +1278,10 @@ def manager_facts(wk, pid, recs):
             busts = [(pl["pts"], pl, rounds[pl["key"]]) for pl in a["starters"] if pl["key"] in rounds and rounds[pl["key"]] <= 2 and pl["pts"] < 6]
             if booms:
                 pp, pl, r_ = max(booms, key=lambda x: x[0])
-                F(Fact("draft", "boom", numbers=[pp, r_], r=r_, dp2=pl["name"], dpp2=num(pp), polarity="good"))
+                F(Fact("draft", "boom", numbers=[pp, r_], r=r_, dp2=pl["name"], dpp2=num(pp, 2), polarity="good"))
             elif busts:
                 pp, pl, r_ = min(busts, key=lambda x: x[0])
-                F(Fact("draft", "bust", numbers=[pp, r_], r=r_, dp2=pl["name"], dpp2=num(pp), polarity="bad"))
+                F(Fact("draft", "bust", numbers=[pp, r_], r=r_, dp2=pl["name"], dpp2=num(pp, 2), polarity="bad"))
     # the Plate
     pname = lg.plate_name()
     pk = {"pm": S.plate_mid(pname), "pc": pname, "pb": plate_bare(pname)}
@@ -1558,7 +1558,7 @@ def _why(wk, pid, facts):
     v = wk.voice
     if facts.get("top") and facts["result"] != "T":
         p = facts["top"].data["p"]
-        b.update(p=p["name"], pos=posf(p["pos"]), pp=num(p["pts"]))
+        b.update(p=p["name"], pos=posf(p["pos"]), pp=num(p["pts"], 2))
         tpl = WHY_TOP_R if facts["result"] == "W" else WHY_LOSER_R
         t = v.pick("why-r-" + facts["result"], tpl, pid, lambda x: _fmt(x, **b))
         if t:
@@ -1599,7 +1599,7 @@ def _contrast(wk, pid, facts, used_types):
         if a and "optimal" not in used_types:
             left = dgap(a["optimal"], facts["me"], d)
             if left >= 15:
-                opts.append(("left", dict(left=num(left, 1)), [q(left, 1)], None))  # the total isn't shown here: 1 decimal
+                opts.append(("left", dict(left=num(left, d)), [left], None))
         if g["type"] == "regular":
             if rk > wk.n // 2 and band not in ("low", "mid", "bottom"):
                 opts.append(("rank", dict(rk=ordinal(rk)), [facts["me"], rk], None))
@@ -2582,13 +2582,13 @@ def title_text(wk, g, mf):
     mid = []
     if fa.get("top"):
         p_ = fa["top"].data["p"]
-        mid.append(line("star", dict(p=p_["name"], pos=posf(p_["pos"]), pp=num(p_["pts"])), [p_["pts"]]))
+        mid.append(line("star", dict(p=p_["name"], pos=posf(p_["pos"]), pp=num(p_["pts"], 2)), [p_["pts"]]))
     bench = next((x for x in fb["list"] if x.type == "optimal" and x.kind == "would_have_won"), None)
     if bench:
         mid.append(line("rbench", dict(opt=bench.data["opt"]), bench.numbers))
     elif fb.get("top"):
         p_ = fb["top"].data["p"]
-        mid.append(line("rstar", dict(p=p_["name"], pos=posf(p_["pos"]), pp=num(p_["pts"])), [p_["pts"]]))
+        mid.append(line("rstar", dict(p=p_["name"], pos=posf(p_["pos"]), pp=num(p_["pts"], 2)), [p_["pts"]]))
     road = sorted((x for x in sv.games if x["type"] == "playoffs" and x["week"] < g["week"] and a in (x["a"], x["b"])
                    and S.side(x, a)[0] > S.side(x, a)[2]), key=lambda x: x["week"])
     opps = [wk.name(S.side(x, a)[1]) for x in road]
@@ -2716,8 +2716,8 @@ def gotw_text(wk, g, mf):
         add(1, "result", GOTW_RESULT, {"v": verb}, [sa_, sb_, m])
     if fa.get("top") and fb.get("top"):
         pa_, pb_ = fa["top"].data["p"], fb["top"].data["p"]
-        add(10, "top", GOTW_TOP, dict(pa=pa_["name"], posa=posf(pa_["pos"]), ppa=num(pa_["pts"]), pb=pb_["name"],
-                                      posb=posf(pb_["pos"]), ppb=num(pb_["pts"])), [pa_["pts"], pb_["pts"]])
+        add(10, "top", GOTW_TOP, dict(pa=pa_["name"], posa=posf(pa_["pos"]), ppa=num(pa_["pts"], 2), pb=pb_["name"],
+                                      posb=posf(pb_["pos"]), ppb=num(pb_["pts"], 2)), [pa_["pts"], pb_["pts"]])
     else:
         ra, rb = wk.rank[a], wk.rank[b]
         add(10, "rank", GOTW_RANK, dict(ra=ordinal(ra), rb=ordinal(rb)), [ra, rb, wk.n, sa_, sb_, q(sa_, d), q(sb_, d)])
@@ -2792,7 +2792,7 @@ def gotw_text(wk, g, mf):
     comb = q(sa_, d) + q(sb_, d)
     pads.append((32, "combined", GOTW_COMBINED, dict(c=num(comb, d)), [comb], "gotw"))
     if wk.median is not None:
-        pads.append((33, "median", GOTW_MEDIAN, dict(med=num(wk.median)), [wk.median], "gotw"))
+        pads.append((33, "median", GOTW_MEDIAN, dict(med=num(wk.median, 2)), [wk.median], "gotw"))
     for slot, fam, tpls, extra, nums, key in pads:
         if wc(text()) >= (GOTW_MIN_TITLE if final else 90):
             break
@@ -2971,8 +2971,8 @@ def matchup_text(wk, g, mf):
         add(1, "result", mu("RESULT", MU_RESULT), {"v": verb}, [sa_, sb_, m])
     if fa.get("top") and fb.get("top"):
         pa_, pb_ = fa["top"].data["p"], fb["top"].data["p"]
-        add(10, "top", mu("TOP", MU_TOP), dict(pa=pa_["name"], posa=posf(pa_["pos"]), ppa=num(pa_["pts"]), pb=pb_["name"],
-                                    posb=posf(pb_["pos"]), ppb=num(pb_["pts"])), [pa_["pts"], pb_["pts"]], drop=3)
+        add(10, "top", mu("TOP", MU_TOP), dict(pa=pa_["name"], posa=posf(pa_["pos"]), ppa=num(pa_["pts"], 2), pb=pb_["name"],
+                                    posb=posf(pb_["pos"]), ppb=num(pb_["pts"], 2)), [pa_["pts"], pb_["pts"]], drop=3)
     else:
         ra, rb = wk.rank[a], wk.rank[b]
         add(10, "rank", mu("RANK", MU_RANK), dict(ra=ordinal(ra), rb=ordinal(rb)), [ra, rb, wk.n, sa_, sb_, q(sa_, d), q(sb_, d)], drop=3)
@@ -3087,7 +3087,7 @@ def award_context(wk, a):
         if pp is None:
             nv = numbers_in(a["value"])
             pp = nv[0][1] if nv else 0
-        kw.update(player=i["player"], pos=posf(i.get("pos", "")), pp=num(pp))
+        kw.update(player=i["player"], pos=posf(i.get("pos", "")), pp=num(pp, 2))
         nums.append(pp)
     if "wp" in i:
         s_, v_, _ = odds_bits(i["wp"])
@@ -3949,17 +3949,64 @@ def belt_ceremony(wk):
     return {"pid": ch, "co_pid": co, "from": prev, "from_co": prev_co, "text": text, "season": wk.season}, nums
 
 
+def bracket_picture(wk):
+    """The playoff picture once the playoffs start: who is still alive (with title odds while the season is open),
+    who is knocked out, who missed, and the title-bracket games being played or up next. Works for a week that is
+    still in progress: only final games knock a team out."""
+    sv = wk.sv
+    by_name = lambda ps: sorted(ps, key=wk.name)
+    teams = sv.playoff_teams_actual() or {p for p, s in sv.seeds_final().items() if s <= sv.spots}
+    out = {(g["a"] if g["ap"] < g["bp"] else g["b"]) for g in sv.games
+           if g["type"] == "playoffs" and g["week"] <= wk.week and g["ap"] != g["bp"]} & teams
+    alive = teams - out
+    pp = {"clinched": [], "eliminated": [], "bubble": [], "swings": [], "playoffs": True, "champions": [],
+          "alive": by_name(alive), "out": by_name(out), "missed": by_name(set(sv.pids) - teams), "title_odds": {}}
+    if wk.week <= sv.reg_weeks:
+        pp["text"] = f"The field is set: {', '.join(wk.name(p) for p in by_name(teams))}."
+        return pp
+    tg = sv.title_game()
+    if tg and tg["week"] <= wk.week and tg["ap"] != tg["bp"]:
+        ch = tg["a"] if tg["ap"] > tg["bp"] else tg["b"]
+        co = wk.lg.co_champion(sv.year) if sv.finished else None
+        pp["champions"] = [ch] + ([co] if co and co != ch else [])
+        pp["alive"], pp["out"] = [], [p for p in by_name(teams) if p not in pp["champions"]]
+        pp["text"] = (f"It's over: {and_join([wk.name(p) for p in pp['champions']])} "
+                      + ("share the title." if len(pp["champions"]) > 1 else "won the title."))
+        return pp
+    text = f"Still alive: {', '.join(wk.name(p) for p in pp['alive'])}."
+    live = not wk.final
+    games = bracket_games(sv, [g for g in sv.games + sv.upcoming if g["week"] == (wk.week if live else wk.week + 1)])
+    if games:
+        final = sv.round_label(games[0]) == "Final"
+        what = (("The title game is being played now" if final else "Being played now") if live
+                else "Playing for the title" if final else "Up next")
+        text += f" {what}: {and_join([wk.name(g['a']) + ' vs. ' + wk.name(g['b']) for g in games])}."
+    pp["text"] = text
+    if not sv.finished and sv.final_weeks and wk.week >= max(sv.final_weeks):   # the newest state only
+        od = sv.odds_at(wk.week) or {}
+        pp["title_odds"] = {p: S.r3(od[p]["title"]) for p in pp["alive"] if p in od}
+        pp["alive"].sort(key=lambda p: -pp["title_odds"].get(p, 0))
+    return pp
+
+
+def preview_picture(wk):
+    """The playoff picture for a week still being played: the bracket in the playoffs, otherwise where the race
+    stood after the last finished week. None before any week is final."""
+    if wk.week > wk.sv.reg_weeks:
+        return bracket_picture(wk), []
+    if not wk.sv.reg_final_weeks:
+        return None, []
+    pp, nums = playoff_picture(Week(wk.lg, wk.season, max(wk.sv.reg_final_weeks), wk.tone))
+    pp["text"] = f"Going into Week {wk.week}. " + pp["text"]
+    return pp, nums + [wk.week]
+
+
 def playoff_picture(wk):
     """Clinched, eliminated, the bubble and the biggest swing, from the same odds /api/insights gives."""
     sv = wk.sv
     nums = []
     if wk.week > sv.reg_weeks or (sv.finished and wk.week >= sv.reg_weeks):
-        teams = sv.playoff_teams_actual() or {p for p, s in sv.seeds_final().items() if s <= sv.spots}
-        alive = teams - {(g["a"] if g["ap"] < g["bp"] else g["b"]) for g in sv.games if g["type"] == "playoffs" and g["week"] <= wk.week}
-        text = (f"Still alive: {', '.join(wk.name(p) for p in sorted(alive, key=wk.name))}." if alive and wk.week > sv.reg_weeks
-                else f"The field is set: {', '.join(wk.name(p) for p in sorted(teams, key=wk.name))}.")
-        return {"clinched": sorted(teams), "eliminated": sorted(set(sv.pids) - teams), "bubble": [], "swings": [], "text": text,
-                "alive": sorted(alive)}, nums
+        return bracket_picture(wk), nums
     now = wk.odds() or {}
     prev = wk.odds(wk.prev_weeks[-1]) if wk.prev_weeks else None
     clinched = sorted(p for p, o in now.items() if o["clinched"])
@@ -4166,6 +4213,9 @@ def _preview(lg, wk):
         pwatch, pw_nums = plate_watch(wk, max(sv.reg_final_weeks))
         if pwatch:
             checks.append(("plate_watch.text", pwatch["text"], pw_nums))
+    pp, pp_nums = preview_picture(wk)
+    if pp:
+        checks.append(("playoff_picture.text", pp["text"], pp_nums))
     head = f"Week {wk.week} preview: the games are still being played"
     flagged = [g for g in games if g.get("gotw")]
     series = {}
@@ -4178,7 +4228,8 @@ def _preview(lg, wk):
            "scoreboard": sb, "matchups": [], "gotw": ({"a": flagged[0]["a"], "b": flagged[0]["b"], "ap": S.r2(flagged[0]["ap"]),
                                        "bp": S.r2(flagged[0]["bp"]), "decimals": wk.dec(flagged[0]), "text": "", "series": series}
                                       if flagged else None),
-           "awards": [], "power": [], "playoff_picture": {"clinched": [], "eliminated": [], "bubble": [], "swings": [], "text": ""},
+           "awards": [], "power": [], "playoff_picture": pp,
+           "playoff_week": wk.week > sv.reg_weeks, "bracket": [[g["a"], g["b"]] for g in bracket_games(sv, games)],
            "records_watch": [], "rivalry_notes": [], "on_this_day": None, "transactions": [], "managers": mans,
            "award_tally": [], "roast_target": None, "commissioner_note": "", "data": {"M": True},
            "plate_watch": pwatch, "plate_ceremony": None, "belt_ceremony": None, "plate": lg.plate_as_of(wk.season, wk.week),
@@ -4239,7 +4290,7 @@ def to_markdown(w, lg):
                                                 f" (down {p['rank'] - p['prev_rank']})" if p["prev_rank"] < p["rank"] else " (=)")
             lines.append(f"{p['rank']}. **{name(p['pid'])}**{mv}: {p['blurb']}")
         lines.append("")
-    if w["playoff_picture"].get("text"):
+    if (w.get("playoff_picture") or {}).get("text"):
         lines += ["## Playoff picture", "", w["playoff_picture"]["text"], ""]
     for title, key in (("Records watch", "records_watch"), ("Rivalry notes", "rivalry_notes"), ("Transactions", "transactions")):
         if w.get(key):

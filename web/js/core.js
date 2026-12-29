@@ -84,9 +84,10 @@ function oddsFlags(od, kind, finished) {
   if (kind === "last") return {clinched: !!od.plate_clinched, out: !!od.plate_safe, finished};
   return {finished};
 }
-// Score pairs: 1 decimal; when the two would read the same at 1 decimal, or the margin is under 0.1, both scores and
-// the margin get 2 decimals (112.08-112.07, by 0.01).
-const pairDec = (a, b) => { a = +a; b = +b; return a !== b && (fmt(a, 1) === fmt(b, 1) || Math.abs(a - b) < 0.1) ? 2 : 1; };
+// Real matchup scores and margins always show 2 decimals, the way Yahoo scores them (112.08-112.07, by 0.01).
+// Averages, projections and season totals stay at 1.
+const pairDec = () => 2;
+const f2 = v => fmt(v, 2);
 const ps = (v, a, b) => fmt(v, pairDec(a, b));                  // one score of the pair (a, b)
 const pmargin = (a, b) => fmt(Math.abs(a - b), pairDec(a, b));  // the margin between them
 // "The Plate" mid-sentence reads "the Plate"; titles and sentence starts keep the capital

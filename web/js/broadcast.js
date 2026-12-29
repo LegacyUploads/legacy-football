@@ -93,7 +93,7 @@ function buildSlides(season, week, W, I, games) {
   // 1. title card
   const hiS = done.length ? by(done.flatMap(g => [{pid: g.a, p: g.ap}, {pid: g.b, p: g.bp}]), s => s.p) : null;
   S.push(`<div class="bs-title"><div class="bs-eye">The Legacy Ledger · Week ${week} · ${season}</div>
-    <h1>${esc2(W && W.headline ? W.headline : hiS ? `${pname(hiS.pid)} leads week ${week} with ${f1(hiS.p)}` : `Week ${week}`)}</h1>
+    <h1>${esc2(W && W.headline ? W.headline : hiS ? `${pname(hiS.pid)} leads week ${week} with ${f2(hiS.p)}` : `Week ${week}`)}</h1>
     ${W && W.lede ? `<p class="bs-lede">${esc2(firstWords(W.lede, 40))}</p>` : ""}<div class="bs-league">${esc2(lgName)}</div></div>`);
   // 2. score strip
   if (games.length) S.push(`<div class="bs-h"><h2>Week ${week} scores</h2></div><div class="bs-scores n${Math.min(games.length, 8)}">${games.map(g => {
@@ -108,7 +108,7 @@ function buildSlides(season, week, W, I, games) {
     S.push(`<div class="bs-h"><div class="bs-eye">Game of the Week</div></div><div class="bs-gotw">${side(G.a, G.ap, G.ap >= G.bp)}<div class="gw-vs">vs</div>${side(G.b, G.bp, G.bp >= G.ap)}</div>
       <p class="bs-text">${esc2(firstWords(G.text, 40))}</p>${G.series ? `<p class="bs-sub">All-time series: ${esc2(pname(G.a))} ${G.series.a_wins}, ${esc2(pname(G.b))} ${G.series.b_wins}${G.series.ties ? `, ${G.series.ties} tied` : ""}</p>` : ""}`);
   } else if (hiS) {
-    S.push(`<div class="bs-h"><div class="bs-eye">Top score</div></div><div class="bs-solo">${avatar(hiS.pid, 160)}<div><div class="gw-n">${esc2(pname(hiS.pid))}</div><div class="gw-t">${esc2(teamOf(hiS.pid, season))}</div><div class="gw-s">${f1(hiS.p)}</div></div></div>`);
+    S.push(`<div class="bs-h"><div class="bs-eye">Top score</div></div><div class="bs-solo">${avatar(hiS.pid, 160)}<div><div class="gw-n">${esc2(pname(hiS.pid))}</div><div class="gw-t">${esc2(teamOf(hiS.pid, season))}</div><div class="gw-s">${f2(hiS.p)}</div></div></div>`);
   }
   // 4-5. awards, two slides
   const aw = (W && W.awards) || [];

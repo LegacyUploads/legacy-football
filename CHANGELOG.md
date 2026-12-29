@@ -7,6 +7,13 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.29.0 (2026-12-28)
+
+- Real scores now show 2 decimals, the way Yahoo scores them: matchups, margins, player and bench points, awards, career highs, the group chat message and single-game records. Averages, projections and season totals still show 1.
+- Fixed: The Weekly's Playoff picture was empty while a week was still being played. In the playoffs it now shows who's still alive with their title odds, this week's bracket games, who's been knocked out and who missed the playoffs. In the regular season it shows where the race stood going into the week.
+- In the title week the Playoff picture names the champion (or co-champions) instead of saying "Still alive".
+- Fixed: "Copy for group chat" during an unfinished playoff week listed consolation games. It now lists only the bracket games.
+
 ## 1.28.2 (2026-12-27)
 
 - Fixed: the Median scoring page showed 4 playoff teams for the current season during the playoffs. It counted teams that had already played a playoff game, which leaves out the two on a bye. It now uses the league's playoff size from Yahoo.

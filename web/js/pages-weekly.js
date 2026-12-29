@@ -77,7 +77,14 @@ async function pgWeekly(ctx) {
       `<li><span class="rankno">${p.rank}</span>${delta(p.prev_rank != null ? p.prev_rank - p.rank : null)}<div class="pr-t">${mchip(p.pid, {season, size: 24, inline: true, primary: "name"})}${p.blurb ? `<span class="small">${esc2(p.blurb)}</span>` : ""}</div></li>`).join("")}</ol>
       <a class="panel-link" href="#/power">All power rankings</a></div></section>` : "";
   const pp = W.playoff_picture;
-  const picture = pp ? `<section><h2 class="sec-h">Playoff picture</h2><div class="panel">${pp.text ? `<p class="prose sm">${esc2(pp.text)}</p>` : ""}
+  const ppAny = pp && (pp.text || ["clinched", "bubble", "eliminated", "alive", "out", "missed", "champions"].some(k => (pp[k] || []).length));
+  // the playoffs: who's left (with title odds while the season is open), who's out, who never got in
+  const ppAlive = () => Object.keys(pp.title_odds || {}).length
+    ? `<div class="lgroup">Still alive · title odds${W.final === false ? " before this week" : ""}</div>${pp.alive.map(p => `<div class="lrow">${mchip(p, {season, size: 24, inline: true, primary: "name"})}<span class="end tnum"><b>${oddsTxt(pp.title_odds[p] || 0)}</b></span></div>`).join("")}`
+    : ppList("Still alive", pp.alive);
+  const picture = !ppAny ? "" : pp.playoffs ? `<section><h2 class="sec-h">Playoff picture</h2><div class="panel">${pp.text ? `<p class="prose sm">${esc2(pp.text)}</p>` : ""}
+      ${ppList((pp.champions || []).length > 1 ? "Co-champions" : "Champion", pp.champions)}${ppAlive()}${ppList("Knocked out", pp.out)}${ppList("Missed the playoffs", pp.missed)}
+      <a class="panel-link" href="#/odds">Playoff odds</a></div></section>` : pp ? `<section><h2 class="sec-h">Playoff picture</h2><div class="panel">${pp.text ? `<p class="prose sm">${esc2(pp.text)}</p>` : ""}
       ${ppList("Clinched", pp.clinched)}${ppList("On the bubble", pp.bubble)}${ppList("Eliminated", pp.eliminated)}
       ${(pp.swings || []).length ? `<div class="lgroup">Biggest swings</div>${pp.swings.map(s => `<div class="lrow">${mname(s.pid, 24)}<span class="end tnum">${oddsTxt(s.from)} → <b>${oddsTxt(s.to, I ? oddsFlags((I.teams.find(x => x.pid === s.pid) || {}).odds, "playoff", I.finished) : {})}</b>${delta(Math.round(100 * (s.to - s.from)), {fmt: v => v + " pts"})}</span></div>`).join("")}` : ""}
       <a class="panel-link" href="#/odds">Playoff odds</a></div></section>` : "";

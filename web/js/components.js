@@ -238,12 +238,12 @@ function scoreStrip(games, o = {}) {
   }).join("")}</div>`;
 }
 
-// award values arrive as text; plain numbers follow the points rule (1 decimal; margins under 0.1 keep 2)
+// award values arrive as text; plain numbers follow the points rule (real scores: 2 decimals)
 function awardVal(v) {
   const s = String(v ?? "").trim(), m = s.match(/^([+\u2212-]?)(\d+(?:\.\d+)?)$/);
   if (!m) return s;
   const n = +m[2];
-  return (m[1] === "-" ? MINUS : m[1]) + fmt(n, n !== 0 && n < 0.1 ? 2 : 1);
+  return (m[1] === "-" ? MINUS : m[1]) + fmt(n, 2);
 }
 
 // ============================================================ award card

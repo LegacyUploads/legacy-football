@@ -70,8 +70,8 @@ def dgap(a, b, d=1):
 
 
 def pair_dec(a, b):
-    """Decimals for a pair of scores: 2 when they'd look the same at 1 decimal or differ by under 0.1."""
-    return 2 if q(a, 1) == q(b, 1) or abs(float(a) - float(b)) < 0.1 else 1
+    """Decimals for real matchup scores and their margins: always 2, the way Yahoo scores them."""
+    return 2
 
 
 def half_pct(p):
@@ -1235,9 +1235,9 @@ class LeagueStats:
 
 # --------------------------------------------------------------------------- formatting helpers
 
-def fmt1(x):
-    """Points for prose: 1 decimal, half-up."""
-    return num(x, 1)
+def fmt_score(x):
+    """A real game score for prose: 2 decimals, half-up."""
+    return num(x, 2)
 
 
 def pct(x):
@@ -1245,7 +1245,7 @@ def pct(x):
 
 
 def pair_text(a, b):
-    """(winner text, loser text, margin text, decimals) with 2 decimals for close pairs."""
+    """(winner text, loser text, margin text, decimals) as shown everywhere."""
     d = pair_dec(a, b)
     return num(a, d), num(b, d), num(dgap(a, b, d), d), d
 
@@ -1538,9 +1538,9 @@ AWARDS = {  # id: (name, kind, data)
 
 
 def _award(aid, pid, value, **info):
-    """value is the display text (same precision as the recap: 1 decimal, 2 for close pairs, signs for +/-)."""
+    """value is the display text (real scores keep 2 decimals; signs for +/-)."""
     name, kind, data = AWARDS[aid]
-    return {"id": aid, "name": name, "kind": kind, "pid": pid, "value": value if isinstance(value, str) else num(value),
+    return {"id": aid, "name": name, "kind": kind, "pid": pid, "value": value if isinstance(value, str) else num(value, 2),
             "data": info.pop("data", data), "info": info}
 
 
@@ -1607,7 +1607,7 @@ def week_awards(lg, year, week):
         return pair_dec(g["ap"], g["bp"])
 
     def shown(p):
-        """A team's score as the recap shows it (2 decimals in a close pair)."""
+        """A team's score as the recap shows it."""
         return num(sc[p], gdec(p))
     top = min(sc, key=lambda p: (-sc[p], p))
     low = min(sc, key=lambda p: (sc[p], p))
@@ -1853,7 +1853,7 @@ def _signature_games(lg, pid):
     if games:
         hi = max(games, key=lambda g: side(g, pid)[0])
         me, opp, op, _, _ = side(hi, pid)
-        cands.append((90, hi, f"Career-high {fmt1(me)} points against {lg.name(opp)} in {hi['season']} week {hi['week']}."))
+        cands.append((90, hi, f"Career-high {fmt_score(me)} points against {lg.name(opp)} in {hi['season']} week {hi['week']}."))
         wins = [g for g in games if side(g, pid)[0] > side(g, pid)[2]]
         if wins:
             bw = max(wins, key=lambda g: side(g, pid)[0] - side(g, pid)[2])
@@ -1983,6 +1983,12 @@ def shown_name(m):
     return None
 
 
+# records that are one real game's points (or a player's): 2 decimals; season totals and averages keep 1
+SCORE_RECORDS = {"Highest score", "Lowest score", "Biggest blowout", "Closest game", "Most combined points", "Highest score in a loss",
+                 "Lowest score in a win", "Highest playoff score", "Biggest playoff win", "Highest-scoring starter",
+                 "Highest-scoring benched player", "Most points left on the bench"}
+
+
 def held_value(name, v):
     """A record book value as display text, by the display rules (half-up, real minus, signs for luck)."""
     if isinstance(v, bool) or v is None:
@@ -1993,7 +1999,7 @@ def held_value(name, v):
         return num(100 * v, 1, comma=False) + "%"
     if name in ("Luckiest season", "Unluckiest season"):
         return signed(v, 1)
-    if name == "Closest game":
+    if name in SCORE_RECORDS:
         return num(v, 2)
     return num(v, 1)
 
@@ -2181,7 +2187,7 @@ def record_book(lg):
                     starters.append(_entry(lg, pid, pl["pts"], y, w, f"{pl['name']} ({pl['pos']}) for {lg.name(pid)}, {y} week {w}"))
                 for pl in a["bench"]:
                     benched.append(_entry(lg, pid, pl["pts"], y, w, f"{pl['name']} ({pl['pos']}) on {lg.name(pid)}'s bench, {y} week {w}"))
-                left.append(_entry(lg, pid, a["left_on_bench"], y, w, f"{lg.name(pid)}, {y} week {w}: {num(a['actual'])} scored, {num(a['optimal'])} possible"))
+                left.append(_entry(lg, pid, a["left_on_bench"], y, w, f"{lg.name(pid)}, {y} week {w}: {num(a['actual'], 2)} scored, {num(a['optimal'], 2)} possible"))
     if starters:
         cat("Players", "Highest-scoring starter", sorted(starters, key=lambda e: -e["value"]))
         cat("Players", "Highest-scoring benched player", sorted(benched, key=lambda e: -e["value"]))
@@ -2201,7 +2207,7 @@ def hall(lg):
     e = top("Highest score")
     if e:
         fame.append({"title": "The high-water mark", "pid": e["pid"], "season": e["season"], "kind": "game",
-                     "text": f"{lg.name(e['pid'])} scored {fmt1(e['value'])} in {e['season']} week {e['week']}, the most in league history."})
+                     "text": f"{lg.name(e['pid'])} scored {fmt_score(e['value'])} in {e['season']} week {e['week']}, the most in league history."})
     e = top("Best record")
     if e:
         fame.append({"title": "Best regular season ever", "pid": e["pid"], "season": e["season"], "kind": "season",
@@ -2247,7 +2253,7 @@ def hall(lg):
     e = top("Lowest score")
     if e:
         shame.append({"title": "Rock bottom", "pid": e["pid"], "season": e["season"], "kind": "game",
-                      "text": f"{lg.name(e['pid'])} scored {fmt1(e['value'])} in {e['season']} week {e['week']}, the fewest in league history."})
+                      "text": f"{lg.name(e['pid'])} scored {fmt_score(e['value'])} in {e['season']} week {e['week']}, the fewest in league history."})
     e = top("Worst record")
     if e:
         shame.append({"title": "The lost season", "pid": e["pid"], "season": e["season"], "kind": "season",
