@@ -35,7 +35,7 @@ class Weekly(unittest.TestCase):
                 self.assertLessEqual(len(a["context"].split()), 25, a)
             by = {a["id"]: a for a in r["awards"]}
 
-            def shown(p):  # a score as the recap shows it: 1 decimal, 2 in a close pair
+            def shown(p):  # a score as the recap shows it
                 g = sv.opp[w][p]
                 return S.num(sc[p], S.pair_dec(g["ap"], g["bp"]))
             top, low = max(sc, key=sc.get), min(sc, key=sc.get)
@@ -152,6 +152,41 @@ class Weekly(unittest.TestCase):
         self.assertTrue(r["facts_check"]["ok"])
         self.assertEqual(len(r["scoreboard"]), 6)
 
+
+    def test_playoff_picture_is_never_empty(self):
+        r = support.api("/api/weekly", season=2026, week=14)   # still being played
+        self.assertTrue(r["playoff_picture"]["text"].startswith("Going into Week 14. "))
+        self.assertFalse(r["playoff_week"])
+        for yr in (2024, 2025):
+            sv = self.lg.season(yr)
+            for w in sv.final_weeks:
+                pp = W.build_weekly(self.lg, yr, w, "broadcast")["playoff_picture"]
+                self.assertTrue(pp["text"], (yr, w))
+                if w > sv.reg_weeks:
+                    self.assertEqual(set(pp["alive"]) | set(pp["out"]) | set(pp["missed"]) | set(pp["champions"]), set(sv.pids))
+            self.assertIn(sv.champion(), pp["champions"])
+
+    def test_playoff_picture_while_a_playoff_week_is_being_played(self):
+        sv = self.lg.season(2025)
+        w = sv.reg_weeks + 2
+        full = W.build_weekly(self.lg, 2025, w, "broadcast")
+        before = W.build_weekly(self.lg, 2025, w - 1, "broadcast")["playoff_picture"]
+        keep = (sv.games, sv.upcoming, sv.finished, sv.final_weeks)
+        try:
+            sv.upcoming = [dict(g, status="midevent") for g in sv.games if g["week"] == w]
+            sv.games = [g for g in sv.games if g["week"] < w]
+            sv.final_weeks = [x for x in sv.final_weeks if x < w]
+            sv.finished = False
+            wk = W.Week(self.lg, 2025, w, "broadcast")
+            wk.final = False
+            r = W._preview(self.lg, wk)
+        finally:
+            sv.games, sv.upcoming, sv.finished, sv.final_weeks = keep
+        pp = r["playoff_picture"]
+        self.assertEqual(sorted(pp["alive"]), sorted(before["alive"]))   # nobody is out until the games are final
+        self.assertIn("Being played now: ", pp["text"])
+        self.assertTrue(r["playoff_week"])
+        self.assertEqual(sorted(map(sorted, r["bracket"])), sorted(map(sorted, full["bracket"])))
 
     # ---- phrasing, order and wording rules
 
@@ -313,12 +348,12 @@ class Numbers(unittest.TestCase):
 
     def test_derived_from_shown_parts(self):
         self.assertEqual(S.dgap(120.05, 100.04), Decimal("20.1"))  # 120.1 - 100.0, not 20.01 rounded
-        self.assertEqual(S.pair_text(110.15, 100.04), ("110.2", "100.0", "10.2", 1))
+        self.assertEqual(S.pair_text(110.15, 100.04), ("110.15", "100.04", "10.11", 2))
 
-    def test_close_pairs_two_decimals(self):
+    def test_scores_show_two_decimals(self):
         self.assertEqual(S.pair_dec(100.04, 100.01), 2)
         self.assertEqual(S.pair_dec(100.06, 100.04), 2)
-        self.assertEqual(S.pair_dec(100.5, 99.1), 1)
+        self.assertEqual(S.pair_text(100.5, 99.1), ("100.50", "99.10", "1.40", 2))
         self.assertEqual(S.pair_text(100.06, 100.04), ("100.06", "100.04", "0.02", 2))
 
     def test_percent_rules(self):

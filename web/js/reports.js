@@ -116,14 +116,14 @@ function renderSummary(rep, rows) {
     const mc = done.map(r => {
       const a = N(r.pts1), b = N(r.pts2), wa = a >= b;
       const row = (n, p, win) => `<div class="mrow"><span class="nm" style="${win ? "font-weight:700" : "color:var(--muted)"}">${esc2(n)}</span><span class="sc">${ps(p, a, b)}</span>
-        <div class="mbar" style="width:${100 * p / mx}%;background:${win ? C.s1 : C.mute}" ${tipAttr(`${n}: ${f1(p)}`)}></div></div>`;
+        <div class="mbar" style="width:${100 * p / mx}%;background:${win ? C.s1 : C.mute}" ${tipAttr(`${n}: ${f2(p)}`)}></div></div>`;
       return `<div class="mcard">${row(r.team1, a, wa)}${row(r.team2, b, !wa)}<div class="small" style="margin-top:4px">${r.status === "postevent" ? "Final" : "In progress"}, margin ${pmargin(a, b)}${r.playoffs === "1" ? ", playoffs" : ""}</div></div>`;
     }).join("");
     const live = rows.some(r => r.status !== "postevent");
     showSummary(`Week ${rows[0].week} scoreboard, ${season}`, cards ? `Every matchup for the week${live ? ", live: scores update when you hit Refresh" : ""}. The gold arrow marks the winner.` : "Every matchup for the week. The winner's bar is blue.",
-      [card("Top score", f1(hi.p), `${esc2(hi.t)} vs ${esc2(hi.o)}`), card("Lowest score", f1(lo.p), `${esc2(lo.t)} vs ${esc2(lo.o)}`),
+      [card("Top score", f2(hi.p), `${esc2(hi.t)} vs ${esc2(hi.o)}`), card("Lowest score", f2(lo.p), `${esc2(lo.t)} vs ${esc2(lo.o)}`),
        card("Closest game", pmargin(N(close.pts1), N(close.pts2)), `${esc2(close.team1)} ${ps(N(close.pts1), N(close.pts1), N(close.pts2))}, ${esc2(close.team2)} ${ps(N(close.pts2), N(close.pts1), N(close.pts2))}`),
-       card("Biggest blowout", f1(Math.abs(N(blow.pts1) - N(blow.pts2))), `${esc2(N(blow.pts1) > N(blow.pts2) ? blow.team1 : blow.team2)} won`)],
+       card("Biggest blowout", f2(Math.abs(N(blow.pts1) - N(blow.pts2))), `${esc2(N(blow.pts1) > N(blow.pts2) ? blow.team1 : blow.team2)} won`)],
       cards || `<div class="chartbox"><div class="mcards">${mc}</div></div>`);
   } else if (rep === "weekly-points") {
     const done = rows.filter(r => r.result !== "" || N(r.points) > 0);
@@ -136,7 +136,7 @@ function renderSummary(rep, rows) {
     const hiRow = by(done, r => N(r.points)), avgT = by(stats, s => s.avg), steady = by(stats, s => -s.sd), tw = by(Object.entries(topWeek), e => e[1]);
     const order = [...stats].sort((a, b) => b.avg - a.avg).map(s => s.t);
     showSummary(`${season} weekly scoring`, "Every team's score, every week, as a heat map: the redder the square, the bigger the week, and green means a low score. Teams are sorted by average.",
-      [card("Best single week", f1(N(hiRow.points)), `${esc2(hiRow.team)}, week ${hiRow.week}`),
+      [card("Best single week", f2(N(hiRow.points)), `${esc2(hiRow.team)}, week ${hiRow.week}`),
        card("Highest average", f1(avgT.avg), esc2(avgT.t)),
        card("Most consistent", `±${f1(steady.sd)}`, `${esc2(steady.t)} (smallest week-to-week swing)`),
        card("Most weeks as top scorer", tw[1], esc2(tw[0]))],
@@ -145,10 +145,10 @@ function renderSummary(rep, rows) {
     const tn = teamName("team"), st = rows.filter(r => r.slot !== "BN" && r.slot !== "IR"), bn = rows.filter(r => r.slot === "BN");
     const sum = a => a.reduce((t, r) => t + N(r.fpts), 0), top = by(rows, r => N(r.fpts)), btop = bn.length ? by(bn, r => N(r.fpts)) : null;
     const items = [...rows].sort((a, b) => N(b.fpts) - N(a.fpts)).map(r => ({label: `${r.player} (${r.slot || r.pos})`, value: N(r.fpts),
-      color: r.slot === "BN" ? C.mute : C.s1, tip: `${r.player}, ${r.pos} ${r.nfl_team}, ${r.slot === "BN" ? "bench" : "starting " + r.slot}: ${f1(N(r.fpts))} pts`}));
+      color: r.slot === "BN" ? C.mute : C.s1, tip: `${r.player}, ${r.pos} ${r.nfl_team}, ${r.slot === "BN" ? "bench" : "starting " + r.slot}: ${f2(N(r.fpts))} pts`}));
     showSummary(`${tn}: ${wk ? "week " + wk + " roster" : season + " roster"}`, `Each player's fantasy points ${wk ? "for the week" : "for the season so far"}. Blue = starters, gray = bench.`,
-      [card("Starters total", f1(sum(st)), `${st.length} starters`), card("Points left on bench", f1(sum(bn)), btop ? `best: ${esc2(btop.player)} ${f1(N(btop.fpts))}` : ""),
-       card("Top scorer", f1(N(top.fpts)), `${esc2(top.player)}, ${top.pos}`)],
+      [card("Starters total", f2(sum(st)), `${st.length} starters`), card("Points left on bench", f2(sum(bn)), btop ? `best: ${esc2(btop.player)} ${f2(N(btop.fpts))}` : ""),
+       card("Top scorer", f2(N(top.fpts)), `${esc2(top.player)}, ${top.pos}`)],
       box("Fantasy points by player", legendHtml([[C.s1, "Starter"], [C.mute, "Bench"]]) + hbar(items, {height: 15, gap: 4})));
   } else if (rep === "matchups") {
     const tn = teamName("team");
@@ -159,8 +159,8 @@ function renderSummary(rep, rows) {
     const bw = by(g, x => x.m), wl = by(g, x => -x.m);
     showSummary(`${tn}, ${season} week by week`, "Every game this season. Bars above the line are wins (blue) and below are losses (red). Height is the margin.",
       [card("Record", `${w}-${l}`, `${g.length} games played`), card("Average score", f1(avg), "per week"),
-       card("Biggest win", bw.m > 0 ? `+${f1(bw.m)}` : "—", bw.m > 0 ? `vs ${esc2(bw.opp)}, week ${bw.w}` : ""),
-       card("Worst loss", wl.m < 0 ? f1(wl.m) : "—", wl.m < 0 ? `vs ${esc2(wl.opp)}, week ${wl.w}` : "")],
+       card("Biggest win", bw.m > 0 ? `+${f2(bw.m)}` : "—", bw.m > 0 ? `vs ${esc2(bw.opp)}, week ${bw.w}` : ""),
+       card("Worst loss", wl.m < 0 ? f2(wl.m) : "—", wl.m < 0 ? `vs ${esc2(wl.opp)}, week ${wl.w}` : "")],
       box("Margin of victory or defeat by week", vbars(g.map(x => ({x: "Wk " + x.w, value: x.m, color: x.m >= 0 ? C.s1 : C.neg,
         tip: `Week ${x.w} vs ${x.opp}: ${ps(x.me, x.me, x.op)}–${ps(x.op, x.me, x.op)} (${x.m >= 0 ? "W" : "L"} by ${pmargin(x.me, x.op)})`})))));
   } else if (rep === "players") {
@@ -169,7 +169,7 @@ function renderSummary(rep, rows) {
     showSummary(`${$("position").value ? pos : "Players"}: ${stt.toLowerCase()}`, `Fantasy points ${wk ? "in week " + wk : "for the season"}. The top 15 are shown in the chart and everyone is in the table below.`,
       [card("Top player", t1 ? f1(N(t1.fpts)) : "—", t1 ? `${esc2(t1.player)}, ${t1.pos} ${t1.nfl_team}` : ""), card("Players listed", rows.length, "")],
       box("Top 15 by fantasy points", hbar(top.slice(0, 15).map(r => ({label: `${r.player} (${r.pos})`, value: N(r.fpts), color: C.s1,
-        tip: `${r.player}, ${r.pos} ${r.nfl_team}${r.owner ? ", " + r.owner : ""}: ${f1(N(r.fpts))}`})), {height: 15, gap: 4})));
+        tip: `${r.player}, ${r.pos} ${r.nfl_team}${r.owner ? ", " + r.owner : ""}: ${f2(N(r.fpts))}`})), {height: 15, gap: 4})));
   } else if (rep === "transactions") {
     const cnt = {}; rows.forEach(r => { const t = r.action === "drop" ? r.from : r.to; if (t && !/^(freeagents|waivers|team)$/.test(t)) cnt[t] = (cnt[t] || 0) + 1; });
     const items = Object.entries(cnt).sort((a, b) => b[1] - a[1]).map(([t, n]) => ({label: t, value: n, color: C.s1, tip: `${t}: ${n} moves`}));

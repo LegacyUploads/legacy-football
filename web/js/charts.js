@@ -183,7 +183,7 @@ function stripPlot(scores, median, o = {}) {
   let s = "";
   for (let t = Math.ceil(lo / 20) * 20; t <= hi; t += 20) s += `<line x1="${x(t)}" x2="${x(t)}" y1="18" y2="${H - 26}" stroke="${C.grid}"/><text x="${x(t)}" y="${H - 8}" text-anchor="middle">${t}</text>`;
   if (median != null) s += `<line x1="${x(median)}" x2="${x(median)}" y1="10" y2="${H - 26}" stroke="${C.ink2}" stroke-width="1.5" stroke-dasharray="6 4"/>
-      <text class="halo" x="${x(median) + 6}" y="14" style="fill:var(--text-1);font-weight:600">Median ${f1(median)}</text>`;
+      <text class="halo" x="${x(median) + 6}" y="14" style="fill:var(--text-1);font-weight:600">Median ${f2(median)}</text>`;
   // simple beeswarm: push overlapping dots up/down
   const placed = [], sorted = [...scores].sort((a, b) => a.pts - b.pts);
   const top = sorted[sorted.length - 1], bot = sorted[0];
@@ -192,9 +192,9 @@ function stripPlot(scores, median, o = {}) {
     while (placed.some(p => Math.abs(p[0] - cx) < 15 && Math.abs(p[1] - cy) < 15) && k < 8) { k++; cy = mid + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 15; }
     placed.push([cx, cy]);
     const col = median == null ? C.s1 : sc.pts > median ? C.s1 : sc.pts < median ? C.neg : C.gray;
-    s += `<g ${tipAttr(`${pname(sc.pid)}: ${f1(sc.pts)}${median != null ? (sc.pts > median ? " (above the median)" : sc.pts < median ? " (below the median)" : "") : ""}`)}>
+    s += `<g ${tipAttr(`${pname(sc.pid)}: ${f2(sc.pts)}${median != null ? (sc.pts > median ? " (above the median)" : sc.pts < median ? " (below the median)" : "") : ""}`)}>
       <circle cx="${cx}" cy="${cy}" r="12" fill="transparent"/><circle cx="${cx}" cy="${cy}" r="6.5" fill="${col}" stroke="${C.surface}" stroke-width="2"/></g>`;
-    if (sc === top || sc === bot) s += `<text class="lbl halo" x="${cx}" y="${cy + (sc === top ? -14 : 22)}" text-anchor="${sc === top ? "end" : "start"}" style="font-weight:600">${esc2(pname(sc.pid))} ${f1(sc.pts)}</text>`;
+    if (sc === top || sc === bot) s += `<text class="lbl halo" x="${cx}" y="${cy + (sc === top ? -14 : 22)}" text-anchor="${sc === top ? "end" : "start"}" style="font-weight:600">${esc2(pname(sc.pid))} ${f2(sc.pts)}</text>`;
   });
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" style="max-width:${W}px" role="img" aria-label="Every score this week">${s}</svg>`;
 }

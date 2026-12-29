@@ -72,11 +72,11 @@ function weeklyTeaser(W, games, season, week) {
   const hi = by(sc, s => s.p), lo = by(sc, s => -s.p), close = by(done, g => -Math.abs(g.ap - g.bp)), blow = by(done, g => Math.abs(g.ap - g.bp));
   const w = g => g.ap >= g.bp ? [g.a, g.b] : [g.b, g.a];
   return `<a class="panel teaser" href="${href}"><div class="teaser-k">${icon("news")}The Weekly · Week ${week}</div>
-    <h2 class="teaser-h">${esc2(`${pname(hi.pid)} leads the week with ${f1(hi.p)}`)}</h2>${plot}
+    <h2 class="teaser-h">${esc2(`${pname(hi.pid)} leads the week with ${f2(hi.p)}`)}</h2>${plot}
     <ul class="labeled">
-      <li><span class="lf-k">Top score</span><span class="lf-v">${mname(hi.pid, 20, false)} <b>${f1(hi.p)}</b></span><span class="lf-c">vs ${esc2(pname(hi.o))} (${f1(hi.op)})</span></li>
+      <li><span class="lf-k">Top score</span><span class="lf-v">${mname(hi.pid, 20, false)} <b>${f2(hi.p)}</b></span><span class="lf-c">vs ${esc2(pname(hi.o))} (${f2(hi.op)})</span></li>
       <li><span class="lf-k">Closest game</span><span class="lf-v">${mname(w(close)[0], 20, false)} <b>by ${pmargin(close.ap, close.bp)}</b></span><span class="lf-c">over ${esc2(pname(w(close)[1]))}</span></li>
-      <li><span class="lf-k">Lowest score</span><span class="lf-v">${mname(lo.pid, 20, false)} <b>${f1(lo.p)}</b></span><span class="lf-c">${lo.p < lo.op ? "lost" : "won anyway"} vs ${esc2(pname(lo.o))}</span></li>
+      <li><span class="lf-k">Lowest score</span><span class="lf-v">${mname(lo.pid, 20, false)} <b>${f2(lo.p)}</b></span><span class="lf-c">${lo.p < lo.op ? "lost" : "won anyway"} vs ${esc2(pname(lo.o))}</span></li>
     </ul><span class="teaser-go">Open The Weekly</span></a>`;
 }
 function playoffPicturePanel(I, season, spots) {
@@ -118,7 +118,7 @@ function weekTiles(games, W, season) {
   const hi = by(sc, s => s.p), close = by(done, g => -Math.abs(g.ap - g.bp));
   const winner = g => g.ap >= g.bp ? {w: g.a, wp: g.ap, l: g.b, lp: g.bp, wwp: g.a_wp} : {w: g.b, wp: g.bp, l: g.a, lp: g.ap, wwp: g.b_wp};
   const cw = winner(close);
-  const t1 = tile({label: "Top score", value: f1(hi.p), count: hi.p, dec: 1, sub: `${mname(hi.pid, 20)}<span>vs ${esc2(pname(hi.o))}</span>`});
+  const t1 = tile({label: "Top score", value: f2(hi.p), count: hi.p, dec: 2, sub: `${mname(hi.pid, 20)}<span>vs ${esc2(pname(hi.o))}</span>`});
   const t2 = tile({label: "Closest game", value: close.ap === close.bp ? "Tie" : pmargin(close.ap, close.bp), sub: `<span class="duo">${avatar(cw.w, 24)}${avatar(cw.l, 24)}</span><span>${esc2(pname(cw.w))} ${ps(cw.wp, cw.wp, cw.lp)} – ${esc2(pname(cw.l))} ${ps(cw.lp, cw.wp, cw.lp)}</span>`});
   const withWp = done.filter(g => { const p = winner(g).wwp; return p != null && p > 0 && p < 1; });
   let t3;
@@ -127,14 +127,14 @@ function weekTiles(games, W, season) {
     t3 = tile({label: "Biggest upset", value: STATE.oddsFmt === "american" ? american(u.wwp) : pctTxt(u.wwp), sub: `${mname(u.w, 20)}<span>beat ${esc2(pname(u.l))}, pre-game chance</span>`});
   } else {
     const bl = by(done, g => Math.abs(g.ap - g.bp)), b = winner(bl);
-    t3 = tile({label: "Biggest blowout", value: f1(Math.abs(bl.ap - bl.bp)), sub: `${mname(b.w, 20)}<span>over ${esc2(pname(b.l))}</span>`});
+    t3 = tile({label: "Biggest blowout", value: f2(Math.abs(bl.ap - bl.bp)), sub: `${mname(b.w, 20)}<span>over ${esc2(pname(b.l))}</span>`});
   }
   const award = W && (W.awards || []).find(a => /self|bench/i.test(a.id || ""));
   let t4;
   if (award) t4 = tile({label: award.name, value: esc2(awardVal(award.value)), sub: `${mname(award.pid, 20)}<span>${esc2(award.context || "")}</span>`});
   else {
     const wins = done.map(winner), luck = by(wins, x => -x.wp);
-    t4 = tile({label: "Luckiest win", value: f1(luck.wp), sub: `${mname(luck.w, 20)}<span>the week's lowest winning score</span>`});
+    t4 = tile({label: "Luckiest win", value: f2(luck.wp), sub: `${mname(luck.w, 20)}<span>the week's lowest winning score</span>`});
   }
   return t1 + t2 + t3 + t4;
 }
@@ -193,7 +193,7 @@ function onThisDay(W, season, week) {
   const past = H.games.filter(g => g.week === +week && g.season < +season);
   if (!past.length) return panel("On this day", stateBox("Nothing to look back on yet", "This is the first season on record for this week."), {sub: `Week ${week}`});
   const hi = by(past.flatMap(g => [{g, pid: g.a, p: g.ap, o: g.b, op: g.bp}, {g, pid: g.b, p: g.bp, o: g.a, op: g.ap}]), s => s.p);
-  return panel("On this day", `<div class="otd"><span class="otd-y">${hi.g.season}</span><p><b>${esc2(pname(hi.pid))}</b> put up <b>${f1(hi.p)}</b> against ${esc2(pname(hi.o))} (${f1(hi.op)}), the best week ${week} score on record.</p></div>`, {sub: `Week ${week} in past seasons`});
+  return panel("On this day", `<div class="otd"><span class="otd-y">${hi.g.season}</span><p><b>${esc2(pname(hi.pid))}</b> put up <b>${f2(hi.p)}</b> against ${esc2(pname(hi.o))} (${f2(hi.op)}), the best week ${week} score on record.</p></div>`, {sub: `Week ${week} in past seasons`});
 }
 function recordsWatch(W, season) {
   if (W && W.records_watch && W.records_watch.length)
@@ -202,7 +202,7 @@ function recordsWatch(W, season) {
   const cur = all.filter(s => s.g.season === +season), hi = by(cur, s => s.p);
   if (!rec || !hi) return panel("Records watch", stateBox("No records yet", "Records appear once games are played."));
   return panel("Records watch", `<div class="lrows">
-    <div class="lrow rw">${avatar(hi.pid, 28)}<p>Season high: <b>${esc2(pname(hi.pid))} ${f1(hi.p)}</b> in week ${hi.g.week}. ${hi === rec ? "That's the all-time record." : `The all-time record is ${f1(rec.p)} (${esc2(pname(rec.pid))}, ${rec.g.season}), ${f1(rec.p - hi.p)} away.`}</p></div></div>`, {link: ["#/records", "Record Book"]});
+    <div class="lrow rw">${avatar(hi.pid, 28)}<p>Season high: <b>${esc2(pname(hi.pid))} ${f2(hi.p)}</b> in week ${hi.g.week}. ${hi === rec ? "That's the all-time record." : `The all-time record is ${f2(rec.p)} (${esc2(pname(rec.pid))}, ${rec.g.season}), ${f2(rec.p - hi.p)} away.`}</p></div></div>`, {link: ["#/records", "Record Book"]});
 }
 
 // The Plate: who has it now, and late in the regular season, who's closest to getting it next
