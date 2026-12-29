@@ -314,6 +314,26 @@ class Insights(unittest.TestCase):
             if sv.finished and w is None:
                 self.assertEqual({t["pid"]: t["final_rank"] for t in ins["teams"]}, dict(sv.yahoo_rank))
 
+    def test_knocked_out_teams_have_no_title_odds(self):
+        sv = self.lg.season(2025)
+        first = sv.reg_weeks + 1
+        keep = (sv.games, sv.finished, sv.final_weeks)
+        try:
+            sv.games = [g for g in keep[0] if g["week"] <= first]
+            sv.finished, sv.final_weeks = False, [w for w in keep[2] if w <= first]
+            S._ODDS_CACHE.clear()
+            o = sv.odds_by_week()[first]
+            out = sv.knocked_out(first)
+        finally:
+            sv.games, sv.finished, sv.final_weeks = keep
+            S._ODDS_CACHE.clear()
+        self.assertTrue(out)
+        for p, v in o.items():
+            t = S.odds_texts(v)
+            self.assertEqual(t["title"] == "0%", v["eliminated"] or p in out, (p, t))
+            self.assertIn(t["bye"], ("0%", "100%"))   # the seeds are set
+        self.assertEqual(sum(S.odds_texts(v)["bye"] == "100%" for v in o.values()), sv.byes)
+
     def test_odds_text(self):
         for yr, w in ((2026, None), (2026, 12), (2025, 13), (2025, None)):
             for t in S.insights(self.lg, yr, w)["teams"]:

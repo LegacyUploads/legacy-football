@@ -115,8 +115,8 @@ def odds_texts(o):
     def t(p, yes, no):
         return odds_pct(p, yes or (fin and p >= 1), no or (fin and p <= 0))[0]
     return {"playoff": t(o["playoff"], o.get("clinched", False), out_),
-            "bye": t(o["bye"], False, out_),
-            "title": t(o["title"], False, out_),
+            "bye": t(o["bye"], o.get("bye_clinched", False), out_ or o.get("bye_out", False)),
+            "title": t(o["title"], o.get("title_clinched", False), out_ or o.get("title_out", False)),
             "last": t(o["last"], o.get("plate_clinched", False), o.get("plate_safe", False))}
 
 
@@ -714,6 +714,11 @@ class SeasonView:
             out[p] = (threats < self.spots, above >= self.spots)
         return out
 
+    def knocked_out(self, week):
+        """The teams that have lost a playoff game by the end of a week: they can't win the title any more."""
+        return {(g["b"] if g["ap"] > g["bp"] else g["a"]) for g in self.games
+                if g["type"] == "playoffs" and g["week"] <= week and g["ap"] != g["bp"]}
+
     def _actual_odds(self):
         sf = self.seeds_final()
         teams = self.playoff_teams_actual()
@@ -754,9 +759,17 @@ class SeasonView:
             o = self._simulate(w, sims)
             flags = self._math_flags(min(w, self.reg_weeks))
             pflags = self.plate_flags(min(w, self.reg_weeks))
+            out_now = self.knocked_out(w)
+            tg = self.title_game() if w > self.reg_weeks else None
+            won = tg and tg["week"] <= w and tg["ap"] != tg["bp"]
+            champ = (tg["a"] if tg["ap"] > tg["bp"] else tg["b"]) if won else None
+            sf = self.seeds_final() if w >= self.reg_weeks else {}   # the seeds are set, so the byes are too
             for p, v in o.items():
                 c, e = flags.get(p, (False, False))
                 v["clinched"], v["eliminated"] = c, e
+                v["title_out"], v["title_clinched"] = e or p in out_now or bool(champ and p != champ), p == champ
+                v["bye_clinched"] = bool(sf and self.byes and sf.get(p, 99) <= self.byes)
+                v["bye_out"] = bool(sf and not v["bye_clinched"])
                 pc, ps = pflags.get(p, (False, False))
                 v["plate_clinched"], v["plate_safe"] = pc, ps
                 if pc:
@@ -1490,6 +1503,8 @@ def insights(lg, year, week=None):
             "odds": {"playoff": r3(o["playoff"]), "bye": r3(o["bye"]), "title": r3(o["title"]), "last": r3(o["last"]),
                      "prev_playoff": r3(prev[pid]["playoff"]) if prev and pid in prev else None,
                      "clinched": o["clinched"], "eliminated": o["eliminated"],
+                     "title_clinched": o.get("title_clinched", False), "title_out": o.get("title_out", False),
+                     "bye_clinched": o.get("bye_clinched", False), "bye_out": o.get("bye_out", False),
                      "plate_clinched": o.get("plate_clinched", False), "plate_safe": o.get("plate_safe", False),
                      "seed_dist": [r3(x) for x in o["seed_dist"]], "text": odds_texts(o)} if o else None,
             "elo": r2(elo.get(pid)) if pid in elo else None,

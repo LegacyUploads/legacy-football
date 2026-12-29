@@ -80,7 +80,7 @@ function oddsFlags(od, kind, finished) {
   od = od || {};
   if (kind === "playoff") return {clinched: !!od.clinched, out: !!od.eliminated, finished};
   if (kind === "bye") return {clinched: !!od.bye_clinched, out: !!od.eliminated || !!od.bye_out, finished};
-  if (kind === "title") return {clinched: !!od.title_clinched, out: !!od.eliminated, finished};
+  if (kind === "title") return {clinched: !!od.title_clinched, out: !!od.eliminated || !!od.title_out, finished};
   if (kind === "last") return {clinched: !!od.plate_clinched, out: !!od.plate_safe, finished};
   return {finished};
 }

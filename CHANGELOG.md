@@ -7,6 +7,12 @@ Version numbers follow `MAJOR.MINOR.PATCH`:
 
 The version shows next to "Legacy Football" at the top of the app, and `python yff.py --version` prints it.
 
+## 1.29.1 (2026-12-29)
+
+- Fixed: playoff teams that had been knocked out showed a "<1%" title chance. They now show 0%.
+- Fixed: once the seeds are set, the bye column shows 100% or 0% instead of ">99%" and "<1%".
+- During the playoffs the Playoff Odds page now shows who is still alive, who was knocked out and who missed, with the teams that can still win the title listed first.
+
 ## 1.29.0 (2026-12-28)
 
 - Real scores now show 2 decimals, the way Yahoo scores them: matchups, margins, player and bench points, awards, career highs, the group chat message and single-game records. Averages, projections and season totals still show 1.

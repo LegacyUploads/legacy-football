@@ -128,11 +128,15 @@ async function pgOdds() {
   if (!r.ok) return head0 + unavailable(r.e, "Playoff odds");
   const I = absorbInsights(r.v), spots = I.playoff_spots, od = x => x.odds || {}, pn = (I.plate && I.plate.name) || plateName();
   const plateOn = I.plate ? I.plate.active !== false : plateActiveFor(season), lastCol = plateOn ? `${pn} odds` : "Last place";
-  const t = [...I.teams].sort((a, b) => (od(b).playoff ?? 0) - (od(a).playoff ?? 0) || a.rank - b.rank);
+  // once a playoff team has been knocked out, the page is about who can still win the title
+  const inPO = !I.finished && I.teams.some(x => od(x).clinched && od(x).title_out);
+  const t = [...I.teams].sort((a, b) => (od(b).playoff ?? 0) - (od(a).playoff ?? 0) || (inPO ? (od(b).title ?? 0) - (od(a).title ?? 0) : 0) || a.rank - b.rank);
+  const left = t.filter(x => od(x).clinched && !od(x).title_out), ko = t.filter(x => od(x).clinched && od(x).title_out);
   const cl = t.filter(x => od(x).clinched), el = t.filter(x => od(x).eliminated), open = t.filter(x => !od(x).clinched && !od(x).eliminated);
   const fav = by(t, x => od(x).title ?? 0), swing = by(t.filter(x => od(x).prev_playoff != null), x => Math.abs(od(x).playoff - od(x).prev_playoff));
   const champ = I.finished ? I.teams.find(x => x.final_rank === 1) || I.teams.find(x => od(x).title >= .999) : null;
   const headline = I.finished ? `${champ ? `<b>${esc2(pname(champ.pid))}</b> won the ${season} title. ` : ""}The playoff field was ${t.filter(x => od(x).playoff >= .999).map(x => `<b>${esc2(pname(x.pid))}</b>`).join(", ")}.`
+    : inPO ? `${left.map(x => `<b>${esc2(pname(x.pid))}</b>`).join(", ").replace(/, (?=[^,]*$)/, " and ")} can still win the title.${left.length > 1 && fav ? ` Favorite: <b>${esc2(pname(fav.pid))}</b> (${oddsTxt(od(fav).title, oddsFlags(od(fav), "title", false))}).` : ""}`
     : `${cl.length ? `${cl.map(x => `<b>${esc2(pname(x.pid))}</b>`).join(", ")} ${cl.length > 1 ? "have" : "has"} clinched. ` : ""}${open.length ? `${plural(open.length, "team")} still alive for ${Math.max(0, spots - cl.length)} spot${spots - cl.length === 1 ? "" : "s"}` : ""}${el.length ? `; ${plural(el.length, "team")} out` : ""}.` +
       (fav ? ` Title favorite: <b>${esc2(pname(fav.pid))}</b> (${oddsTxt(od(fav).title, oddsFlags(od(fav), "title", false))}).` : "");
   const fmtSeg = segTabs("oddsfmt", [["pct", "Percent"], ["american", "American odds"]], STATE.oddsFmt, "Odds format");
@@ -142,13 +146,14 @@ async function pgOdds() {
   const tiles = I.finished ? `<div class="tiles">
     ${tile({label: "Made the playoffs", value: String(made.length), sub: `<span class="avrow">${made.map(x => avatar(x.pid, 24, {label: true})).join("")}</span>`})}
     ${tile({label: "Missed the playoffs", value: String(missed.length), sub: `<span class="avrow">${missed.map(x => avatar(x.pid, 24, {label: true})).join("")}</span>`})}
-    ${ru ? tile({label: "Runner-up", value: esc2(pname(ru.pid)), sub: `${esc2(ru.team)}<span>${esc2(ru.playoff_result || "Lost final")}</span>`}) : ""}</div>` : `<div class="tiles">
+    ${ru ? tile({label: "Runner-up", value: esc2(pname(ru.pid)), sub: `${esc2(ru.team)}<span>${esc2(ru.playoff_result || "Lost final")}</span>`}) : ""}</div>` : inPO ? `<div class="tiles">
+    ${[["Still alive", left], ["Knocked out", ko], ["Missed the playoffs", el]].map(([label, g]) => tile({label, value: String(g.length), sub: `<span class="avrow">${g.map(x => avatar(x.pid, 24, {label: true})).join("")}</span>`})).join("")}</div>` : `<div class="tiles">
     ${tile({label: "Clinched", value: String(cl.length), sub: cl.length ? `<span class="avrow">${cl.map(x => avatar(x.pid, 24, {label: true})).join("")}</span>` : "Nobody yet"})}
     ${tile({label: "Still alive", value: String(open.length), sub: `<span class="avrow">${open.map(x => avatar(x.pid, 24, {label: true})).join("")}</span><span>for ${Math.max(0, spots - cl.length)} spot${spots - cl.length === 1 ? "" : "s"}</span>`})}
     ${tile({label: "Eliminated", value: String(el.length), sub: el.length ? `<span class="avrow">${el.map(x => avatar(x.pid, 24, {label: true})).join("")}</span>` : "Everyone's alive"})}
     ${swing ? tile({label: "Biggest swing this week", value: `${od(swing).playoff >= od(swing).prev_playoff ? "+" : MINUS}${Math.round(100 * Math.abs(od(swing).playoff - od(swing).prev_playoff))} pts`, sub: `${mname(swing.pid, 20)}<span>${oddsView(od(swing).prev_playoff).pct} to ${oddsView(od(swing).playoff, oddsFlags(od(swing), "playoff", I.finished)).pct}</span>`}) : ""}</div>`;
   const rows = t.map(x => { const o = od(x), ch = o.prev_playoff != null ? Math.round(100 * (o.playoff - o.prev_playoff)) : null;
-    return `<tr><td>${mchip(x.pid, {season, team: x.team, size: 28})}</td><td class="num">${recTxt(x.record)}</td><td>${statusChips(o)}</td>
+    return `<tr><td>${mchip(x.pid, {season, team: x.team, size: 28})}</td><td class="num">${recTxt(x.record)}</td><td>${inPO && o.clinched ? (o.title_out ? `<span class="status-chip elim" ${tipAttr("Knocked out of the playoffs")}>Out</span>` : `<span class="status-chip clinched" ${tipAttr("Can still win the title")}>Alive</span>`) : statusChips(o)}</td>
       <td>${meter(o.playoff, {label: "Make the playoffs", flags: oddsFlags(o, "playoff", I.finished)})}</td>${I.finished ? "" : `<td class="num">${delta(ch, {fmt: v => v, zero: "0"})}</td>`}
       ${I.byes ? `<td>${meter(o.bye, {label: "Earn a bye", flags: oddsFlags(o, "bye", I.finished)})}</td>` : ""}<td>${meter(o.title, {label: "Win the title", flags: oddsFlags(o, "title", I.finished)})}</td>
       <td class="platecell">${o.plate_clinched ? `<span class="status-chip elim" ${tipAttr(plateOn ? `Clinched ${inSentence(pn)}: will finish last` : "Will finish last")}>${plateOn ? icon("plate", "inl") + " " : ""}Clinched</span>` : o.plate_safe ? `<span class="status-chip clinched" ${tipAttr(plateOn ? `Can't finish last: safe from ${inSentence(pn)}` : "Can't finish last")}>Safe</span>` : meter(o.last, {label: lastCol, tone: "bad", flags: oddsFlags(o, "last", I.finished)})}</td>
